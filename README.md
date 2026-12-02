@@ -1,12 +1,25 @@
 # cloud-services-oscal
 
-OSCAL component-definition scaffolds of cloud service catalogues. Each cloud
-provider gets a directory, each containing one valid OSCAL `component-definition`
-with a single `service` component per cloud service.
+OSCAL component-definition catalogues of cloud services and Kubernetes
+hardening. Each catalogue lives in its own directory as one valid OSCAL
+`component-definition`:
+
+- **`aws/`, `azure/`, `gcp/`** — one `service` component per cloud service,
+  sourced from the authoritative SDK/discovery tree for each provider (455, 300
+  and 186 services respectively).
+- **`kubernetes/`** — a hardening component-definition: one component per
+  Kubernetes security domain (11 domains) carrying 138 controls from the CIS
+  Kubernetes Benchmark v2.0 (spine), NSA/CISA Hardening Guidance v1.2, the
+  OWASP Cheat Sheet + Top Ten (2025) and the kubernetes.io Security Checklist.
 
 This repository exists so a compliance team has a stable, machine-readable,
-diffable inventory of cloud services to build security reviews on. AWS, Azure
-and GCP are catalogued; further providers follow the same pattern.
+diffable inventory of cloud services and a Kubernetes hardening baseline to
+build security reviews on. Every artefact is **deterministically regenerated**
+from committed source maps, **validated against the NIST OSCAL 1.2.3 schema**,
+and gated by a network-free CI check (freshness, schema validity, unique
+titles/uuids, pinned OSCAL version). The catalogues are inventory and
+describes-never-certifies: they list what a service can support, never that a
+live system satisfies a control.
 
 ## What is in here
 
