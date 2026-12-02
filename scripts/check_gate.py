@@ -24,8 +24,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCAFFOLD = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 REGEN = REPO_ROOT / "scripts" / "regenerate_aws.py"
-SCHEMA_URL = "https://github.com/usnistgov/OSCAL/releases/download/v1.1.2/oscal_component_schema.json"
+SCHEMA_URL = "https://github.com/usnistgov/OSCAL/releases/download/v1.2.3/oscal_component_schema.json"
 SCHEMA_CACHE = REPO_ROOT / "data" / "oscal_component_schema.json"
+# The OSCAL version this scaffold is validated against. Bump when NIST ships a
+# newer release and the fields change (see the README hon-sensitive note).
+OSCAL_VERSION_PIN = "1.2.3"
 
 
 def fresh() -> bool:

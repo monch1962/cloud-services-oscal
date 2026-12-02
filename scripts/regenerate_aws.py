@@ -134,15 +134,19 @@ def build(names: dict[str, str]) -> dict:
                 "published": now,
                 "last-modified": now,
                 "version": "0.1.0",
-                "oscal-version": "1.1.2",
+                "oscal-version": "1.2.3",
                 "remarks": (
                     "Scaffold enumerating every AWS service in the AWS SDK for Go v2 "
                     "as an OSCAL service component. Only uuid/type/title are populated "
                     "(uuid is deterministic from the service package name; title is the "
-                    "service display name; other fields are unpopulated). String fields "
-                    "are empty; array-valued fields are omitted because OSCAL requires "
-                    "at least one item when present. This records the service inventory; "
-                    "it does not assert that any service supports any control."
+                    "service display name; other fields are unpopulated). Fields that "
+                    "accept an empty value are empty; fields that OSCAL requires to be "
+                    "non-empty when present (purpose, the array-valued props, links, "
+                    "responsible-roles, protocols, control-implementations, and the "
+                    "top-level import-component-definitions / capabilities / back-matter) "
+                    "are omitted because an empty value is schema-invalid. This records "
+                    "the service inventory; it does not assert that any service supports "
+                    "any control."
                 ),
             },
             "components": [
@@ -151,7 +155,7 @@ def build(names: dict[str, str]) -> dict:
                     "type": "service",
                     "title": names[slug],
                     "description": "",
-                    "purpose": "",
+                    # purpose omitted: MarkupLineDatatype rejects empty strings
                     "remarks": "",
                 }
                 for slug in sorted(names)

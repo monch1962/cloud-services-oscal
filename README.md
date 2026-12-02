@@ -45,20 +45,31 @@ can be reproduced and verified.
 ## The honest-scaffold note (read this)
 
 "All OSCAL fields present but empty" is impossible in a *valid* OSCAL document,
-and the two are reconciled as follows:
+and the two are reconciled as follows (against OSCAL **v1.2.3**, the current
+release):
 
-- **String fields** (`description`, `purpose`, `remarks`) are present as empty strings.
-- **Array fields** (`props`, `links`, `responsible-roles`, `protocols`,
+- **Fields that accept an empty value** are present as empty strings: `description`
+  (required for a component, empty OK) and `remarks`.
+- **Fields that must be non-empty when present are omitted.** In v1.2.3 this covers
+  `purpose` (a MarkupLine field, pattern `^[^\n]+$`, rejects `""`) and every
+  array-valued field (`props`, `links`, `responsible-roles`, `protocols`,
   `control-implementations`, and the top-level `import-component-definitions`,
-  `capabilities`, `back-matter`) are **omitted when empty**, because OSCAL requires
-  at least one item when a field is present — `"props": []` is schema-invalid, and a
-  `prop` needs `name`/`value` we do not have. Omitting an empty array is the correct
-  OSCAL idiom; adding it back as `[]` would break schema validation (the gate fails).
+  `capabilities`, `back-matter`), because OSCAL requires at least one item when a
+  array field is present — `"props": []` is schema-invalid, and a `prop` needs
+  `name`/`value` we do not have. Omitting an empty field is the correct OSCAL
+  idiom; adding it back as an empty value breaks schema validation (the gate
+  fails).
 
 The scaffolder therefore emits every field you are allowed to leave empty as an empty
-value, and documents the array fields as applicable-but-empty rather than emitting
-invalid JSON. When a service later carries real controls, `control-implementations`
-appears populated.
+value, and documents the non-empty-when-present fields as applicable-but-empty rather
+than emitting invalid JSON. When a service later carries real controls,
+`control-implementations` appears populated.
+
+**Version pinning:** the gate validates against and the scaffold declares OSCAL
+v1.2.3 (the latest release as of 3 December 2026). NIST's schema evolves — v1.2.x
+tightened `purpose` from accepting `""` (v1.1.2) to rejecting it. When a new OSCAL
+release ships, bump `oscal-version` in the metadata, the `oscal_component_schema.json`
+cache, and the gate's schema URL, then re-run `check_gate.py`.
 
 **Boundary:** this catalogue records the service inventory. No component asserts that
 any service supports or satisfies any control, and the scaffold carries that statement
