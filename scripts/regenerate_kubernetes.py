@@ -57,10 +57,11 @@ def _domain_source(domain_id: str) -> str:
     return CIS_BENCH
 
 
-def build() -> dict:
-    domains = json.loads((DATA / "domains.json").read_text())
-    controls = json.loads((DATA / "controls.json").read_text())
-    supps = json.loads((DATA / "supplements.json").read_text())
+def build(data_dir: Path | None = None) -> dict:
+    ddir = data_dir or DATA
+    domains = json.loads((ddir / "domains.json").read_text())
+    controls = json.loads((ddir / "controls.json").read_text())
+    supps = json.loads((ddir / "supplements.json").read_text())
 
     # group CIS controls and supplements by domain
     by_domain: dict[str, list[dict]] = {}

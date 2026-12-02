@@ -175,6 +175,9 @@ python3 scripts/regenerate_kubernetes.py
 # Gate all four providers: freshness + official-schema validity + unique
 # titles/uids + pinned OSCAL version:
 .venv/bin/python scripts/check_gate.py       # all four checks per provider must be PASS
+
+# Guard: prove wording-only edits NEVER move control UUIDs (runs in CI too):
+.venv/bin/python scripts/guard_uuid_stability.py
 ```
 
 First run needs a virtualenv for `jsonschema` and `regex` (the OSCAL schema's
@@ -196,6 +199,44 @@ Provider-independent layout keeps the repository growing cleanly: add a
 directory, a `regenerate_<provider>.py` (same deterministic pattern, committing
 a `data/<provider>/service-titles.json`), an entry in `check_gate.py`'s
 `PROVIDERS` list, and a row in the table above.
+
+## Refreshing the Kubernetes controls
+
+The threat landscape and best-practice docs evolve, so the Kubernetes controls
+have an explicit refresh path — on demand and on a schedule — that never
+destabilises existing control UUIDs.
+
+- **Why uuids are safe.** Every implemented-requirement uuid derives from
+  `sha256("kubernetes:<domain>:req:<source-id>")` — the seed is the control's
+  source-id and domain, never its title or remediation text. A wording-only
+  edit therefore cannot move the uuid an assessor attached a finding to; only a
+  genuinely new or departed control changes the uuid set. This is **verified,
+  not assumed**: `scripts/guard_uuid_stability.py` regenerates the scaffold from
+  a wording-only variant of the controls and asserts byte-identical uuids (and
+  that adding/removing one control mints/drops exactly one uuid). It runs in CI.
+- **On demand.** Run `scripts/refresh_kubernetes.py` to pull the live source and
+  emit a change report; `scripts/stage_refresh_if_changed.py` copies the
+  candidate over `controls.json` only when the source actually moved, then
+  regenerate + gate:
+  ```bash
+  .venv/bin/python scripts/refresh_kubernetes.py      # re-fetch + report
+  .venv/bin/python scripts/stage_refresh_if_changed.py # stage ONLY if changed
+  python3 scripts/regenerate_kubernetes.py
+  .venv/bin/python scripts/check_gate.py
+  ```
+  The report (`data/kubernetes/refresh-report.txt`) separates **added** (mints
+  NEW uuids), **wording-only** (uuid UNCHANGED), and **removed/renumbered**.
+  A control the source no longer lists is kept and flagged, never silently
+  dropped. A new control arrives with an empty `domain` in `controls.json` —
+  assign a domain before regenerating.
+- **Periodic.** `.github/workflows/refresh.yml` runs weekly (and on demand from
+  the Actions tab); it re-fetches, and if the source moved, opens a PR with the
+  refreshed map + regenerated scaffold + change report for a human to review and
+  merge. It never auto-merges and a no-change week produces no PR noise.
+- **Why the refresh never writes in place.** The committed scaffold is the
+  "validated against" baseline; a silent in-place rewrite would move that
+  baseline under an auditor. The refresh always publishes a diff for review
+  first.
 
 ## Licence
 

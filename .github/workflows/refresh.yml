@@ -1,0 +1,58 @@
+name: kubernetes-refresh
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"   # Mondays 03:00 UTC — sub-monthly best-practice drift
+  workflow_dispatch: {}   # on-demand from the Actions tab
+
+permissions:
+  contents: read
+  pull-requests: write    # to open the review PR
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Create venv (PyYAML)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet yaml
+
+      - name: Refresh Kubernetes controls from the live CIS source
+        run: |
+          .venv/bin/python scripts/refresh_kubernetes.py
+
+      - name: Stage the refresh if the source moved
+        run: |
+          # stage_refresh_if_changed.py copies candidate -> controls.json and
+          # writes data/kubernetes/.staged-marker ONLY when there is a real
+          # change. A no-change week produces no marker, so no PR noise.
+          .venv/bin/python scripts/stage_refresh_if_changed.py
+          test -f data/kubernetes/.staged-marker || test -f data/kubernetes/controls.candidate.json
+
+      - name: Regenerate the scaffold from the staged map
+        if: hashFiles('data/kubernetes/.staged-marker') != ''
+        run: python3 scripts/regenerate_kubernetes.py
+
+      - name: Open the review PR
+        if: hashFiles('data/kubernetes/.staged-marker') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="kubernetes-refresh-$(date -u +%Y%m%d)"
+          git switch -c "$branch" || git switch "$branch"
+          git add data/kubernetes/controls.json kubernetes/kubernetes.component-definition.oscal.json data/kubernetes/refresh-report.txt
+          git commit -q -m "kubernetes: refresh controls from live CIS source
+
+          Automated by the weekly kubernetes-refresh workflow; review before merge. See
+          data/kubernetes/refresh-report.txt for the added / wording-only /
+          removed-renumbered breakdown. Wording-only edits do NOT change control UUIDs
+          (guard_uuid_stability verifies this in CI). A new control arrives with an empty
+          'domain' in controls.json and must be assigned by a reviewer first."
+          gh pr create --base main --head "$branch" --title "Kubernetes controls refresh $(date -u +%Y-%m-%d)" --body "Automated refresh of the Kubernetes hardening controls from the kube-bench cis-2.0 source. Review the change report and the controls diff; wording-only changes keep uuids stable. Merge when acceptable."
