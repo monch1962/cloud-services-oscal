@@ -14,15 +14,20 @@ and GCP are catalogued; further providers follow the same pattern.
 aws/     aws-services.component-definition.oscal.json     455 components
 azure/   azure-services.component-definition.oscal.json   300 components
 gcp/     gcp-services.component-definition.oscal.json     186 components
+kubernetes/ kubernetes.component-definition.oscal.json   11 components (138 controls)
 data/
   aws/service-titles.json        slug -> display title (commit source per provider)
   azure/service-titles.json
   gcp/service-titles.json
+  kubernetes/domains.json        security domains + source links (commit source)
+  kubernetes/controls.json       CIS 2.0 control -> domain / title / remediation map
+  kubernetes/supplements.json    NSA/OWASP items for domains CIS does not cover
   oscal_component_schema.json    cached NIST OSCAL 1.2.3 schema for the gate
 scripts/
   regenerate_aws.py              deterministic regenerator (AWS)
   regenerate_azure.py            deterministic regenerator (Azure)
   regenerate_gcp.py              deterministic regenerator (GCP)
+  regenerate_kubernetes.py       deterministic regenerator (Kubernetes)
   check_gate.py                  multi-provider freshness + validity + uniqueness gate
 ```
 
@@ -43,6 +48,48 @@ unpopulated. Service names are unique within each provider, enforced by the gate
 | **AWS** | 455 | AWS SDK for Go v2 `service/` tree (one API package per service; the shared non-service `internal` package is excluded). |
 | **Azure** | 300 | Azure SDK for Go `sdk/resourcemanager/` tree (one arm package per Azure service); display names from each arm package README. |
 | **GCP** | 186 | Google API discovery service (`www.googleapis.com/discovery/v1/apis`), filtered to Google Cloud products. |
+| **Kubernetes** | 11 domains / 138 controls | See ["The Kubernetes content (read this)"](#the-kubernetes-content-read-this). |
+
+## The Kubernetes content (read this)
+
+Kubernetes is a different kind of catalogue: instead of a name-only inventory of
+cloud services, it is a **hardening component-definition** that carries the
+controls each security domain supports, sourced from respected hardening
+references selected by a six-hats evaluation (White facts → Yellow benefits →
+Black risks → Green options → Red gut → Blue synthesis):
+
+- **CIS Kubernetes Benchmark v2.0** is the control spine. Its 126 controls have
+  stable, unique ids (`1.1.1`, `2.1`, `5.1.2`, …) and are machine-readable via
+  the `aquasecurity/kube-bench` `cis-2.0` config — the authoritative, auditable
+  form. It is the only source in the set whose ids satisfy the OSCAL
+  `TokenDatatype` constraint and our uniqueness gate.
+- **NSA/CISA Kubernetes Hardening Guidance v1.2** (CTR, Aug 2022) and the
+  **OWASP Kubernetes Security Cheat Sheet + Top Ten (2025)** supply the items
+  the CIS benchmark does not directly enumerate (notably AppArmor/SELinux) and
+  ride as `links`/props on every component.
+- **kubernetes.io `/docs/concepts/security/security-checklist`** defines the
+  component framing: one OSCAL component per checklist domain (Authentication &
+  Authorization, Network Security, Pod Security, Seccomp, AppArmor/SELinux,
+  Logs & Auditing, Pod Placement, Secrets, Images & Supply Chain, Admission
+  Controller), plus **Control Plane** for the CIS infrastructure controls
+  (file/ownership permissions, etcd, kubelet) that the checklist does not itself
+  section.
+
+Each component is `type: "policy"` and carries one `control-implementation`
+whose `implemented-requirements` list the hardening controls it supports. Every
+requirement records a valid OSCAL `control-id` (`cis-1.1.1`, `sh-apparmor-001`)
+plus `props` carrying the authoritative `source` and the original `source-id`
+(the CIS benchmark's own `1.1.1`), so the source is never lost behind a
+TokenDatatype-valid alias. The boundary holds: an implemented-requirement
+*describes what the domain can help satisfy*; nothing asserts a live cluster is
+hardened or certified.
+
+**Schema validity note:** the NIST OSCAL schema uses Java/XSD-style `\p{L}`
+unicode-class patterns (TokenDatatype) which the Python stdlib `re` engine
+cannot compile. The gate's validator therefore runs `jsonschema` with the
+`regex` module swapped in for `re` (a drop-in supporting `\p`), so
+`schema-valid` genuinely exercises the TokenDatatype check rather than skipping
+it. `regex` is a `.venv` dependency alongside `jsonschema`.
 
 ## The GCP boundary (read this)
 
@@ -110,17 +157,19 @@ assessment, never a certification.
 python3 scripts/regenerate_aws.py
 python3 scripts/regenerate_azure.py
 python3 scripts/regenerate_gcp.py            # or: ... regenerate_gcp.py --refresh
+python3 scripts/regenerate_kubernetes.py
 
-# Gate all three providers: freshness + official-schema validity + unique titles
-# + pinned OSCAL version:
+# Gate all four providers: freshness + official-schema validity + unique
+# titles/uids + pinned OSCAL version:
 .venv/bin/python scripts/check_gate.py       # all four checks per provider must be PASS
 ```
 
-First run needs a virtualenv for `jsonschema`:
+First run needs a virtualenv for `jsonschema` and `regex` (the OSCAL schema's
+`\p{L}` patterns require the `regex` engine; see the Kubernetes note above):
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install jsonschema
+.venv/bin/pip install jsonschema regex
 ```
 
 The gate fetches the official NIST OSCAL 1.2.3 `oscal_component_schema.json` on

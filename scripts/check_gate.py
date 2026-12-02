@@ -29,6 +29,7 @@ PROVIDERS = [
     ("aws", "regenerate_aws.py", "aws/aws-services.component-definition.oscal.json"),
     ("azure", "regenerate_azure.py", "azure/azure-services.component-definition.oscal.json"),
     ("gcp", "regenerate_gcp.py", "gcp/gcp-services.component-definition.oscal.json"),
+    ("kubernetes", "regenerate_kubernetes.py", "kubernetes/kubernetes.component-definition.oscal.json"),
 ]
 
 
@@ -42,8 +43,12 @@ def _load_module(script: str):
 
 def fresh(script: str, scaffold: Path) -> bool:
     mod = _load_module(script)
-    names = mod.titles()  # deterministic: reads committed title map (no --refresh in argv)
-    doc = mod.build(names)
+    if hasattr(mod, "titles"):
+        names = mod.titles()  # deterministic: reads committed title map (no --refresh in argv)
+        doc = mod.build(names)
+    else:
+        # Self-contained regenerator (kubernetes: reads committed data maps).
+        doc = mod.build()
     committed = json.loads(scaffold.read_text())
     return doc == committed
 
@@ -53,6 +58,13 @@ def schema_valid(doc: dict) -> tuple[bool, list[str]]:
         req = urllib.request.Request(SCHEMA_URL, headers={"User-Agent": "cloud-services-oscal"})
         SCHEMA_CACHE.write_bytes(urllib.request.urlopen(req, timeout=60).read())
     schema = json.loads(SCHEMA_CACHE.read_text())
+    # The OSCAL schema uses Java/XSD-style \\p{L} unicode-class patterns (e.g.
+    # TokenDatatype) which the stdlib `re` engine cannot compile. jsonschema's
+    # `pattern` keyword calls `re.search` via jsonschema._keywords; swap in the
+    # `regex` module (a drop-in supporting \\p) so schema validity is real.
+    import regex as _regex
+    import jsonschema._keywords as _kw
+    _kw.re = _regex
     # Runs under the repo venv (.venv/bin/python3), which carries jsonschema.
     from jsonschema import Draft7Validator
     errors = list(Draft7Validator(schema).iter_errors(doc))
@@ -60,13 +72,23 @@ def schema_valid(doc: dict) -> tuple[bool, list[str]]:
 
 
 def unique(doc: dict) -> tuple[bool, list[str]]:
-    seen: dict[str, str] = {}
     dups = []
+    # component titles unique within the provider
+    seen_title: dict[str, str] = {}
     for comp in doc["component-definition"]["components"]:
         t = comp["title"]
-        if t in seen:
-            dups.append(f"{t!r} on {seen[t][:8]} and {comp['uuid'][:8]}")
-        seen[t] = comp["uuid"]
+        if t in seen_title:
+            dups.append(f"title {t!r} on {seen_title[t][:8]} and {comp['uuid'][:8]}")
+        seen_title[t] = comp["uuid"]
+    # control-ids unique across all control-implementations in the provider
+    seen_cid: dict[str, str] = {}
+    for comp in doc["component-definition"]["components"]:
+        for ci in comp.get("control-implementations", []):
+            for r in ci.get("implemented-requirements", []):
+                cid = r.get("control-id", "")
+                if cid in seen_cid:
+                    dups.append(f"control-id {cid!r} on {seen_cid[cid][:8]} and {comp['uuid'][:8]}")
+                seen_cid[cid] = comp["uuid"]
     return (not dups, dups)
 
 
