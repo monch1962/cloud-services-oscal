@@ -5,42 +5,68 @@ provider gets a directory, each containing one valid OSCAL `component-definition
 with a single `service` component per cloud service.
 
 This repository exists so a compliance team has a stable, machine-readable,
-diffable inventory of cloud services to build security reviews on. AWS is the
-first provider; Azure and GCP [are planned to follow](#adding-a-provider).
+diffable inventory of cloud services to build security reviews on. AWS, Azure
+and GCP are catalogued; further providers follow the same pattern.
 
 ## What is in here
 
 ```
-aws/
-  aws-services.component-definition.oscal.json   the scaffold (455 components)
+aws/     aws-services.component-definition.oscal.json     455 components
+azure/   azure-services.component-definition.oscal.json   300 components
+gcp/     gcp-services.component-definition.oscal.json     186 components
 data/
-  aws/service-titles.json                        slug -> display title (commit source)
-  oscal_component_schema.json                    cached NIST schema for the gate
+  aws/service-titles.json        slug -> display title (commit source per provider)
+  azure/service-titles.json
+  gcp/service-titles.json
+  oscal_component_schema.json    cached NIST OSCAL 1.2.3 schema for the gate
 scripts/
-  regenerate_aws.py                              deterministic regenerator
-  check_gate.py                                  freshness + validity + uniqueness gate
+  regenerate_aws.py              deterministic regenerator (AWS)
+  regenerate_azure.py            deterministic regenerator (Azure)
+  regenerate_gcp.py              deterministic regenerator (GCP)
+  check_gate.py                  multi-provider freshness + validity + uniqueness gate
 ```
 
-The scaffold is generated, not hand-authored. `aws/aws-services.component-definition.oscal.json` is
-the single committed artifact; everything in `data/` and `scripts/` exists so it
-can be reproduced and verified.
+The scaffolds are generated, not hand-authored. Each
+`*-services.component-definition.oscal.json` is the single committed artifact;
+everything in `data/` and `scripts/` exists so it can be reproduced and verified.
 
-## What the AWS scaffold contains
+## What each scaffold contains
 
-- **Source of the service list:** the AWS SDK for Go v2 `service/` tree — the most
-  complete machine-readable enumeration of AWS cloud services (one API package per
-  service). Same list as of the fetch date; the count is **455** cloud services
-  (the non-service shared `internal` package is excluded).
-- **One component per service**, each `type: "service"` with:
-  - `uuid` — deterministic (sha256 of the service package slug, forced to v4 bits), so
-    identical input produces identical bytes and the catalogue diffs cleanly across
-    regenerations;
-  - `title` — the service display name (e.g. `Amazon Simple Storage Service`); where AWS
-    ships more than one SDK package for one marketing name, the non-primary package is
-    disambiguated (e.g. `Amazon Simple Email Service (V2)`, `AWS Elemental MediaPackage (VOD)`);
-  - every other field **unpopulated**.
-- **Unique names:** each AWS service has a unique SDK package slug, and each component
-  `title` is unique — enforced by the gate.
+Every provider follows the same rules: one OSCAL `service` component per cloud
+service, with a deterministic `uuid` (sha256 of the service slug, forced to v4
+bits — so identical input yields identical bytes and the catalogue diffs cleanly
+across regenerations), the display name as `title`, and every other field
+unpopulated. Service names are unique within each provider, enforced by the gate.
+
+| Provider | Count | Source of the service list |
+|---|---|---|
+| **AWS** | 455 | AWS SDK for Go v2 `service/` tree (one API package per service; the shared non-service `internal` package is excluded). |
+| **Azure** | 300 | Azure SDK for Go `sdk/resourcemanager/` tree (one arm package per Azure service); display names from each arm package README. |
+| **GCP** | 186 | Google API discovery service (`www.googleapis.com/discovery/v1/apis`), filtered to Google Cloud products. |
+
+## The GCP boundary (read this)
+
+The Google API discovery list contains every Google API, including non-cloud
+services (YouTube, Gmail, Maps, Ads, Play, Chrome, Workspace, Search). The GCP
+scaffold is scoped to Google Cloud products using a documented, auditable rule —
+see the boundary section of `scripts/regenerate_gcp.py`:
+
+- **Baseline:** an API is a Google Cloud service iff its `documentationLink` is
+  under `cloud.google.com`.
+- **Explicit removals:** entries that link to that domain but are not cloud
+  platform services (Google Play Grouping, Gemini Enterprise CX, and a few
+  others).
+- **Explicit additions:** genuine cloud services whose docs live on a sibling
+  domain (the Firebase family, Web Security Scanner).
+- Multiple discovery versions (`v1`/`v1beta`/...) collapse to one component per
+  service name. A name is kept as cloud if *any* of its versions links to
+  cloud.google.com (some services mark `preferred` at an old
+  `developers.google.com` entry — e.g. compute — which would otherwise drop the
+  service; the fix keeps those).
+
+The GCP generator reads the committed title map deterministically day to day;
+pass `--refresh` to re-fetch the live discovery set and see new/retired services
+show up in `data/gcp/service-titles.json` as the diffable review artefact.
 
 ## The honest-scaffold note (read this)
 
@@ -48,41 +74,46 @@ can be reproduced and verified.
 and the two are reconciled as follows (against OSCAL **v1.2.3**, the current
 release):
 
-- **Fields that accept an empty value** are present as empty strings: `description`
-  (required for a component, empty OK) and `remarks`.
-- **Fields that must be non-empty when present are omitted.** In v1.2.3 this covers
-  `purpose` (a MarkupLine field, pattern `^[^\n]+$`, rejects `""`) and every
-  array-valued field (`props`, `links`, `responsible-roles`, `protocols`,
+- **Fields that accept an empty value** are present as empty strings:
+  `description` (required for a component, empty OK) and `remarks`.
+- **Fields that must be non-empty when present are omitted.** In v1.2.3 this
+  covers `purpose` (a MarkupLine field, pattern `^[^\n]+$`, rejects `""`) and
+  every array-valued field (`props`, `links`, `responsible-roles`, `protocols`,
   `control-implementations`, and the top-level `import-component-definitions`,
-  `capabilities`, `back-matter`), because OSCAL requires at least one item when a
-  array field is present — `"props": []` is schema-invalid, and a `prop` needs
-  `name`/`value` we do not have. Omitting an empty field is the correct OSCAL
-  idiom; adding it back as an empty value breaks schema validation (the gate
-  fails).
+  `capabilities`, `back-matter`), because OSCAL requires at least one item when
+  an array field is present — `"props": []` is schema-invalid. Omitting an empty
+  field is the correct OSCAL idiom; adding it back as an empty value breaks
+  schema validation (the gate fails).
 
-The scaffolder therefore emits every field you are allowed to leave empty as an empty
-value, and documents the non-empty-when-present fields as applicable-but-empty rather
-than emitting invalid JSON. When a service later carries real controls,
-`control-implementations` appears populated.
+The scaffolder therefore emits every field you are allowed to leave empty as an
+empty value, and documents the non-empty-when-present fields as
+applicable-but-empty rather than emitting invalid JSON. When a service later
+carries real controls, `control-implementations` appears populated.
 
-**Version pinning:** the gate validates against and the scaffold declares OSCAL
-v1.2.3 (the latest release as of 3 December 2026). NIST's schema evolves — v1.2.x
-tightened `purpose` from accepting `""` (v1.1.2) to rejecting it. When a new OSCAL
-release ships, bump `oscal-version` in the metadata, the `oscal_component_schema.json`
-cache, and the gate's schema URL, then re-run `check_gate.py`.
+**Version pinning:** the gate validates against and every scaffold declares
+OSCAL v1.2.3 (the latest release as of 3 December 2026). NIST's schema evolves —
+v1.2.x tightened `purpose` from accepting `""` (v1.1.2) to rejecting it. When a
+new OSCAL release ships, bump `oscal-version` in each scaffold's metadata, the
+`oscal_component_schema.json` cache, and the gate's schema URL, then re-run
+`check_gate.py`.
 
-**Boundary:** this catalogue records the service inventory. No component asserts that
-any service supports or satisfies any control, and the scaffold carries that statement
-in `metadata.remarks`. It is a starting point for assessment, never a certification.
+**Boundary:** these catalogues record the service inventory. No component
+asserts that any service supports or satisfies any control, and each scaffold
+carries that statement in `metadata.remarks`. They are a starting point for
+assessment, never a certification.
 
 ## Reproduce and verify
 
 ```bash
-# Regenerate the AWS scaffold from the committed title map (deterministic):
+# Regenerate each provider's scaffold from its committed title map (deterministic;
+# GCP: --refresh refetches the live discovery set to resync the title map):
 python3 scripts/regenerate_aws.py
+python3 scripts/regenerate_azure.py
+python3 scripts/regenerate_gcp.py            # or: ... regenerate_gcp.py --refresh
 
-# Gate: freshness + official-schema validity + unique titles:
-.venv/bin/python scripts/check_gate.py     # all three must be PASS
+# Gate all three providers: freshness + official-schema validity + unique titles
+# + pinned OSCAL version:
+.venv/bin/python scripts/check_gate.py       # all four checks per provider must be PASS
 ```
 
 First run needs a virtualenv for `jsonschema`:
@@ -92,23 +123,22 @@ python3 -m venv .venv
 .venv/bin/pip install jsonschema
 ```
 
-The gate fetches the official NIST OSCAL 1.1.2 `oscal_component_schema.json`
-on first run and caches it under `data/`. `fresh` verifies the committed scaffold
-regenerates byte-identically from the title map, so any title edit that forgets to
-re-run the regenerator fails CI, not later.
+The gate fetches the official NIST OSCAL 1.2.3 `oscal_component_schema.json` on
+first run and caches it under `data/`. `fresh` verifies each committed scaffold
+regenerates byte-identically from its title map, so any title edit that forgets
+to re-run the regenerator fails CI, not later.
 
 ## Adding a provider
 
-Provider-independent layout keeps the repository growing cleanly: add a directory
-with the provider's own regenerator + gate, following the AWS pattern.
-
-```
-azure/   azure-services.component-definition.oscal.json
-gcp/     gcp-services.component-definition.oscal.json
-```
+Provider-independent layout keeps the repository growing cleanly: add a
+directory, a `regenerate_<provider>.py` (same deterministic pattern, committing
+a `data/<provider>/service-titles.json`), an entry in `check_gate.py`'s
+`PROVIDERS` list, and a row in the table above.
 
 ## Licence
 
-This repository is subject to the licence in `LICENSE`. The AWS service catalogue was
-derived from the publicly published AWS SDK for Go v2; their names and marks belong to
-their respective owners and are used here only to identify the services being catalogued.
+This repository is subject to the licence in `LICENSE`. The service catalogues
+were derived from the publicly published AWS SDK for Go v2, the Azure SDK for Go,
+and the Google API discovery service; their names and marks belong to their
+respective owners and are used here only to identify the services being
+catalogued.

@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Regenerate the GCP cloud-service component-definition scaffold.
+
+Enumerates Google Cloud services from the official Google API discovery service
+(www.googleapis.com/discovery/v1/apis) and filters to Google Cloud products.
+
+Boundary (documented, auditable):
+  - baseline: an API is a Google Cloud service iff its documentationLink is
+    under cloud.google.com; entries whose docs live elsewhere (YouTube, Gmail,
+    Maps, Ads, Play, Chrome, Workspace, Search) are excluded.
+  - explicit removals: entries that link to cloud.google.com but are not cloud
+    platform services (Google Play Grouping, Gemini Enterprise CX, etc.).
+  - explicit additions: genuine cloud services whose docs live on a sibling
+    domain (Firebase family, Web Security Scanner).
+
+Multiple discovery versions (v1/v1beta/... ) collapse to one service component
+(preferring the 'preferred' version entry). uuid is deterministic (sha256 of
+the API name forced to v4); only uuid/type/title are populated. Validates as
+OSCAL 1.2.3. Records the inventory; asserts no control support.
+"""
+
+import datetime
+import hashlib
+import json
+import sys
+import urllib.request
+import uuid
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TITLES_PATH = REPO_ROOT / "data" / "gcp" / "service-titles.json"
+OUT_PATH = REPO_ROOT / "gcp" / "gcp-services.component-definition.oscal.json"
+
+DISCOVERY_URL = "https://www.googleapis.com/discovery/v1/apis"
+
+# Entries that link to cloud.google.com but are not cloud platform services.
+_REMOVE = {"playgrouping", "ces", "libraryagent", "cloudchannel", "jobs"}
+
+# Genuine cloud services with docs on a sibling domain; name -> display title.
+_ADD = {
+    "firebase": "Firebase Management API",
+    "firebaseapphosting": "Firebase App Hosting API",
+    "firebasecrashlytics": "Firebase Crashlytics API",
+    "firebasedatabase": "Firebase Realtime Database Management API",
+    "firebasedataconnect": "Firebase SQL Connect API",
+    "firebasedynamiclinks": "Firebase Dynamic Links API",
+    "firebasehosting": "Firebase Hosting API",
+    "firebaseml": "Firebase ML API",
+    "firebaserules": "Firebase Rules API",
+    "firebasestorage": "Cloud Storage for Firebase API",
+    "websecurityscanner": "Web Security Scanner API",
+}
+
+# Clean up the raw discovery title into a service display name.
+_TITLE_FIX = {
+    "bigtableadmin": "Cloud Bigtable",
+    "container": "Google Kubernetes Engine",
+    "dlp": "Sensitive Data Protection (DLP)",
+    "file": "Cloud Filestore",
+    "looker": "Looker (Google Cloud core)",
+    "managedidentities": "Managed Service for Microsoft Active Directory",
+    "managedkafka": "Managed Service for Apache Kafka",
+    "memcache": "Cloud Memorystore for Memcached",
+    "ml": "AI Platform Training & Prediction",
+    "redis": "Cloud Memorystore for Redis",
+    "speech": "Cloud Speech-to-Text",
+    "sqladmin": "Cloud SQL",
+    "texttospeech": "Cloud Text-to-Speech",
+    "translate": "Cloud Translation",
+    "vision": "Cloud Vision",
+    "workflowexecutions": "Workflow Executions",
+}
+
+
+def discover() -> list[dict]:
+    req = urllib.request.Request(DISCOVERY_URL, headers={"User-Agent": "cloud-services-oscal"})
+    return json.load(urllib.request.urlopen(req, timeout=60))["items"]
+
+
+def _docs_host(entry: dict) -> str:
+    dl = entry.get("documentationLink") or ""
+    return dl.split("/")[2] if "://" in dl else ""
+
+
+def service_titles() -> dict[str, str]:
+    # refetch the live discovery set with --refresh (new services surface, retired
+    # ones drop, and the diffable title map is the review artefact).
+    if TITLES_PATH.exists() and "--refresh" not in sys.argv:
+        return json.loads(TITLES_PATH.read_text())
+    items = discover()
+    # A name is a Google Cloud service if ANY of its version entries links to
+    # cloud.google.com (some services tag preferred at an old developers.google.com
+    # entry, e.g. compute v1); pick the preferred entry within that name for the
+    # title so a fresh fetch still chooses the same canonical version.
+    by_name: dict[str, list[dict]] = {}
+    for a in items:
+        n = a["name"]
+        by_name.setdefault(n, []).append(a)
+    cloud: dict[str, str] = {}
+    for n, entries in by_name.items():
+        if n in _REMOVE:
+            continue
+        if n in _ADD:
+            cloud[n] = _ADD[n]
+            continue
+        if any(_docs_host(e).endswith("cloud.google.com") for e in entries):
+            chosen = next((e for e in entries if e.get("preferred")), entries[0])
+            cloud[n] = chosen.get("title") or n
+    for n, fix in _TITLE_FIX.items():
+        if n in cloud:
+            cloud[n] = fix
+    TITLES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    TITLES_PATH.write_text(json.dumps(cloud, indent=2, sort_keys=True) + "\n")
+    return cloud
+
+
+# Uniform interface shared by the gate across providers: titles() returns the
+# committed service->display-name map deterministically (--refresh refetches).
+titles = service_titles
+
+
+def v4(seed: str) -> str:
+    h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
+    h[6] = (h[6] & 0x0F) | 0x40
+    h[8] = (h[8] & 0x3F) | 0x80
+    return str(uuid.UUID(bytes=bytes(h)))
+
+
+def build(names: dict[str, str]) -> dict:
+    now = datetime.date.today().isoformat() + "T00:00:00+00:00"
+    return {
+        "component-definition": {
+            "uuid": v4("gcp-cloud-services|0.1.0"),
+            "metadata": {
+                "title": "GCP Cloud Services Component Definition (scaffold)",
+                "published": now,
+                "last-modified": now,
+                "version": "0.1.0",
+                "oscal-version": "1.2.3",
+                "remarks": (
+                    "Scaffold enumerating Google Cloud services from the official "
+                    "Google API discovery service, filtered to Google Cloud products "
+                    "(documentationLink under cloud.google.com, plus the documented "
+                    "correction set in scripts/regenerate_gcp.py). One OSCAL service "
+                    "component per API; versions collapsed. Only uuid/type/title "
+                    "populated (uuid deterministic; title the display name). Fields "
+                    "that accept an empty value are empty; fields OSCAL requires "
+                    "non-empty when present are omitted. Records inventory; does not "
+                    "assert control support."
+                ),
+            },
+            "components": [
+                {
+                    "uuid": v4("gcp:" + slug),
+                    "type": "service",
+                    "title": names[slug],
+                    "description": "",
+                    "remarks": "",
+                }
+                for slug in sorted(names)
+            ],
+        }
+    }
+
+
+def main() -> int:
+    names = service_titles()
+    doc = build(names)
+    OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
+    print(f"components: {len(doc['component-definition']['components'])}")
+    print(f"wrote {OUT_PATH}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,89 +1,102 @@
 #!/usr/bin/env python3
-"""Gate: the committed AWS scaffold must be fresh, valid OSCAL, and unique.
+"""Gate: every committed cloud-service scaffold must be fresh, valid OSCAL, unique.
 
-Exits non-zero (for CI) if ANY of the following fail:
+Exits non-zero (for CI) if ANY provider fails ANY check:
   1. FRESH — regenerating from the committed title map reproduces the committed
      file byte-for-byte (a title added/edited without regenerating the scaffold
      breaks this).
   2. SCHEMA-VALID — the committed file validates against the official NIST
-     OSCAL 1.1.2 component-definition JSON schema (fetched from the OSCAL
-     GitHub release, cached locally).
-  3. UNIQUE — every component title is unique (AWS ships one SDK package per
-     service, but a title collision must fail loudly, not silently onward).
+     OSCAL 1.2.3 component-definition JSON schema (cached under data/).
+  3. UNIQUE — every component title is unique within its provider.
+  4. VERSION — the scaffold declares the pinned OSCAL version (1.2.3).
 """
 
-import hashlib
+import importlib.util
 import json
-import re
-import subprocess
 import sys
-import tempfile
 import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCAFFOLD = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
-REGEN = REPO_ROOT / "scripts" / "regenerate_aws.py"
 SCHEMA_URL = "https://github.com/usnistgov/OSCAL/releases/download/v1.2.3/oscal_component_schema.json"
 SCHEMA_CACHE = REPO_ROOT / "data" / "oscal_component_schema.json"
-# The OSCAL version this scaffold is validated against. Bump when NIST ships a
-# newer release and the fields change (see the README hon-sensitive note).
+# The OSCAL version every scaffold is validated against. Bump when NIST ships a
+# newer release and the fields change (see the README honest-scaffold note).
 OSCAL_VERSION_PIN = "1.2.3"
 
+# provider -> (regenerator script name, scaffold path)
+PROVIDERS = [
+    ("aws", "regenerate_aws.py", "aws/aws-services.component-definition.oscal.json"),
+    ("azure", "regenerate_azure.py", "azure/azure-services.component-definition.oscal.json"),
+    ("gcp", "regenerate_gcp.py", "gcp/gcp-services.component-definition.oscal.json"),
+]
 
-def fresh() -> bool:
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("regen", REGEN)
+
+def _load_module(script: str):
+    spec = importlib.util.spec_from_file_location(script[:-3], REPO_ROOT / "scripts" / script)
     mod = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
     spec.loader.exec_module(mod)
-    names = mod.titles()
+    return mod
+
+
+def fresh(script: str, scaffold: Path) -> bool:
+    mod = _load_module(script)
+    names = mod.titles()  # deterministic: reads committed title map (no --refresh in argv)
     doc = mod.build(names)
-    committed = json.loads(SCAFFOLD.read_text())
+    committed = json.loads(scaffold.read_text())
     return doc == committed
 
 
-def schema_valid() -> tuple[bool, list[str]]:
+def schema_valid(doc: dict) -> tuple[bool, list[str]]:
     if not SCHEMA_CACHE.exists():
         req = urllib.request.Request(SCHEMA_URL, headers={"User-Agent": "cloud-services-oscal"})
         SCHEMA_CACHE.write_bytes(urllib.request.urlopen(req, timeout=60).read())
     schema = json.loads(SCHEMA_CACHE.read_text())
-    doc = json.loads(SCAFFOLD.read_text())
     # Runs under the repo venv (.venv/bin/python3), which carries jsonschema.
     from jsonschema import Draft7Validator
     errors = list(Draft7Validator(schema).iter_errors(doc))
-    return (not errors, [err.message for err in errors])
+    return (not errors, [e.message for e in errors])
 
 
-def unique() -> tuple[bool, list[str]]:
-    doc = json.loads(SCAFFOLD.read_text())
+def unique(doc: dict) -> tuple[bool, list[str]]:
     seen: dict[str, str] = {}
     dups = []
     for comp in doc["component-definition"]["components"]:
         t = comp["title"]
         if t in seen:
-            dups.append(f"{t!r} on {seen[t]} and {comp['uuid']}")
+            dups.append(f"{t!r} on {seen[t][:8]} and {comp['uuid'][:8]}")
         seen[t] = comp["uuid"]
     return (not dups, dups)
 
 
 def main() -> int:
     ok = True
-    results = {}
+    for provider, script, rel in PROVIDERS:
+        scaffold = REPO_ROOT / rel
+        print(f"[{provider}]")
 
-    results["fresh"] = "PASS" if fresh() else "FAIL"
-    ok = ok and results["fresh"] == "PASS"
+        f = fresh(script, scaffold)
+        print(f"  fresh          {'PASS' if f else 'FAIL'}")
+        ok = ok and f
 
-    valid, verrs = schema_valid()
-    results["schema-valid"] = "PASS" if valid else "FAIL: " + "; ".join(verrs[:3])
-    ok = ok and valid
+        doc = json.loads(scaffold.read_text())
+        valid, verrs = schema_valid(doc)
+        print(f"  schema-valid   {'PASS' if valid else 'FAIL: ' + '; '.join(verrs[:2])}")
+        ok = ok and valid
 
-    uniq, dups = unique()
-    results["unique-titles"] = "PASS" if uniq else "FAIL: " + "; ".join(dups[:3])
-    ok = ok and uniq
+        uq, dups = unique(doc)
+        print(f"  unique-titles  {'PASS' if uq else 'FAIL: ' + '; '.join(dups[:3])}")
+        ok = ok and uq
 
-    for k, v in results.items():
-        print(f"  {k:14} {v}")
+        n = len(doc["component-definition"]["components"])
+        ver = doc["component-definition"]["metadata"]["oscal-version"]
+        if ver != OSCAL_VERSION_PIN:
+            print(f"  oscal-version  FAIL (declared {ver}, pin {OSCAL_VERSION_PIN})")
+            ok = False
+        else:
+            print(f"  oscal-version  PASS ({ver}) — {n} components")
+
     return 0 if ok else 1
 
 
