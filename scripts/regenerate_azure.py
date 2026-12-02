@@ -16,7 +16,6 @@ omitted. This records the service inventory; it does not assert control support.
 """
 
 import concurrent.futures
-import datetime
 import json
 import re
 import sys
@@ -31,6 +30,10 @@ OUT_PATH = REPO_ROOT / "azure" / "azure-services.component-definition.oscal.json
 
 TREE_URL = "https://api.github.com/repos/Azure/azure-sdk-for-go/git/trees/main?recursive=1"
 RAW = "https://raw.githubusercontent.com/Azure/azure-sdk-for-go/main/{path}"
+
+# Snapshot date of the committed catalogue (matches data/<provider>/service-titles.json).
+# Fixed so regeneration is byte-identical on any machine/day (CI runs in UTC).
+SNAPSHOT_DATE = "2026-12-03"
 
 
 def service_slugs() -> tuple[list[str], dict[str, str]]:
@@ -102,7 +105,7 @@ def v4(seed: str) -> str:
 
 
 def build(names: dict[str, str]) -> dict:
-    now = datetime.date.today().isoformat() + "T00:00:00+00:00"
+    now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
             "uuid": v4("azure-cloud-services|0.1.0"),

@@ -19,7 +19,6 @@ the API name forced to v4); only uuid/type/title are populated. Validates as
 OSCAL 1.2.3. Records the inventory; asserts no control support.
 """
 
-import datetime
 import hashlib
 import json
 import sys
@@ -32,6 +31,10 @@ TITLES_PATH = REPO_ROOT / "data" / "gcp" / "service-titles.json"
 OUT_PATH = REPO_ROOT / "gcp" / "gcp-services.component-definition.oscal.json"
 
 DISCOVERY_URL = "https://www.googleapis.com/discovery/v1/apis"
+
+# Snapshot date of the committed catalogue (matches data/<provider>/service-titles.json).
+# Fixed so regeneration is byte-identical on any machine/day (CI runs in UTC).
+SNAPSHOT_DATE = "2026-12-03"
 
 # Entries that link to cloud.google.com but are not cloud platform services.
 _REMOVE = {"playgrouping", "ces", "libraryagent", "cloudchannel", "jobs"}
@@ -127,7 +130,7 @@ def v4(seed: str) -> str:
 
 
 def build(names: dict[str, str]) -> dict:
-    now = datetime.date.today().isoformat() + "T00:00:00+00:00"
+    now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
             "uuid": v4("gcp-cloud-services|0.1.0"),

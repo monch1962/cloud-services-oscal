@@ -20,7 +20,6 @@ this script stays deterministic without re-fetching the network each run.
 """
 
 import concurrent.futures
-import datetime
 import hashlib
 import json
 import re
@@ -35,6 +34,10 @@ OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
 SDK_RAW = "https://raw.githubusercontent.com/aws/aws-sdk-go-v2/main/service/{slug}/doc.go"
+
+# Snapshot date of the committed catalogue (matches data/<provider>/service-titles.json).
+# Fixed so regeneration is byte-identical on any machine/day (CI runs in UTC).
+SNAPSHOT_DATE = "2026-12-03"
 
 # The shared SDK support package, not a cloud service; excluded from the list.
 _SKIP = {"internal"}
@@ -125,7 +128,7 @@ def v4(seed: str) -> str:
 
 
 def build(names: dict[str, str]) -> dict:
-    now = datetime.date.today().isoformat() + "T00:00:00+00:00"
+    now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
             "uuid": v4("aws-cloud-services|0.1.0"),
