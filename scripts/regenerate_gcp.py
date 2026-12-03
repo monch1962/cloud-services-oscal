@@ -32,6 +32,8 @@ TITLES_PATH = REPO_ROOT / "data" / "gcp" / "service-titles.json"
 DESCRIPTIONS_PATH = REPO_ROOT / "data" / "gcp" / "service-descriptions.json"
 PROWLER_PATH = REPO_ROOT / "data" / "gcp" / "prowler-checks.json"
 PROWLER_REF = "../data/gcp/prowler-checks.json"
+STEAMPIPE_PATH = REPO_ROOT / "data" / "gcp" / "steampipe-controls.json"
+STEAMPIPE_REF = "../data/gcp/steampipe-controls.json"
 OUT_PATH = REPO_ROOT / "gcp" / "gcp-services.component-definition.oscal.json"
 
 DISCOVERY_URL = "https://www.googleapis.com/discovery/v1/apis"
@@ -194,6 +196,49 @@ def build_prowler_ci(slug: str, items: list) -> dict:
     }
 
 
+def steampipe_by_service() -> dict[str, list]:
+    """slug -> [(control_id, metadata)] from the vendored Steampipe policy bundle.
+
+    turbot/steampipe-mod-gcp-compliance (Apache-2.0) defines its controls under
+    policy_bundle/, each with a title and framework tags (CIS, NIST 800-53, SOC 2,
+    PCI). data/gcp/steampipe-controls.json is that content, keyed by control name.
+    """
+    if not STEAMPIPE_PATH.exists():
+        return {}
+    raw = json.loads(STEAMPIPE_PATH.read_text())
+    out: dict[str, list] = {}
+    for cid, meta in raw.items():
+        out.setdefault(meta["slug"], []).append((cid, meta))
+    for v in out.values():
+        v.sort(key=lambda kv: kv[0])
+    return out
+
+
+def build_steampipe_ci(slug: str, items: list) -> dict:
+    """Control-implementation sourced from the Steampipe GCP compliance mod."""
+    reqs = []
+    for cid, meta in items:
+        req = {
+            "uuid": v4(f"gcp:{slug}:req:steampipe:{cid}"),
+            "control-id": cid,
+            "description": meta.get("title") or f"Steampipe control {cid}.",
+            "props": [{"name": "source-id", "value": cid}],
+        }
+        if meta.get("frameworks"):
+            req["props"].append({"name": "frameworks", "value": ",".join(meta["frameworks"])})
+        reqs.append(req)
+    return {
+        "uuid": v4(f"gcp:{slug}:ci:steampipe"),
+        "source": STEAMPIPE_REF,
+        "description": (
+            "Steampipe GCP compliance controls that apply to this service. "
+            "Third-party content under Apache-2.0, framework-tagged rather than "
+            "vendor-attested; asserts no live compliance."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -201,7 +246,7 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def _components(names, descs, prowler) -> list[dict]:
+def _components(names, descs, prowler, steampipe) -> list[dict]:
     out = []
     for slug in sorted(names):
         comp = {
@@ -211,18 +256,30 @@ def _components(names, descs, prowler) -> list[dict]:
             "description": descs.get(slug, ""),
             "remarks": "",
         }
+        cis = []
         checks = prowler.get(slug) or []
         if checks:
-            comp["control-implementations"] = [build_prowler_ci(slug, checks)]
+            cis.append(build_prowler_ci(slug, checks))
+        controls = [
+            (cid, meta)
+            for cid, meta in (steampipe.get(slug) or [])
+            if cid not in {c for c, _ in checks}
+        ]
+        if controls:
+            cis.append(build_steampipe_ci(slug, controls))
+        if cis:
+            comp["control-implementations"] = cis
         out.append(comp)
     return out
 
 
-def build(names: dict[str, str], descs=None, prowler=None) -> dict:
+def build(names: dict[str, str], descs=None, prowler=None, steampipe=None) -> dict:
     if descs is None:
         descs = descriptions()
     if prowler is None:
         prowler = prowler_by_service()
+    if steampipe is None:
+        steampipe = steampipe_by_service()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -248,7 +305,7 @@ def build(names: dict[str, str], descs=None, prowler=None) -> dict:
                     "certification, or live-system state."
                 ),
             },
-            "components": _components(names, descs, prowler),
+            "components": _components(names, descs, prowler, steampipe),
         }
     }
 
