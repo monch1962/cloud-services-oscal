@@ -75,7 +75,7 @@ statements — with `data/aws/NOTICE-oscal-content-for-aws-services` preserved.
   coverage, but it is an authenticated API with no public export; it would need a
   redistribution grant before use.
 - **Coverage ceiling.** Security Hub reaches 64 of 455 AWS services; Prowler adds
-  a further 41 that Security Hub does not touch, for **98 of 455** in total. The
-  remaining services have no licence-clean, vendor- or community-authored control
-  source identified. The MIT-0 conformance packs are curated samples, not a full
-  rule list.
+  the services it does not touch, and four recorded family rollups plus the `vpc`
+  attribution take the total to **102 of 455**. The remaining services have no
+  licence-clean, vendor- or community-authored control source identified. The
+  MIT-0 conformance packs are curated samples, not a full rule list.

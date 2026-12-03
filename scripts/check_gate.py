@@ -77,10 +77,9 @@ def schema_valid(doc: dict) -> tuple[bool, list[str]]:
 def descriptions(provider: str, doc: dict) -> tuple[bool, list[str]]:
     """Providers that commit a service-descriptions map must ship real prose.
 
-    Active only where data/<provider>/service-descriptions.json exists, so the
-    name-only AWS/Azure catalogues are unaffected. An explicit "" in the map is
-    allowed at regeneration time but fails here: a committed catalogue must not
-    carry empty descriptions.
+    Active only where data/<provider>/service-descriptions.json exists. An explicit
+    "" in the map is allowed at regeneration time but fails here: a committed
+    catalogue must not carry empty descriptions.
     """
     if not (REPO_ROOT / "data" / provider / "service-descriptions.json").exists():
         return (True, [])
