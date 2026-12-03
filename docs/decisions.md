@@ -75,3 +75,36 @@ catalogue (`data/aws/aws_security-hub.oscal.json`, Apache-2.0, 452 controls), wi
 requirement prose, severity, trigger type and remediation links quoted from it.
 Azure and Google publish no equivalent content, so those catalogues remain
 description-only.
+
+## D2 — Partner and ISV services are out of scope for control content
+
+**Status:** decided. **Date:** 2026-12-03.
+
+**Decision.** Services delivered *through* Azure but operated by a third party are
+catalogued and described, but will not receive control content here.
+
+The Azure catalogue is built from ARM resource-provider packages, so it contains
+around 38 partner services — Datadog, Confluent, Pinecone Vector Database, Pure
+Storage Block, MongoDB Atlas, Dynatrace, New Relic, NGINX, Dell, Commvault,
+Qumulo, LambdaTest, Weights & Biases, Astro, Informatica and similar. They are
+legitimately in the inventory: they have resource providers, ARM deployments and
+a place in someone's estate.
+
+**Why out of scope.** No Microsoft, AWS or Google control library governs them.
+PSRule, Azure Policy, Security Hub and Prowler all describe first-party resource
+types. The only authority for a partner service's security posture is the partner's
+own documentation, which is neither licence-clean to copy nor consistent in shape.
+Sourcing controls from a vendor's marketing pages would put unverifiable claims in
+a compliance artifact — the failure this repository exists to avoid.
+
+**Consequences.**
+
+1. Coverage is reported against the whole catalogue, but the denominator includes
+   a slice that will never be covered. Azure's ceiling is therefore about 262
+   first-party services, not 300; AWS's is close to its full 455.
+2. A partner service with no `control-implementations` is *correct*, not a gap to
+   be closed later.
+3. If a partner ever publishes a licensed OSCAL component definition, it enters
+   through the same path as every other source: a `LICENSE` check recorded in
+   `docs/licensing.md`, a vendored extraction, and one control-implementation per
+   source.
