@@ -4,18 +4,20 @@
 Enumerates the canonical AWS service set from the AWS SDK for Go v2 (the most
 complete machine-readable list: one service package per cloud service), maps
 each slug to its display title from that package's doc.go, and emits a valid
-OSCAL 1.1.2 component-definition with one `service` component per AWS service.
+OSCAL 1.2.3 component-definition with one `service` component per AWS service.
 
-Only uuid/type/title are populated. uuid is deterministic (sha256 of the
-service package slug, forced to v4 bits) so identical input yields identical
-bytes and the catalogue diffs cleanly across regenerations. All other fields
-are unpopulated. String fields are empty strings; array-valued fields (props,
-links, responsible-roles, protocols, control-implementations, and the top-level
-import-component-definitions / capabilities / back-matter) are OMITTED when
-empty because OSCAL requires at least one item when present.
+Each component carries a deterministic uuid (sha256 of the slug, forced to v4),
+the display name as title, a curated description from
+data/aws/service-descriptions.json, and up to two control-implementations: AWS
+Security Hub controls (data/aws/service-controls.json, resolved against the
+vendored catalogue) and Prowler checks (data/aws/prowler-checks.json), expanded
+through the recorded family rollups in data/aws/prowler-rollups.json. Fields
+that accept an empty value are empty strings; array-valued fields are OMITTED
+when empty because OSCAL requires at least one item when present.
 
-This documents the service inventory; it does not assert that any service
-supports any control. The title map commits to data/aws/service-titles.json so
+This records the service inventory and the controls each service is assessed
+against; it does not assert that any live system satisfies them. The title map
+commits to data/aws/service-titles.json so
 this script stays deterministic without re-fetching the network each run.
 """
 

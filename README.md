@@ -29,27 +29,38 @@ azure/   azure-services.component-definition.oscal.json   300 components
 gcp/     gcp-services.component-definition.oscal.json     186 components
 kubernetes/ kubernetes.component-definition.oscal.json   11 components (138 controls)
 data/
-  aws/service-titles.json        slug -> display title (commit source per provider)
-  aws/service-descriptions.json  slug -> curated functional description (commit source)
+  aws/service-titles.json          slug -> display title (commit source per provider)
+  aws/service-descriptions.json    slug -> curated functional description
+  aws/service-controls.json        slug -> AWS Security Hub control ids
+  aws/prowler-rollups.json         service families a Prowler check rolls up into
+  aws/aws_security-hub.oscal.json  vendored AWS Security Hub catalogue (452 controls)
+  aws/prowler-checks.json          vendored Prowler AWS check metadata (687 checks)
   azure/service-titles.json
   azure/service-descriptions.json
+  azure/psrule-rules.json          vendored PSRule for Azure rules (197)
+  azure/prowler-checks.json        vendored Prowler Azure checks (210)
+  azure/azure-policy.json          vendored built-in Azure Policy definitions (720)
   gcp/service-titles.json
-  gcp/service-descriptions.json  slug -> curated functional description (commit source)
-  kubernetes/domains.json        security domains + source links (commit source)
-  kubernetes/controls.json       CIS 2.0 control -> domain / title / remediation map
-  kubernetes/supplements.json    NSA/OWASP items for domains CIS does not cover
-  oscal_component_schema.json    cached NIST OSCAL 1.2.3 schema for the gate
-  <provider>/refresh-report.txt  last refresh's added / retitled / removed breakdown
+  gcp/service-descriptions.json
+  gcp/prowler-checks.json          vendored Prowler GCP checks (116)
+  gcp/steampipe-controls.json      vendored Steampipe GCP policy bundle (203)
+  kubernetes/domains.json          security domains + source links (commit source)
+  kubernetes/controls.json         CIS 2.0 control -> domain / title / remediation map
+  kubernetes/supplements.json      NSA/OWASP items for domains CIS does not cover
+  oscal_component_schema.json      cached NIST OSCAL 1.2.3 schema for the gate
+  <provider>/refresh-report.txt    last refresh's added / retitled / removed breakdown
+  <provider>/LICENSE-*             upstream licence for every vendored catalogue
 docs/
-  decisions.md                   model decisions (D1: operational metadata as props)
+  decisions.md                     model decisions D1-D3
+  licensing.md                     licence basis for every third-party source
 scripts/
-  regenerate_aws.py              deterministic regenerator (AWS)
-  regenerate_azure.py            deterministic regenerator (Azure)
-  regenerate_gcp.py              deterministic regenerator (GCP)
-  regenerate_kubernetes.py       deterministic regenerator (Kubernetes)
-  check_gate.py                  multi-provider freshness + validity + coverage gate
-  refresh_services.py            fetch live service lists, report drift (AWS/Azure/GCP)
-  stage_services_if_changed.py   stage a service refresh only when it really changed
+  regenerate_aws.py                deterministic regenerator (AWS)
+  regenerate_azure.py              deterministic regenerator (Azure)
+  regenerate_gcp.py                deterministic regenerator (GCP)
+  regenerate_kubernetes.py         deterministic regenerator (Kubernetes)
+  check_gate.py                    multi-provider freshness + validity + coverage gate
+  refresh_services.py              fetch live service lists, report drift (AWS/Azure/GCP)
+  stage_services_if_changed.py     stage a service refresh only when it really changed
 ```
 
 The scaffolds are generated, not hand-authored. Each
@@ -62,8 +73,25 @@ Every provider follows the same rules: one OSCAL `service` component per cloud
 service, with a deterministic `uuid` (sha256 of the service slug, forced to v4
 bits — so identical input yields identical bytes and the catalogue diffs cleanly
 across regenerations), the display name as `title`, and a curated functional
-`description`. All other fields are unpopulated. Service names are unique within
-each provider, enforced by the gate.
+`description`. Where a licensed control source exists, the component also carries
+**one `control-implementation` per source** — never merged, so a reader can always
+tell which catalogue a claim came from. Service names are unique within each
+provider, enforced by the gate.
+
+## Coverage at a glance
+
+| Catalogue | Components | With controls | Requirements | Sources |
+|---|---|---|---|---|
+| **AWS** | 455 | **102** (22%) | 1,162 | Security Hub, Prowler |
+| **Azure** | 300 | **87** (29%) | 1,127 | PSRule for Azure, Prowler, Azure Policy |
+| **GCP** | 186 | **19** (10%) | 315 | Prowler, Steampipe |
+| **Kubernetes** | 11 | 11 | 138 | CIS v2.0 via kube-bench, NSA/CISA, OWASP |
+
+Every remaining service has no licence-clean source identified and is left empty.
+Two ceilings are recorded rather than chased: D2 keeps ~38 partner services in
+Azure out of scope, and the uncovered AWS tail is largely sub-APIs of services
+already covered. Percentages are against the whole catalogue, not the
+first-party subset.
 
 | Provider | Count | Source of the service list |
 |---|---|---|
@@ -74,9 +102,9 @@ each provider, enforced by the gate.
 
 ## The Kubernetes content (read this)
 
-Kubernetes is a different kind of catalogue: instead of a name-only inventory of
-cloud services, it is a **hardening component-definition** that carries the
-controls each security domain supports, sourced from respected hardening
+Kubernetes is a different kind of catalogue: instead of an inventory of cloud
+services, it is a **hardening component-definition** that carries the controls
+each security domain supports, sourced from respected hardening
 references selected by a six-hats evaluation (White facts → Yellow benefits →
 Black risks → Green options → Red gut → Blue synthesis):
 
@@ -210,10 +238,10 @@ runtime); a rolled-up requirement carries `rolled-up-from` so the inference is
 visible. Prowler's 11 `vpc` checks are attributed to `ec2`, which owns the VPC API.
 
 - **Azure and Google publish no OSCAL component definitions** in their GitHub
-  organisations, so those two catalogues carry descriptions only. FedRAMP requires
-  machine-readable packages from providers under RFC-0024, but submissions are
-  delivered to FedRAMP and agencies rather than published; there is no public
-  per-service library to reuse.
+  organisations, so their control content comes from third-party rule libraries
+  rather than a vendor package. FedRAMP requires machine-readable packages from
+  providers under RFC-0024, but submissions are delivered to FedRAMP and agencies
+  rather than published; there is no public per-service library to reuse.
 - **Gate consequence:** control-id uniqueness is now per *component*, not per
   provider. Five Security Hub controls (for example `KMS.1`) legitimately apply
   to more than one service, and the earlier provider-wide rule made that
@@ -268,7 +296,7 @@ initiative library.
   definitions by GUID, with no GUID-to-file index, so the join would mean fetching
   all 5,228 definitions to build one. That is a follow-up, not a blocker.
 
-**Together:** **87 of 300 services**, 1,120 implemented-requirements. D2 records
+**Together:** **87 of 300 services**, 1,127 implemented-requirements. D2 records
 that the ~38 partner services in this catalogue are out of scope, so the realistic
 ceiling is about 262 first-party services.
 

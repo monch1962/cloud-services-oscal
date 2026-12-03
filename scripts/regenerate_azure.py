@@ -8,7 +8,8 @@ AWS scaffold). For each service it reads the arm-package README heading
 1.2.3 component-definition with one `service` component per Azure service.
 
 Only uuid/type/title are populated by derivation; description comes from the
-curated map in data/azure/service-descriptions.json. uuid is deterministic
+curated map in data/azure/service-descriptions.json, and control-implementations
+come from the vendored PSRule, Prowler and Azure Policy catalogues. uuid is deterministic
 (sha256 of the service package slug forced to v4) so identical input yields
 identical bytes and the catalogue diffs cleanly. All other fields are
 unpopulated, using the same honest-scaffold rules as AWS: fields that accept an

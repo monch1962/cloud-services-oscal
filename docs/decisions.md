@@ -69,12 +69,21 @@ twice, but two components may share one. Duplicate control-ids across components
 are schema-valid — verified against the cached 1.2.3 schema — so this was always a
 gate change, not a model change.
 
-**Implemented.** The security half now exists for the AWS catalogue: 57 services
-carry one control-implementation each, sourced from the vendored AWS Security Hub
-catalogue (`data/aws/aws_security-hub.oscal.json`, Apache-2.0, 452 controls), with
-requirement prose, severity, trigger type and remediation links quoted from it.
-Azure and Google publish no equivalent content, so those catalogues remain
-description-only.
+**Implemented.** The security half exists for all three cloud catalogues, each
+claim traceable to a licensed source:
+
+- **AWS** — 102 of 455 services. AWS's own Security Hub catalogue (57 services,
+  395 requirements) plus Prowler (94 services), with four recorded family
+  rollups (D3) and `vpc` attributed to `ec2`.
+- **Azure** — 87 of 300 services. PSRule for Azure (41), Prowler (22), and
+  Microsoft's built-in policy definitions (80).
+- **GCP** — 19 of 186 services. Prowler (16) and the Steampipe compliance mod (15,
+  deduplicated against Prowler).
+
+Azure and Google publish no OSCAL component definitions, so none of this came from
+a vendor package; the FedRAMP route is access-controlled (RFC-0024) and AWS
+documentation prose is excluded by licence. `docs/licensing.md` records the basis
+for each source.
 
 ## D2 — Partner and ISV services are out of scope for control content
 
