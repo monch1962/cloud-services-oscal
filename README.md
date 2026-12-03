@@ -249,10 +249,42 @@ types it targets.
   directory name: Prowler's `app` is App Service (`app_ensure_http_is_redirected_to_https`),
   not Container Apps.
 
-**Together:** **45 of 300 services**, 400 implemented-requirements. Prowler adds
-four services PSRule does not reach (Application Insights, Authorization, Policy
-Insights, Search) and materially more depth where they overlap — Azure SQL
-Database carries 2 PSRule rules and 12 Prowler checks.
+**Azure Policy** — `Azure/azure-policy` (**MIT**), Microsoft's built-in policy and
+initiative library.
+
+- **Vendored** at `data/azure/azure-policy.json` — the definitions whose rules name
+  a catalogued resource type, 720 policies across 80 services, with
+  `LICENSE-MIT-Azure-policy` beside them.
+- **Guardrails.** Preview definitions are dropped; cross-cutting namespaces
+  (`Microsoft.Authorization`, `Microsoft.Insights`, `Microsoft.Resources`,
+  `GuestConfiguration`, `HybridCompute`) are excluded because they attribute
+  tenant-wide policy to a "service" and swamped the distribution — authorization
+  alone claimed 666 policies. Each service is capped at 25, chosen by category and
+  title, so the scaffold stays reviewable.
+- **Not done:** the join from policy **initiatives** (MCSB, ISO) to their member
+  definitions. The repository publishes 311 initiative files that reference
+  definitions by GUID, with no GUID-to-file index, so the join would mean fetching
+  all 5,228 definitions to build one. That is a follow-up, not a blocker.
+
+**Together:** **87 of 300 services**, 1,120 implemented-requirements. D2 records
+that the ~38 partner services in this catalogue are out of scope, so the realistic
+ceiling is about 262 first-party services.
+
+## GCP control content (read this)
+
+GCP has no vendor-published component definitions and no Microsoft-style rule
+library, so its content comes from Prowler alone.
+
+- **Vendored** at `data/gcp/prowler-checks.json` — 116 checks across 16 services,
+  Apache-2.0, with `LICENSE-Apache-2.0-prowler` beside them.
+- **Aliases matter here.** Prowler names GCP services by product, not by discovery
+  API: `cloudsql` → `sqladmin`, `cloudstorage` → `storage`, `gke` → `container`,
+  `kms` → `cloudkms`, `vertexai` → `aiplatform`, `cloudfunction` → `cloudfunctions`,
+  `artifacts` → `artifactregistry`.
+- **Two dropped:** `gcr` and `gemini` have no unambiguous slug in a
+  discovery-derived catalogue, so their checks are excluded rather than guessed.
+- **Reach:** **16 of 186 services**, 116 implemented-requirements. Thin, and
+  honestly so — 186 discovery APIs include a long tail no checker covers.
 
 ## Decisions
 

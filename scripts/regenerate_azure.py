@@ -33,6 +33,8 @@ PSRULE_PATH = REPO_ROOT / "data" / "azure" / "psrule-rules.json"
 PSRULE_REF = "../data/azure/psrule-rules.json"
 PROWLER_PATH = REPO_ROOT / "data" / "azure" / "prowler-checks.json"
 PROWLER_REF = "../data/azure/prowler-checks.json"
+AZPOLICY_PATH = REPO_ROOT / "data" / "azure" / "azure-policy.json"
+AZPOLICY_REF = "../data/azure/azure-policy.json"
 OUT_PATH = REPO_ROOT / "azure" / "azure-services.component-definition.oscal.json"
 
 TREE_URL = "https://api.github.com/repos/Azure/azure-sdk-for-go/git/trees/main?recursive=1"
@@ -252,6 +254,49 @@ def build_prowler_ci(slug: str, items: list) -> dict:
     }
 
 
+def azpolicy_by_service() -> dict[str, list]:
+    """slug -> [(policy id, metadata)] from the vendored Azure Policy definitions.
+
+    Microsoft publishes its built-in policy definitions in Azure/azure-policy
+    (MIT). data/azure/azure-policy.json holds the definitions whose rules name a
+    catalogued resource type, capped per service so the scaffold stays reviewable.
+    """
+    if not AZPOLICY_PATH.exists():
+        return {}
+    raw = json.loads(AZPOLICY_PATH.read_text())
+    out: dict[str, list] = {}
+    for cid, meta in raw.items():
+        out.setdefault(meta["slug"], []).append((cid, meta))
+    for v in out.values():
+        v.sort()
+    return out
+
+
+def build_azpolicy_ci(slug: str, items: list) -> dict:
+    """Control-implementation sourced from Microsoft's built-in policy definitions."""
+    reqs = []
+    for cid, meta in items:
+        reqs.append({
+            "uuid": v4(f"azure:{slug}:req:azpolicy:{cid}"),
+            "control-id": cid,
+            "description": meta["title"],
+            "props": [
+                {"name": "source-id", "value": cid},
+                {"name": "category", "value": meta.get("category") or ""},
+            ],
+        })
+    return {
+        "uuid": v4(f"azure:{slug}:ci:azpolicy"),
+        "source": AZPOLICY_REF,
+        "description": (
+            "Built-in Azure Policy definitions that govern this service's resource "
+            "types. Microsoft-authored under MIT; a policy definition is an "
+            "enforcement rule, not an attestation, and asserts no live compliance."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -259,7 +304,7 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def _components(names, descs, psrule, prowler) -> list[dict]:
+def _components(names, descs, psrule, prowler, azpolicy) -> list[dict]:
     out = []
     for slug in sorted(names):
         comp = {
@@ -276,19 +321,24 @@ def _components(names, descs, psrule, prowler) -> list[dict]:
         checks = prowler.get(slug) or []
         if checks:
             cis.append(build_prowler_ci(slug, checks))
+        policies = azpolicy.get(slug) or []
+        if policies:
+            cis.append(build_azpolicy_ci(slug, policies))
         if cis:
             comp["control-implementations"] = cis
         out.append(comp)
     return out
 
 
-def build(names: dict[str, str], descs=None, psrule=None, prowler=None) -> dict:
+def build(names: dict[str, str], descs=None, psrule=None, prowler=None, azpolicy=None) -> dict:
     if descs is None:
         descs = descriptions()
     if psrule is None:
         psrule = psrule_by_service()
     if prowler is None:
         prowler = prowler_by_service()
+    if azpolicy is None:
+        azpolicy = azpolicy_by_service()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -312,7 +362,7 @@ def build(names: dict[str, str], descs=None, psrule=None, prowler=None) -> dict:
                     "support, certification, or live-system state."
                 ),
             },
-            "components": _components(names, descs, psrule, prowler),
+            "components": _components(names, descs, psrule, prowler, azpolicy),
         }
     }
 

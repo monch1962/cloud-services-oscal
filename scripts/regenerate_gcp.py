@@ -30,6 +30,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TITLES_PATH = REPO_ROOT / "data" / "gcp" / "service-titles.json"
 DESCRIPTIONS_PATH = REPO_ROOT / "data" / "gcp" / "service-descriptions.json"
+PROWLER_PATH = REPO_ROOT / "data" / "gcp" / "prowler-checks.json"
+PROWLER_REF = "../data/gcp/prowler-checks.json"
 OUT_PATH = REPO_ROOT / "gcp" / "gcp-services.component-definition.oscal.json"
 
 DISCOVERY_URL = "https://www.googleapis.com/discovery/v1/apis"
@@ -145,6 +147,53 @@ def descriptions() -> dict[str, str]:
     return json.loads(DESCRIPTIONS_PATH.read_text())
 
 
+def prowler_by_service() -> dict[str, list]:
+    """slug -> [(check_id, metadata)] from the vendored Prowler GCP catalogue.
+
+    Prowler names GCP services by product (cloudsql, cloudstorage, gke, kms,
+    vertexai); the extraction resolved each to our discovery-derived slug through
+    an explicit alias map recorded in data/gcp/prowler-checks.json.
+    """
+    if not PROWLER_PATH.exists():
+        return {}
+    raw = json.loads(PROWLER_PATH.read_text())
+    out: dict[str, list] = {}
+    for cid, meta in raw.items():
+        out.setdefault(meta["slug"], []).append((cid, meta))
+    for v in out.values():
+        v.sort()
+    return out
+
+
+def build_prowler_ci(slug: str, items: list) -> dict:
+    """Control-implementation sourced from Prowler's GCP provider (Apache-2.0)."""
+    reqs = []
+    for cid, meta in items:
+        req = {
+            "uuid": v4(f"gcp:{slug}:req:prowler:{cid}"),
+            "control-id": cid,
+            "description": meta.get("title") or f"Prowler check {cid}.",
+            "props": [{"name": "source-id", "value": cid}],
+        }
+        if meta.get("severity"):
+            req["props"].append({"name": "severity", "value": meta["severity"]})
+        if meta.get("resource_type"):
+            req["props"].append({"name": "resource-type", "value": meta["resource_type"]})
+        if meta.get("url"):
+            req["links"] = [{"href": meta["url"], "rel": "reference"}]
+        reqs.append(req)
+    return {
+        "uuid": v4(f"gcp:{slug}:ci:prowler"),
+        "source": PROWLER_REF,
+        "description": (
+            "Prowler checks this service is assessed against. Third-party content "
+            "under Apache-2.0, not a Google attestation; describes check scope and "
+            "asserts no live compliance."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -152,9 +201,28 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def build(names: dict[str, str], descs=None) -> dict:
+def _components(names, descs, prowler) -> list[dict]:
+    out = []
+    for slug in sorted(names):
+        comp = {
+            "uuid": v4("gcp:" + slug),
+            "type": "service",
+            "title": names[slug],
+            "description": descs.get(slug, ""),
+            "remarks": "",
+        }
+        checks = prowler.get(slug) or []
+        if checks:
+            comp["control-implementations"] = [build_prowler_ci(slug, checks)]
+        out.append(comp)
+    return out
+
+
+def build(names: dict[str, str], descs=None, prowler=None) -> dict:
     if descs is None:
         descs = descriptions()
+    if prowler is None:
+        prowler = prowler_by_service()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -180,16 +248,7 @@ def build(names: dict[str, str], descs=None) -> dict:
                     "certification, or live-system state."
                 ),
             },
-            "components": [
-                {
-                    "uuid": v4("gcp:" + slug),
-                    "type": "service",
-                    "title": names[slug],
-                    "description": descs.get(slug, ""),
-                    "remarks": "",
-                }
-                for slug in sorted(names)
-            ],
+            "components": _components(names, descs, prowler),
         }
     }
 
