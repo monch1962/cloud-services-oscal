@@ -8,7 +8,10 @@ Exits non-zero (for CI) if ANY provider fails ANY check:
   2. SCHEMA-VALID — the committed file validates against the official NIST
      OSCAL 1.2.3 component-definition JSON schema (cached under data/).
   3. UNIQUE — every component title is unique within its provider.
-  4. VERSION — the scaffold declares the pinned OSCAL version (1.2.3).
+  4. DESCRIPTIONS — where a provider commits data/<provider>/service-descriptions.json,
+     every component carries a non-empty, single-line, URL-free description.
+     Inactive for providers with no such map, so the check activates with the data.
+  5. VERSION — the scaffold declares the pinned OSCAL version (1.2.3).
 """
 
 import importlib.util
@@ -71,6 +74,30 @@ def schema_valid(doc: dict) -> tuple[bool, list[str]]:
     return (not errors, [e.message for e in errors])
 
 
+def descriptions(provider: str, doc: dict) -> tuple[bool, list[str]]:
+    """Providers that commit a service-descriptions map must ship real prose.
+
+    Active only where data/<provider>/service-descriptions.json exists, so the
+    name-only AWS/Azure catalogues are unaffected. An explicit "" in the map is
+    allowed at regeneration time but fails here: a committed catalogue must not
+    carry empty descriptions.
+    """
+    if not (REPO_ROOT / "data" / provider / "service-descriptions.json").exists():
+        return (True, [])
+    errs = []
+    for comp in doc["component-definition"]["components"]:
+        d = comp.get("description", "")
+        if not d.strip():
+            errs.append(f"{comp['title']!r}: empty description")
+        elif "\n" in d or "\t" in d:
+            errs.append(f"{comp['title']!r}: description is not a single line")
+        elif d != d.strip():
+            errs.append(f"{comp['title']!r}: description has outer whitespace")
+        elif "http://" in d or "https://" in d:
+            errs.append(f"{comp['title']!r}: description embeds a URL (use links)")
+    return (not errs, errs)
+
+
 def unique(doc: dict) -> tuple[bool, list[str]]:
     dups = []
     # component titles unique within the provider
@@ -110,6 +137,11 @@ def main() -> int:
         uq, dups = unique(doc)
         print(f"  unique-titles  {'PASS' if uq else 'FAIL: ' + '; '.join(dups[:3])}")
         ok = ok and uq
+
+        dv, derrs = descriptions(provider, doc)
+        if (REPO_ROOT / "data" / provider / "service-descriptions.json").exists():
+            print(f"  descriptions   {'PASS' if dv else 'FAIL: ' + '; '.join(derrs[:3])}")
+            ok = ok and dv
 
         n = len(doc["component-definition"]["components"])
         ver = doc["component-definition"]["metadata"]["oscal-version"]

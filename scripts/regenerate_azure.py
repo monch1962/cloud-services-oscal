@@ -7,12 +7,14 @@ AWS scaffold). For each service it reads the arm-package README heading
 ("# Azure <Name> Module for Go") as the display title, and emits a valid OSCAL
 1.2.3 component-definition with one `service` component per Azure service.
 
-Only uuid/type/title are populated; uuid is deterministic (sha256 of the service
-package slug forced to v4) so identical input yields identical bytes and the
-catalogue diffs cleanly. All other fields are unpopulated, using the same
-honest-scaffold rules as AWS: fields that accept an empty value are empty;
-fields that OSCAL requires non-empty when present (purpose, all arrays) are
-omitted. This records the service inventory; it does not assert control support.
+Only uuid/type/title are populated by derivation; description comes from the
+curated map in data/azure/service-descriptions.json. uuid is deterministic
+(sha256 of the service package slug forced to v4) so identical input yields
+identical bytes and the catalogue diffs cleanly. All other fields are
+unpopulated, using the same honest-scaffold rules as AWS: fields that accept an
+empty value are empty; fields that OSCAL requires non-empty when present
+(purpose, all arrays) are omitted. This records the service inventory; it does
+not assert control support.
 """
 
 import concurrent.futures
@@ -26,6 +28,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TITLES_PATH = REPO_ROOT / "data" / "azure" / "service-titles.json"
+DESCRIPTIONS_PATH = REPO_ROOT / "data" / "azure" / "service-descriptions.json"
 OUT_PATH = REPO_ROOT / "azure" / "azure-services.component-definition.oscal.json"
 
 TREE_URL = "https://api.github.com/repos/Azure/azure-sdk-for-go/git/trees/main?recursive=1"
@@ -77,6 +80,49 @@ _TITLE = {
     "workloadssapvirtualinstance": "Azure Workloads SAP Virtual Instance",
     "sqlvirtualmachine": "Azure SQL Server on Azure Virtual Machines",
     "desktopvirtualization": "Azure Virtual Desktop",
+    # Corrections for names the README-heading parse mangles: run-together
+    # CamelCase, truncated product names, and heading text captured verbatim.
+    "apicenter": "Azure API Center",
+    "appcomplianceautomation": "Azure App Compliance Automation",
+    "containerserviceaimanager": "Azure Kubernetes AI Manager",
+    "containerservicepreparedimgspec": "Azure Kubernetes Prepared Image Specification",
+    "cosmosforpostgresql": "Azure Cosmos DB for PostgreSQL",
+    "datashare": "Azure Data Share",
+    "deviceregistry": "Azure Device Registry",
+    "edgemarketplace": "Azure Edge Marketplace",
+    "edgeoperator": "Azure Edge Operator",
+    "fileshares": "Azure Files",
+    "healthdataaiservices": "Azure Health Data AI Services",
+    "iotfirmwaredefense": "Azure IoT Firmware Defense",
+    "koreaiartemis": "Azure Kore AI Agent Platform",
+    "lambdatesthyperexecute": "Azure LambdaTest HyperExecute",
+    "managednetworkfabric": "Azure Managed Network Fabric",
+    "mixedreality": "Azure Mixed Reality",
+    "mongocluster": "Azure DocumentDB for MongoDB",
+    "napsteromniagentapi": "Azure Napster Companion Agent API",
+    "networkanalytics": "Azure Network Analytics",
+    "pineconevectordb": "Azure Pinecone Vector Database",
+    "platformvalidation": "Azure Platform Validation",
+    "playwright": "Azure Playwright",
+    "portalservicescopilot": "Azure Portal Services Copilot",
+    "previewalertrule": "Azure Preview Alert Rule",
+    "programenrollment": "Azure Program Enrollment",
+    "purestorageblock": "Azure Pure Storage Block",
+    "reservations": "Azure Reservations",
+    "secretsstoreextension": "Azure Key Vault Secret Store CSI Driver",
+    "securitydevops": "Azure Security for DevOps",
+    "servicefabricmanagedclusters": "Azure Service Fabric Managed Clusters",
+    "servicenetworking": "Azure Service Networking",
+    "springappdiscovery": "Azure Spring App Discovery",
+    "storageactions": "Azure Storage Actions",
+    "storagediscovery": "Azure Storage Discovery",
+    "weightsandbiases": "Azure Weights & Biases",
+    "workloadorchestration": "Azure Workload Orchestration",
+    "horizondb": "Azure Horizon DB",
+    "informaticadatamgmt": "Azure Informatica Data Management",
+    "paloaltonetworksngfw": "Azure Palo Alto Networks",
+    "redhatopenshift": "Azure Red Hat OpenShift",
+    "voiceservices": "Azure Voice Services",
 }
 
 
@@ -97,6 +143,17 @@ def titles() -> dict[str, str]:
     return names
 
 
+def descriptions() -> dict[str, str]:
+    """Committed slug -> component description (curated prose, reviewed as a diff).
+
+    A slug may map to "" (schema-valid); a slug with NO key regenerates empty and
+    is caught by check_gate.py's description check.
+    """
+    if not DESCRIPTIONS_PATH.exists():
+        return {}
+    return json.loads(DESCRIPTIONS_PATH.read_text())
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -104,7 +161,9 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def build(names: dict[str, str]) -> dict:
+def build(names: dict[str, str], descs=None) -> dict:
+    if descs is None:
+        descs = descriptions()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -117,12 +176,15 @@ def build(names: dict[str, str]) -> dict:
                 "oscal-version": "1.2.3",
                 "remarks": (
                     "Scaffold enumerating Azure services from the Azure SDK for Go "
-                    "sdk/resourcemanager tree as OSCAL service components. Only "
-                    "uuid/type/title are populated (uuid deterministic from the "
-                    "service package name; title the service display name). Fields "
-                    "that accept an empty value are empty; fields OSCAL requires "
-                    "non-empty when present (purpose, all arrays) are omitted. "
-                    "Records the service inventory; does not assert control support."
+                    "sdk/resourcemanager tree as OSCAL service components. Each "
+                    "component carries a deterministic uuid (sha256 of the service "
+                    "package name), the service display name as title, and a curated "
+                    "one- or two-sentence functional description committed in "
+                    "data/azure/service-descriptions.json. Fields that accept an "
+                    "empty value are empty; fields OSCAL requires non-empty when "
+                    "present (purpose, all arrays) are omitted. Records the service "
+                    "inventory and each service's function; does not assert control "
+                    "support, certification, or live-system state."
                 ),
             },
             "components": [
@@ -130,7 +192,7 @@ def build(names: dict[str, str]) -> dict:
                     "uuid": v4("azure:" + slug),
                     "type": "service",
                     "title": names[slug],
-                    "description": "",
+                    "description": descs.get(slug, ""),
                     "remarks": "",
                 }
                 for slug in sorted(names)
@@ -141,9 +203,19 @@ def build(names: dict[str, str]) -> dict:
 
 def main() -> int:
     names = titles()
-    doc = build(names)
+    descs = descriptions()
+    missing = sorted(set(names) - set(descs))
+    doc = build(names, descs)
     OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
     print(f"components: {len(doc['component-definition']['components'])}")
+    if missing:
+        print(
+            f"WARNING: {len(missing)} service(s) have no entry in "
+            f"{DESCRIPTIONS_PATH.relative_to(REPO_ROOT)} and regenerate with an empty "
+            f"description; add a key (or an explicit \"\") before committing: "
+            + ", ".join(missing[:8])
+            + (" ..." if len(missing) > 8 else "")
+        )
     print(f"wrote {OUT_PATH}")
     return 0
 

@@ -30,6 +30,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TITLES_PATH = REPO_ROOT / "data" / "aws" / "service-titles.json"
+DESCRIPTIONS_PATH = REPO_ROOT / "data" / "aws" / "service-descriptions.json"
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
@@ -44,12 +45,69 @@ _SKIP = {"internal"}
 
 # Markers whose titles collide because AWS ships more than one SDK package for
 # one marketing name; disambiguate the non-primary package in the title.
+# mediapackagev2/vod are absent because _TITLE_FIX now gives them distinct names.
 _TITLE_SUFFIX = {
     "elasticloadbalancingv2": " (V2)",
     "kinesisanalyticsv2": " (V2)",
-    "mediapackagev2": " (V2)",
-    "mediapackagevod": " (VOD)",
     "sesv2": " (V2)",
+}
+
+# Curated title corrections, applied on every run (cached or freshly fetched) so a
+# refresh cannot reintroduce a mangled name. Two causes: the doc.go marker regex
+# truncating or concatenating a display name, and AWS shipping several packages
+# whose doc.go carries the same marketing name.
+_TITLE_FIX = {
+    "licensemanagerlinuxsubscriptions": "AWS License Manager Linux Subscriptions",
+    "licensemanagerusersubscriptions": "AWS License Manager User Subscriptions",
+    "serverlessapplicationrepository": "AWS Serverless Application Repository",
+    "sagemakerinferencerouterruntime": "Amazon SageMaker Inference Router Runtime",
+    "partnercentralrevenuemeasurement": "Partner Central Revenue Measurement API",
+    "sagemakertrainingsessionruntime": "SageMaker Training Session Runtime",
+    "mediapackage": "AWS Elemental MediaPackage",
+    "odb": "AWS On-Demand Backup",
+    "amplifybackend": "AWS Amplify Backend",
+    "apigatewaymanagementapi": "Amazon API Gateway Management API",
+    "apigatewayv2": "Amazon API Gateway V2",
+    "apiportal": "AWS API Portal",
+    "appfabric": "AWS AppFabric",
+    "arcregionswitch": "AWS ARC - Region Switch",
+    "bedrockdataautomationruntime": "Data Automation for Amazon Bedrock Runtime",
+    "billingconductor": "AWS Billing Conductor",
+    "connectcampaigns": "Amazon Connect Campaigns",
+    "connectcampaignsv2": "Amazon Connect Campaigns V2",
+    "deadline": "AWS Deadline Cloud",
+    "drs": "AWS Elastic Disaster Recovery",
+    "interconnect": "AWS Interconnect",
+    "kafkaconnect": "Managed Streaming for Apache Kafka Connect",
+    "kendra": "Amazon Kendra",
+    "kinesisvideo": "Amazon Kinesis Video Streams",
+    "kinesisvideoarchivedmedia": "Amazon Kinesis Video Streams Archived Media",
+    "kinesisvideomedia": "Amazon Kinesis Video Streams Media",
+    "m2": "AWS Mainframe Modernization",
+    "mediapackagev2": "AWS Elemental MediaPackage V2",
+    "mediapackagevod": "AWS Elemental MediaPackage VOD",
+    "mq": "Amazon MQ",
+    "mwaa": "Amazon Managed Workflows for Apache Airflow",
+    "mwaaserverless": "Amazon Managed Workflows for Apache Airflow Serverless",
+    "neptunedata": "Amazon Neptune Data API",
+    "novaact": "Amazon Nova Act",
+    "opensearchserverless": "Amazon OpenSearch Serverless",
+    "personalizeruntime": "Amazon Personalize Runtime",
+    "qapps": "Amazon Q Apps",
+    "qbusiness": "Amazon Q Business",
+    "redshiftserverless": "Amazon Redshift Serverless",
+    "route53profiles": "Amazon Route 53 Profiles",
+    "route53recoverycluster": "Amazon Route 53 Recovery Cluster",
+    "rtbfabric": "AWS RTB Fabric",
+    "sagemakerjobruntime": "Amazon SageMaker Job Runtime",
+    "schemas": "Amazon EventBridge Schemas",
+    "securityhub": "AWS Security Hub",
+    "ssmguiconnect": "AWS Systems Manager GUI Connect",
+    "supportauthz": "AWS Support Authorization",
+    "trustedadvisor": "AWS Trusted Advisor",
+    "uxc": "AWS User Experience Customization",
+    "wafv2": "AWS WAF V2",
+    "codestarconnections": "AWS CodeStar Connections",
 }
 
 _MARK = re.compile(
@@ -99,25 +157,28 @@ def titles() -> dict[str, str]:
         with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
             for slug, name in ex.map(fetch_title, slugs):
                 names[slug] = name
-        # Manual corrections for the few doc.go titles the heuristic mangles.
-        for slug, title in {
-            "licensemanagerlinuxsubscriptions": "AWS License Manager Linux Subscriptions",
-            "licensemanagerusersubscriptions": "AWS License Manager User Subscriptions",
-            "serverlessapplicationrepository": "AWS Serverless Application Repository",
-            "sagemakerinferencerouteruntime": "Amazon SageMaker Inference Router Runtime",
-            "partnercentralrevenuemeasurement": "Partner Central Revenue Measurement API",
-            "sagemakertrainingsessionruntime": "SageMaker Training Session Runtime",
-            "mediapackage": "AWS Elemental MediaPackage",
-            "odb": "AWS On-Demand Backup",
-        }.items():
-            names[slug] = title
         TITLES_PATH.parent.mkdir(parents=True, exist_ok=True)
         TITLES_PATH.write_text(json.dumps(names, indent=2, sort_keys=True) + "\n")
-    # Apply the colliding-title disambiguation whether loaded from cache or fresh,
-    # so a cached file is not silently sent through with a duplicate title.
+    # Apply the curated corrections and the colliding-title disambiguation whether
+    # the map came from cache or a fresh fetch, so a refresh cannot reintroduce a
+    # mangled or duplicate display name.
+    for slug, title in _TITLE_FIX.items():
+        if slug in names:
+            names[slug] = title
     for slug, suffix in _TITLE_SUFFIX.items():
         names[slug] += suffix
     return names
+
+
+def descriptions() -> dict[str, str]:
+    """Committed slug -> component description (curated prose, reviewed as a diff).
+
+    A slug may map to "" (schema-valid); a slug with NO key regenerates empty and
+    is caught by check_gate.py's description check.
+    """
+    if not DESCRIPTIONS_PATH.exists():
+        return {}
+    return json.loads(DESCRIPTIONS_PATH.read_text())
 
 
 def v4(seed: str) -> str:
@@ -127,7 +188,9 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def build(names: dict[str, str]) -> dict:
+def build(names: dict[str, str], descs=None) -> dict:
+    if descs is None:
+        descs = descriptions()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -140,16 +203,18 @@ def build(names: dict[str, str]) -> dict:
                 "oscal-version": "1.2.3",
                 "remarks": (
                     "Scaffold enumerating every AWS service in the AWS SDK for Go v2 "
-                    "as an OSCAL service component. Only uuid/type/title are populated "
-                    "(uuid is deterministic from the service package name; title is the "
-                    "service display name; other fields are unpopulated). Fields that "
-                    "accept an empty value are empty; fields that OSCAL requires to be "
-                    "non-empty when present (purpose, the array-valued props, links, "
+                    "as an OSCAL service component. Each component carries a "
+                    "deterministic uuid (sha256 of the service package name), the "
+                    "service display name as title, and a curated one- or two-sentence "
+                    "functional description committed in "
+                    "data/aws/service-descriptions.json. Fields that accept an empty "
+                    "value are empty; fields that OSCAL requires to be non-empty when "
+                    "present (purpose, the array-valued props, links, "
                     "responsible-roles, protocols, control-implementations, and the "
                     "top-level import-component-definitions / capabilities / back-matter) "
                     "are omitted because an empty value is schema-invalid. This records "
-                    "the service inventory; it does not assert that any service supports "
-                    "any control."
+                    "the service inventory and each service's function; it does not "
+                    "assert that any service supports any control."
                 ),
             },
             "components": [
@@ -157,7 +222,7 @@ def build(names: dict[str, str]) -> dict:
                     "uuid": v4("aws:" + slug),
                     "type": "service",
                     "title": names[slug],
-                    "description": "",
+                    "description": descs.get(slug, ""),
                     # purpose omitted: MarkupLineDatatype rejects empty strings
                     "remarks": "",
                 }
@@ -169,9 +234,19 @@ def build(names: dict[str, str]) -> dict:
 
 def main() -> int:
     names = titles()
-    doc = build(names)
+    descs = descriptions()
+    missing = sorted(set(names) - set(descs))
+    doc = build(names, descs)
     OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
     print(f"components: {len(doc['component-definition']['components'])}")
+    if missing:
+        print(
+            f"WARNING: {len(missing)} service(s) have no entry in "
+            f"{DESCRIPTIONS_PATH.relative_to(REPO_ROOT)} and regenerate with an empty "
+            f"description; add a key (or an explicit \"\") before committing: "
+            + ", ".join(missing[:8])
+            + (" ..." if len(missing) > 8 else "")
+        )
     print(f"wrote {OUT_PATH}")
     return 0
 
