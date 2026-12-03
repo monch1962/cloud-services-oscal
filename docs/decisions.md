@@ -108,3 +108,23 @@ a compliance artifact — the failure this repository exists to avoid.
    through the same path as every other source: a `LICENSE` check recorded in
    `docs/licensing.md`, a vendored extraction, and one control-implementation per
    source.
+
+## D3 — Family rollup is allowed only where it is recorded
+
+**Status:** decided. **Date:** 2026-12-03.
+
+**Decision.** A check may be attributed to more than one component only through an
+entry in `data/aws/prowler-rollups.json` (and any future equivalent), and each such
+requirement carries a `rolled-up-from` prop naming the service the check actually
+belongs to.
+
+**Why the constraint.** Rollup is the one mechanism that can raise coverage without
+new evidence, which makes it the easiest way to make this catalogue flatter than
+it deserves. Four families were admitted — IoT Core with its data and jobs planes,
+SageMaker with its runtimes, Connect with participant and cases, Bedrock with
+runtime — on the test that the members are sub-APIs of one product and the check's
+own metadata names the parent.
+
+**Rejected.** Name-prefix heuristics (any service whose slug starts with the
+source's), and rolling a check across unrelated members of a *marketing* family
+(`marketplace*`, `partnercentral*`) where the packages are separate products.

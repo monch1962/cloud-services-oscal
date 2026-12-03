@@ -36,6 +36,7 @@ CATALOG_PATH = REPO_ROOT / "data" / "aws" / "aws_security-hub.oscal.json"
 CATALOG_REF = "../data/aws/aws_security-hub.oscal.json"
 PROWLER_PATH = REPO_ROOT / "data" / "aws" / "prowler-checks.json"
 PROWLER_REF = "../data/aws/prowler-checks.json"
+ROLLUPS_PATH = REPO_ROOT / "data" / "aws" / "prowler-rollups.json"
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
@@ -278,15 +279,27 @@ def prowler_by_service() -> dict[str, list]:
     Prowler (prowler-cloud/prowler, Apache-2.0) publishes one metadata sidecar per
     check. data/aws/prowler-checks.json is that content extracted and keyed by the
     check id, with the owning service already resolved to a slug.
+
+    data/aws/prowler-rollups.json names the few service families where a check
+    applies to more than one package we catalogue (IoT Core and its data/jobs
+    planes, SageMaker and its runtimes, Connect and its participant/cases APIs,
+    Bedrock and its runtime). A rolled-up requirement records the original service
+    in a `rolled-up-from` prop, so the inference is visible in the output.
     """
     if not PROWLER_PATH.exists():
         return {}
     raw = json.loads(PROWLER_PATH.read_text())
+    rollups = json.loads(ROLLUPS_PATH.read_text()) if ROLLUPS_PATH.exists() else {}
     out: dict[str, list] = {}
     for cid, meta in raw.items():
-        out.setdefault(meta["slug"], []).append((cid, meta))
+        owner = meta["slug"]
+        for slug in [owner] + [s for s in rollups.get(owner, []) if s != owner]:
+            entry = dict(meta)
+            if slug != owner:
+                entry["via"] = owner
+            out.setdefault(slug, []).append((cid, entry))
     for v in out.values():
-        v.sort()
+        v.sort(key=lambda kv: kv[0])
     return out
 
 
@@ -308,6 +321,8 @@ def build_prowler_ci(slug: str, items: list) -> dict:
             req["props"].append({"name": "severity", "value": meta["severity"]})
         if meta.get("resource_type"):
             req["props"].append({"name": "resource-type", "value": meta["resource_type"]})
+        if meta.get("via"):
+            req["props"].append({"name": "rolled-up-from", "value": meta["via"]})
         if meta.get("url"):
             req["links"] = [{"href": meta["url"], "rel": "reference"}]
         reqs.append(req)

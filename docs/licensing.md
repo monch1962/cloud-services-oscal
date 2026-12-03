@@ -16,7 +16,8 @@ Checked 2026-12-03 against the live terms pages.
 | `docs.aws.amazon.com` documentation | CC BY-SA 4.0 (code: MIT-0) | yes | only under share-alike | **no** — Site Terms forbid extraction | **identifiers only** |
 | AWS Control Catalog API | API terms, per-account | — | — | needs credentials | **out of scope** |
 | Prowler | Apache-2.0 (no NOTICE file; licence text is the attribution) | yes | yes, with LICENSE | yes | **in use** — vendored under `data/aws/` and `data/azure/` |
-| `Azure/PSRule.Rules.Azure` | MIT | yes (`AZR-#####` refs) | yes, with LICENSE | yes | **in use** — vendored under `data/azure/` |
+| `Azure/PSRule.Rules.Azure` | MIT | yes (`AZR-#####` refs; rule name where a ref is absent) | yes, with LICENSE | yes | **in use** — vendored under `data/azure/` |
+| `turbot/steampipe-mod-gcp-compliance` | Apache-2.0 | yes (control names) | yes, with LICENSE | yes | **in use** — vendored under `data/gcp/` |
 | CIS Benchmarks | not determined — terms page unreadable at check time | ? | ? | — | **do not expand** until checked |
 
 ## The clauses that decided it

@@ -202,10 +202,12 @@ per check: check id, title, severity, resource type and a documentation URL.
 - **Reach:** 90 services, 676 checks, of which **41 services are covered by
   Prowler alone** — no Security Hub control exists for them.
 
-**Together:** **98 of 455 services** carry at least one control-implementation,
-1,071 implemented-requirements in total. The remaining services have no
-licence-clean, vendor- or community-authored source identified, and are left empty
-rather than filled.
+**Together:** **102 of 455 services**, 1,162 implemented-requirements.
+`data/aws/prowler-rollups.json` records four service families where one check
+covers several packages we catalogue (IoT Core with its data and jobs planes,
+SageMaker with its runtimes, Connect with participant and cases, Bedrock with
+runtime); a rolled-up requirement carries `rolled-up-from` so the inference is
+visible. Prowler's 11 `vpc` checks are attributed to `ec2`, which owns the VPC API.
 
 - **Azure and Google publish no OSCAL component definitions** in their GitHub
   organisations, so those two catalogues carry descriptions only. FedRAMP requires
@@ -283,8 +285,18 @@ library, so its content comes from Prowler alone.
   `artifacts` → `artifactregistry`.
 - **Two dropped:** `gcr` and `gemini` have no unambiguous slug in a
   discovery-derived catalogue, so their checks are excluded rather than guessed.
-- **Reach:** **16 of 186 services**, 116 implemented-requirements. Thin, and
-  honestly so — 186 discovery APIs include a long tail no checker covers.
+**Steampipe** — `turbot/steampipe-mod-gcp-compliance` (Apache-2.0).
+
+- **Vendored** at `data/gcp/steampipe-controls.json` — 203 controls across 15
+  services, taken from the mod's `policy_bundle/` where each control carries a
+  title and framework tags (CIS, NIST 800-53, SOC 2, PCI). The framework tags ride
+  along as a `frameworks` prop; they map the control, they do not claim we are
+  compliant with the framework.
+- **Deduplicated against Prowler**: four controls share an identifier with a
+  Prowler check, so the Prowler entry wins and the Steampipe duplicate is dropped.
+
+**Together:** **19 of 186 services**, 315 implemented-requirements. Thin, and
+honestly so — 186 discovery APIs include a long tail no checker covers.
 
 ## Decisions
 
