@@ -1,0 +1,112 @@
+name: service-refresh
+
+# Keeps the three cloud-service catalogues current: new services appear, retired
+# ones drop, and upstream renames arrive as a reviewable diff. Weekly, and on
+# demand from the Actions tab.
+on:
+  schedule:
+    - cron: "0 4 * * 1"   # Mondays 04:00 UTC, an hour after the Kubernetes refresh
+  workflow_dispatch:
+    inputs:
+      providers:
+        description: "Providers to refresh"
+        required: false
+        default: "all"
+        type: choice
+        options: [all, aws, azure, gcp]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      PROVIDERS: ${{ inputs.providers || 'all' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Create venv (jsonschema + regex for the gate)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet jsonschema regex
+
+      - name: Fetch the live service lists and report drift
+        run: python3 scripts/refresh_services.py --provider "$PROVIDERS"
+
+      - name: Stage only what actually changed
+        run: |
+          # Exit 1 means "drift staged"; 0 means "no drift"; 2 means no candidate.
+          python3 scripts/stage_services_if_changed.py --provider "$PROVIDERS" || true
+          ls -l data/*/refresh-report.txt
+
+      - name: Decide whether there is anything to publish
+        id: detect
+        run: |
+          if compgen -G "data/*/.staged-marker" > /dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Regenerate the scaffolds from the staged maps
+        if: steps.detect.outputs.changed == 'true'
+        run: |
+          for p in aws azure gcp; do
+            python3 scripts/regenerate_"$p".py
+          done
+
+      - name: Gate the result
+        id: gate
+        if: steps.detect.outputs.changed == 'true'
+        run: |
+          # A newly added service with no description is EXPECTED to fail here:
+          # the run still publishes a DRAFT pull request naming the gap, so the
+          # prose gets written by a human rather than invented by the workflow.
+          if .venv/bin/python scripts/check_gate.py > gate.txt 2>&1; then
+            echo "draft=" >> "$GITHUB_OUTPUT"
+            echo "gate=PASS" >> "$GITHUB_OUTPUT"
+          else
+            echo "draft=--draft" >> "$GITHUB_OUTPUT"
+            echo "gate=FAIL" >> "$GITHUB_OUTPUT"
+          fi
+          cat gate.txt
+
+      - name: Open the review PR
+        if: steps.detect.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="service-refresh-$(date -u +%Y%m%d)"
+          git switch -c "$branch" || git switch "$branch"
+          git add data/*/service-titles.json data/*/service-descriptions.json \
+                  data/*/refresh-report.txt \
+                  aws/*.oscal.json azure/*.oscal.json gcp/*.oscal.json
+          git commit -q -m "services: refresh AWS/Azure/GCP catalogues from live sources
+
+          Automated by the service-refresh workflow. Review the per-provider
+          refresh-report.txt for the added / retitled / removed breakdown. Retitles
+          are display-only and never move a component uuid (uuids are seeded from the
+          slug). A newly added service is committed with an empty description so the
+          gate names it; write a sentence before merging."
+          {
+            echo "Automated refresh of the cloud-service catalogues from their live sources."
+            echo
+            echo "Gate: ${{ steps.gate.outputs.gate }}"
+            echo
+            for f in data/*/refresh-report.txt; do
+              echo '```'
+              cat "$f"
+              echo '```'
+            done
+            echo
+            echo "Merge only once every ADDED service has a description and the gate is green."
+          } > pr-body.md
+          gh pr create --base main --head "$branch" ${{ steps.gate.outputs.draft }} \
+            --title "Service catalogue refresh $(date -u +%Y-%m-%d)" \
+            --body-file pr-body.md

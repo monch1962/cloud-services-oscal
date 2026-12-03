@@ -15,8 +15,9 @@ Boundary (documented, auditable):
 
 Multiple discovery versions (v1/v1beta/... ) collapse to one service component
 (preferring the 'preferred' version entry). uuid is deterministic (sha256 of
-the API name forced to v4); only uuid/type/title are populated. Validates as
-OSCAL 1.2.3. Records the inventory; asserts no control support.
+the API name forced to v4); title is the display name and description is the
+curated functional sentence from data/gcp/service-descriptions.json. Validates
+as OSCAL 1.2.3. Records the inventory; asserts no control support.
 """
 
 import hashlib
@@ -28,6 +29,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TITLES_PATH = REPO_ROOT / "data" / "gcp" / "service-titles.json"
+DESCRIPTIONS_PATH = REPO_ROOT / "data" / "gcp" / "service-descriptions.json"
 OUT_PATH = REPO_ROOT / "gcp" / "gcp-services.component-definition.oscal.json"
 
 DISCOVERY_URL = "https://www.googleapis.com/discovery/v1/apis"
@@ -85,11 +87,12 @@ def _docs_host(entry: dict) -> str:
     return dl.split("/")[2] if "://" in dl else ""
 
 
-def service_titles() -> dict[str, str]:
-    # refetch the live discovery set with --refresh (new services surface, retired
-    # ones drop, and the diffable title map is the review artefact).
-    if TITLES_PATH.exists() and "--refresh" not in sys.argv:
-        return json.loads(TITLES_PATH.read_text())
+def discover_titles() -> dict[str, str]:
+    """Fetch the live discovery set and derive slug -> display title.
+
+    Pure: returns the map without writing anything, so the refresh workflow can
+    build a candidate instead of overwriting the committed source.
+    """
     items = discover()
     # A name is a Google Cloud service if ANY of its version entries links to
     # cloud.google.com (some services tag preferred at an old developers.google.com
@@ -112,6 +115,14 @@ def service_titles() -> dict[str, str]:
     for n, fix in _TITLE_FIX.items():
         if n in cloud:
             cloud[n] = fix
+    return cloud
+
+
+def service_titles(refresh: bool = False) -> dict[str, str]:
+    """Committed slug -> display title. refresh=True refetches and rewrites the map."""
+    if TITLES_PATH.exists() and not refresh:
+        return json.loads(TITLES_PATH.read_text())
+    cloud = discover_titles()
     TITLES_PATH.parent.mkdir(parents=True, exist_ok=True)
     TITLES_PATH.write_text(json.dumps(cloud, indent=2, sort_keys=True) + "\n")
     return cloud
@@ -122,6 +133,18 @@ def service_titles() -> dict[str, str]:
 titles = service_titles
 
 
+def descriptions() -> dict[str, str]:
+    """Committed slug -> component description (curated prose, reviewed as a diff).
+
+    A slug may map to "" (schema-valid, and honest when nothing is known); a slug
+    with NO key regenerates empty and is caught by check_gate.py's description
+    check, so a newly discovered service cannot ship with unowned prose.
+    """
+    if not DESCRIPTIONS_PATH.exists():
+        return {}
+    return json.loads(DESCRIPTIONS_PATH.read_text())
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -129,7 +152,9 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def build(names: dict[str, str]) -> dict:
+def build(names: dict[str, str], descs=None) -> dict:
+    if descs is None:
+        descs = descriptions()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -145,11 +170,14 @@ def build(names: dict[str, str]) -> dict:
                     "Google API discovery service, filtered to Google Cloud products "
                     "(documentationLink under cloud.google.com, plus the documented "
                     "correction set in scripts/regenerate_gcp.py). One OSCAL service "
-                    "component per API; versions collapsed. Only uuid/type/title "
-                    "populated (uuid deterministic; title the display name). Fields "
-                    "that accept an empty value are empty; fields OSCAL requires "
-                    "non-empty when present are omitted. Records inventory; does not "
-                    "assert control support."
+                    "component per API; versions collapsed. Each component carries the "
+                    "display name as title, a deterministic uuid (sha256 of the API "
+                    "name forced to v4), and a curated one- or two-sentence functional "
+                    "description committed in data/gcp/service-descriptions.json. "
+                    "Fields that accept an empty value are empty; fields OSCAL requires "
+                    "non-empty when present are omitted. Records the inventory and the "
+                    "function of each service; does not assert control support, "
+                    "certification, or live-system state."
                 ),
             },
             "components": [
@@ -157,7 +185,7 @@ def build(names: dict[str, str]) -> dict:
                     "uuid": v4("gcp:" + slug),
                     "type": "service",
                     "title": names[slug],
-                    "description": "",
+                    "description": descs.get(slug, ""),
                     "remarks": "",
                 }
                 for slug in sorted(names)
@@ -167,10 +195,20 @@ def build(names: dict[str, str]) -> dict:
 
 
 def main() -> int:
-    names = service_titles()
-    doc = build(names)
+    names = service_titles("--refresh" in sys.argv)
+    descs = descriptions()
+    missing = sorted(set(names) - set(descs))
+    doc = build(names, descs)
     OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
     print(f"components: {len(doc['component-definition']['components'])}")
+    if missing:
+        print(
+            f"WARNING: {len(missing)} service(s) have no entry in "
+            f"{DESCRIPTIONS_PATH.relative_to(REPO_ROOT)} and regenerate with an empty "
+            f"description; add a key (or an explicit \"\") before committing: "
+            + ", ".join(missing[:8])
+            + (" ..." if len(missing) > 8 else "")
+        )
     print(f"wrote {OUT_PATH}")
     return 0
 

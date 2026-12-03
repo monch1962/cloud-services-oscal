@@ -30,18 +30,26 @@ gcp/     gcp-services.component-definition.oscal.json     186 components
 kubernetes/ kubernetes.component-definition.oscal.json   11 components (138 controls)
 data/
   aws/service-titles.json        slug -> display title (commit source per provider)
+  aws/service-descriptions.json  slug -> curated functional description (commit source)
   azure/service-titles.json
+  azure/service-descriptions.json
   gcp/service-titles.json
+  gcp/service-descriptions.json  slug -> curated functional description (commit source)
   kubernetes/domains.json        security domains + source links (commit source)
   kubernetes/controls.json       CIS 2.0 control -> domain / title / remediation map
   kubernetes/supplements.json    NSA/OWASP items for domains CIS does not cover
   oscal_component_schema.json    cached NIST OSCAL 1.2.3 schema for the gate
+  <provider>/refresh-report.txt  last refresh's added / retitled / removed breakdown
+docs/
+  decisions.md                   model decisions (D1: operational metadata as props)
 scripts/
   regenerate_aws.py              deterministic regenerator (AWS)
   regenerate_azure.py            deterministic regenerator (Azure)
   regenerate_gcp.py              deterministic regenerator (GCP)
   regenerate_kubernetes.py       deterministic regenerator (Kubernetes)
-  check_gate.py                  multi-provider freshness + validity + uniqueness gate
+  check_gate.py                  multi-provider freshness + validity + coverage gate
+  refresh_services.py            fetch live service lists, report drift (AWS/Azure/GCP)
+  stage_services_if_changed.py   stage a service refresh only when it really changed
 ```
 
 The scaffolds are generated, not hand-authored. Each
@@ -53,8 +61,9 @@ everything in `data/` and `scripts/` exists so it can be reproduced and verified
 Every provider follows the same rules: one OSCAL `service` component per cloud
 service, with a deterministic `uuid` (sha256 of the service slug, forced to v4
 bits — so identical input yields identical bytes and the catalogue diffs cleanly
-across regenerations), the display name as `title`, and every other field
-unpopulated. Service names are unique within each provider, enforced by the gate.
+across regenerations), the display name as `title`, and a curated functional
+`description`. All other fields are unpopulated. Service names are unique within
+each provider, enforced by the gate.
 
 | Provider | Count | Source of the service list |
 |---|---|---|
@@ -128,6 +137,50 @@ The GCP generator reads the committed title map deterministically day to day;
 pass `--refresh` to re-fetch the live discovery set and see new/retired services
 show up in `data/gcp/service-titles.json` as the diffable review artefact.
 
+## Service descriptions (read this)
+
+Each component in the AWS, Azure, and GCP catalogues carries a one- or two-sentence
+functional `description` committed in `data/<provider>/service-descriptions.json`,
+keyed by the same slug as that provider's title map. That map is the review
+artefact: prose changes arrive as a diff a compliance reviewer can approve, and
+neither the scaffold nor the generator holds text a human has not signed off.
+
+- **What a description says.** What the service is and what it does, in its own
+  domain's vocabulary, in the present tense. That is the OSCAL intent of the
+  field: "a description of the component, including information about its
+  function".
+- **What it never says.** No certification or compliance status, no control
+  support, no live-system state, no marketing adjectives or benchmark numbers,
+  and no URLs (those belong in `links` with `rel: "reference"`). Those claims are
+  either unverifiable at build time or belong to a different OSCAL surface —
+  control support is `control-implementations`, not prose.
+- **Where the text comes from.** For GCP, Google's own discovery `description`
+  where one exists, rewritten to strip promotion and caller guidance, and
+  otherwise the API's discovery REST surface (resources, methods, schema fields)
+  so the statement is grounded rather than guessed. For AWS and Azure the source
+  trees carry names only, so each sentence describes what the named service or
+  resource provider does, at the granularity the package itself defines. The text
+  records what was true when it was written and is not re-verified on every
+  build — `fresh` proves reproducibility, not currency.
+- **Changing text.** Edit the map, then `python3 scripts/regenerate_<provider>.py`
+  and `.venv/bin/python scripts/check_gate.py`. Editing the scaffold by hand
+  fails `fresh`; that is deliberate.
+- **A new service.** A refreshed source list can surface a slug with no key in
+  the description map. Regeneration still runs (the component gets `""`), prints
+  a WARNING naming the slug, and the gate's `descriptions` check then fails — so
+  a new service cannot be committed with unowned prose. Add a key, or an explicit
+  `""` if nothing is known yet.
+- **Gate.** `descriptions` runs for any provider that commits such a map (today:
+  AWS, Azure, and GCP) and requires a non-empty, single-line, URL-free
+  description on every component.
+
+## Decisions
+
+Model decisions — how security and operational information may be added — are
+recorded in [`docs/decisions.md`](docs/decisions.md), starting with D1: security
+controls as `control-implementations`, operational metadata as namespaced props
+on the component rather than `capability` objects.
+
 ## The honest-scaffold note (read this)
 
 "All OSCAL fields present but empty" is impossible in a *valid* OSCAL document,
@@ -149,6 +202,12 @@ The scaffolder therefore emits every field you are allowed to leave empty as an
 empty value, and documents the non-empty-when-present fields as
 applicable-but-empty rather than emitting invalid JSON. When a service later
 carries real controls, `control-implementations` appears populated.
+
+Every cloud catalogue has moved past the empty value: `description` is populated
+in AWS, Azure, and GCP from the curated maps described above. `purpose` and
+`remarks` remain absent or empty everywhere — `purpose` is a `MarkupLine`
+(`^[^\n]+$`), so it is the field most likely to be broken by an empty-string
+edit.
 
 **Version pinning:** the gate validates against and every scaffold declares
 OSCAL v1.2.3 (the latest release as of 3 December 2026). NIST's schema evolves —
@@ -172,8 +231,8 @@ python3 scripts/regenerate_azure.py
 python3 scripts/regenerate_gcp.py            # or: ... regenerate_gcp.py --refresh
 python3 scripts/regenerate_kubernetes.py
 
-# Gate all four providers: freshness + official-schema validity + unique
-# titles/uids + pinned OSCAL version:
+# Gate all four providers: freshness + official-schema validity + unique titles
+# + description coverage (where a description map exists) + pinned OSCAL version:
 .venv/bin/python scripts/check_gate.py       # all four checks per provider must be PASS
 
 # Guard: prove wording-only edits NEVER move control UUIDs (runs in CI too):
@@ -197,8 +256,52 @@ to re-run the regenerator fails CI, not later.
 
 Provider-independent layout keeps the repository growing cleanly: add a
 directory, a `regenerate_<provider>.py` (same deterministic pattern, committing
-a `data/<provider>/service-titles.json`), an entry in `check_gate.py`'s
-`PROVIDERS` list, and a row in the table above.
+a `data/<provider>/service-titles.json` and, once written,
+`data/<provider>/service-descriptions.json`), an entry in `check_gate.py`'s
+`PROVIDERS` list, a row in the table above, and — if the provider's service list
+can be re-fetched — an extractor branch in `refresh_services.py` so the scheduled
+refresh covers it.
+
+## Refreshing the service catalogues
+
+The upstream SDK and discovery trees move — services are added, retired, and
+renamed — so the three catalogues have an explicit refresh path, on demand and on
+a schedule. Neither step ever rewrites the committed baseline in place.
+
+```bash
+# 1. fetch the live lists and write a per-provider change report
+python3 scripts/refresh_services.py --provider all     # or: --provider gcp
+# 2. stage only what actually changed (seeds "" descriptions for new services)
+python3 scripts/stage_services_if_changed.py --provider all
+# 3. write prose for anything the report marks ADDED, then regenerate + gate
+python3 scripts/regenerate_aws.py && python3 scripts/regenerate_azure.py \
+  && python3 scripts/regenerate_gcp.py
+.venv/bin/python scripts/check_gate.py
+```
+
+`refresh_services.py` writes `data/<provider>/refresh-report.txt` (added /
+retitled / removed / unchanged) and a `service-titles.candidate.json`. It reuses
+each regenerator's own extractor and correction maps, so a refresh can never
+reintroduce a title defect that was fixed by hand.
+
+- **Additions** mint a new component uuid (the seed is the slug), get an empty
+  description, and make the gate fail naming them — the prose is written by a
+  person, never invented by the job.
+- **Retitles** are display-only; UUIDs do not move. The candidate applies them and
+  the diff shows old → new.
+- **Removals** are reported and **retained**. The candidate is always a superset of
+  the committed map, so staging can never delete a catalogue row; dropping a
+  service is a deliberate hand edit of the title map. A removal on its own stages
+  nothing — it is not drift in the catalogue, only a fact about the upstream list.
+- **No drift** stages nothing and clears any stale marker, so a quiet week opens
+  no PR.
+
+**Scheduled.** `.github/workflows/refresh-services.yml` runs Mondays 04:00 UTC and
+on demand from the Actions tab (with a provider choice). It refreshes, stages,
+regenerates and opens **one pull request** carrying the three reports; when a new
+service still lacks a description the PR is opened as a **draft** with the gate
+output in the body, and becomes mergeable once the prose lands. It never
+auto-merges.
 
 ## Refreshing the Kubernetes controls
 
