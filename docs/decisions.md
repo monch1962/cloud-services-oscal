@@ -61,10 +61,17 @@ identity and splits the artefact readers already hold. G5 (only externally-catal
 controls) — retained as a rule inside D1, not as a separate option. G6 (defer
 operational entirely) — superseded by D1's props approach.
 
-**Known blocker for the security half.** `check_gate.py`'s `unique()` requires
-control-ids to be unique across *every* component in a provider. A shared control
-such as `ac-4` claimed by 300 services would fail CI. Before any control-
-implementations are added at catalogue scale, that rule must become keyed on
-`(component-uuid, source, control-id)`. Duplicate control-ids are schema-valid —
-verified against the cached 1.2.3 schema — so this is a gate change, not a model
-change.
+**Known blocker for the security half — RESOLVED.** `check_gate.py`'s `unique()`
+used to require control-ids to be unique across *every* component in a provider,
+which made a shared control such as `KMS.1` unrepresentable. It is now keyed on
+`(component-uuid, control-id)`: one component may not claim the same control
+twice, but two components may share one. Duplicate control-ids across components
+are schema-valid — verified against the cached 1.2.3 schema — so this was always a
+gate change, not a model change.
+
+**Implemented.** The security half now exists for the AWS catalogue: 57 services
+carry one control-implementation each, sourced from the vendored AWS Security Hub
+catalogue (`data/aws/aws_security-hub.oscal.json`, Apache-2.0, 452 controls), with
+requirement prose, severity, trigger type and remediation links quoted from it.
+Azure and Google publish no equivalent content, so those catalogues remain
+description-only.

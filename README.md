@@ -174,6 +174,34 @@ neither the scaffold nor the generator holds text a human has not signed off.
   AWS, Azure, and GCP) and requires a non-empty, single-line, URL-free
   description on every component.
 
+## AWS control content (read this)
+
+The AWS catalogue is the only one of the three with a vendor-published source to
+draw on. `awslabs/oscal-content-for-aws-services` (Apache-2.0) publishes one
+component definition per AWS service, and its catalogue of Security Hub controls
+carries real prose, severity and trigger metadata plus a remediation link.
+
+- **Vendored** at `data/aws/aws_security-hub.oscal.json` (452 controls) with the
+  upstream `NOTICE` and `LICENSE-Apache-2.0` beside it. Nothing is fetched at
+  build time.
+- **Coverage** is what upstream actually claims: **57 of 455 services** carry
+  control-implementations, 395 implemented-requirements in total. The rest have
+  none — the upstream files are largely empty shells, and inventing the missing
+  claims is exactly what this repository refuses to do.
+- **Quoted, not paraphrased.** Each implemented-requirement takes its description
+  from the catalogue's `statement` part, with `props` for `severity` and
+  `trigger-type` and a `links` entry for remediation. `source` is a relative
+  reference to the vendored catalogue.
+- **Azure and Google publish no OSCAL component definitions** in their GitHub
+  organisations, so those two catalogues carry descriptions only. FedRAMP requires
+  machine-readable packages from providers under RFC-0024, but submissions are
+  delivered to FedRAMP and agencies rather than published; there is no public
+  per-service library to reuse.
+- **Gate consequence:** control-id uniqueness is now per *component*, not per
+  provider. Five Security Hub controls (for example `KMS.1`) legitimately apply
+  to more than one service, and the earlier provider-wide rule made that
+  unrepresentable.
+
 ## Decisions
 
 Model decisions — how security and operational information may be added — are

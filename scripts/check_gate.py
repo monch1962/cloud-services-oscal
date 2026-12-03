@@ -107,15 +107,22 @@ def unique(doc: dict) -> tuple[bool, list[str]]:
         if t in seen_title:
             dups.append(f"title {t!r} on {seen_title[t][:8]} and {comp['uuid'][:8]}")
         seen_title[t] = comp["uuid"]
-    # control-ids unique across all control-implementations in the provider
-    seen_cid: dict[str, str] = {}
+    # control-id uniqueness is per COMPONENT, not per provider: one component may
+    # not claim the same control twice (across its control-implementations), but
+    # two components legitimately share a control (the same AWS Security Hub
+    # control can apply to several services). The earlier provider-wide rule made
+    # any shared control unrepresentable.
+    seen_cid: dict[tuple[str, str], str] = {}
     for comp in doc["component-definition"]["components"]:
         for ci in comp.get("control-implementations", []):
             for r in ci.get("implemented-requirements", []):
                 cid = r.get("control-id", "")
-                if cid in seen_cid:
-                    dups.append(f"control-id {cid!r} on {seen_cid[cid][:8]} and {comp['uuid'][:8]}")
-                seen_cid[cid] = comp["uuid"]
+                key = (comp["uuid"], cid)
+                if key in seen_cid:
+                    dups.append(
+                        f"control-id {cid!r} claimed twice by component {comp['title']!r}"
+                    )
+                seen_cid[key] = comp["uuid"]
     return (not dups, dups)
 
 

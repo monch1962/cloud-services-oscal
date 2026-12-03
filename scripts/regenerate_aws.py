@@ -31,6 +31,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TITLES_PATH = REPO_ROOT / "data" / "aws" / "service-titles.json"
 DESCRIPTIONS_PATH = REPO_ROOT / "data" / "aws" / "service-descriptions.json"
+CONTROLS_PATH = REPO_ROOT / "data" / "aws" / "service-controls.json"
+CATALOG_PATH = REPO_ROOT / "data" / "aws" / "aws_security-hub.oscal.json"
+CATALOG_REF = "../data/aws/aws_security-hub.oscal.json"
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
@@ -181,6 +184,92 @@ def descriptions() -> dict[str, str]:
     return json.loads(DESCRIPTIONS_PATH.read_text())
 
 
+def controls() -> dict[str, list[str]]:
+    """Committed slug -> the AWS Security Hub control ids that service addresses.
+
+    Sourced from awslabs/oscal-content-for-aws-services (Apache-2.0, vendored under
+    data/aws/ with its NOTICE). Only services the upstream publishes a claim for
+    appear here; everything else carries no control-implementations.
+    """
+    if not CONTROLS_PATH.exists():
+        return {}
+    return json.loads(CONTROLS_PATH.read_text())
+
+
+def _ascii(s: str) -> str:
+    """Fold typographic punctuation to ASCII so descriptions stay plain text."""
+    table = {
+        "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+        "\u2013": "-", "\u2014": "-", "\u2026": "...", "\u00a0": " ",
+    }
+    for k, v in table.items():
+        s = s.replace(k, v)
+    s = s.encode("ascii", "ignore").decode()
+    return " ".join(s.split())
+
+
+def catalog_index() -> dict[str, dict]:
+    """id -> {text, severity, trigger, remediation} from the vendored catalog."""
+    if not CATALOG_PATH.exists():
+        return {}
+    cat = json.loads(CATALOG_PATH.read_text())["catalog"]
+    flat: list[dict] = []
+
+    def walk(groups: list[dict]) -> None:
+        for g in groups:
+            flat.extend(g.get("controls", []))
+            walk(g.get("groups", []))
+
+    walk(cat.get("groups", []))
+    out: dict[str, dict] = {}
+    for c in flat:
+        parts = {p.get("name"): (p.get("prose") or "").strip() for p in c.get("parts", [])}
+        text = parts.get("statement") or parts.get("overview") or ""
+        props = {p.get("name"): p.get("value") for p in c.get("props", [])}
+        links = [l for l in c.get("links", []) if l.get("rel") == "remediation"]
+        out[c["id"]] = {
+            "text": _ascii(text) or f"AWS Security Hub control {c['id']}.",
+            "severity": props.get("SeverityLabel"),
+            "trigger": props.get("TriggerType"),
+            "remediation": links[0]["href"] if links else None,
+        }
+    return out
+
+
+def build_control_implementation(slug: str, ids: list[str], catalog: dict) -> dict:
+    """One control-implementation per service, sourced from the vendored catalog.
+
+    Statement text, severity and trigger come from AWS's own catalogue entry, so
+    the claim is quoted rather than paraphrased. Nothing here asserts a live
+    system passes the control.
+    """
+    reqs = []
+    for cid in ids:
+        meta = catalog.get(cid, {})
+        req = {
+            "uuid": v4(f"aws:{slug}:req:{cid}"),
+            "control-id": cid,
+            "description": meta.get("text") or f"AWS Security Hub control {cid}.",
+            "props": [{"name": "source-id", "value": cid}],
+        }
+        if meta.get("severity"):
+            req["props"].append({"name": "severity", "value": meta["severity"]})
+        if meta.get("trigger"):
+            req["props"].append({"name": "trigger-type", "value": meta["trigger"]})
+        if meta.get("remediation"):
+            req["links"] = [{"href": meta["remediation"], "rel": "remediation"}]
+        reqs.append(req)
+    return {
+        "uuid": v4(f"aws:{slug}:ci:aws-security-hub"),
+        "source": CATALOG_REF,
+        "description": (
+            "AWS Security Hub controls this service is assessed against. Describes "
+            "the control surface AWS publishes; asserts no live compliance."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -188,9 +277,31 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def build(names: dict[str, str], descs=None) -> dict:
+def _components(names, descs, ctrls, catalog) -> list[dict]:
+    out = []
+    for slug in sorted(names):
+        comp = {
+            "uuid": v4("aws:" + slug),
+            "type": "service",
+            "title": names[slug],
+            "description": descs.get(slug, ""),
+            # purpose omitted: MarkupLineDatatype rejects empty strings
+            "remarks": "",
+        }
+        ids = ctrls.get(slug) or []
+        if ids:
+            comp["control-implementations"] = [build_control_implementation(slug, ids, catalog)]
+        out.append(comp)
+    return out
+
+
+def build(names: dict[str, str], descs=None, ctrls=None, catalog=None) -> dict:
     if descs is None:
         descs = descriptions()
+    if ctrls is None:
+        ctrls = controls()
+    if catalog is None:
+        catalog = catalog_index()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -217,17 +328,7 @@ def build(names: dict[str, str], descs=None) -> dict:
                     "assert that any service supports any control."
                 ),
             },
-            "components": [
-                {
-                    "uuid": v4("aws:" + slug),
-                    "type": "service",
-                    "title": names[slug],
-                    "description": descs.get(slug, ""),
-                    # purpose omitted: MarkupLineDatatype rejects empty strings
-                    "remarks": "",
-                }
-                for slug in sorted(names)
-            ],
+            "components": _components(names, descs, ctrls, catalog),
         }
     }
 
