@@ -34,6 +34,8 @@ DESCRIPTIONS_PATH = REPO_ROOT / "data" / "aws" / "service-descriptions.json"
 CONTROLS_PATH = REPO_ROOT / "data" / "aws" / "service-controls.json"
 CATALOG_PATH = REPO_ROOT / "data" / "aws" / "aws_security-hub.oscal.json"
 CATALOG_REF = "../data/aws/aws_security-hub.oscal.json"
+PROWLER_PATH = REPO_ROOT / "data" / "aws" / "prowler-checks.json"
+PROWLER_REF = "../data/aws/prowler-checks.json"
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
@@ -270,6 +272,57 @@ def build_control_implementation(slug: str, ids: list[str], catalog: dict) -> di
     }
 
 
+def prowler_by_service() -> dict[str, list]:
+    """slug -> [(check_id, metadata)] from the vendored Prowler catalogue.
+
+    Prowler (prowler-cloud/prowler, Apache-2.0) publishes one metadata sidecar per
+    check. data/aws/prowler-checks.json is that content extracted and keyed by the
+    check id, with the owning service already resolved to a slug.
+    """
+    if not PROWLER_PATH.exists():
+        return {}
+    raw = json.loads(PROWLER_PATH.read_text())
+    out: dict[str, list] = {}
+    for cid, meta in raw.items():
+        out.setdefault(meta["slug"], []).append((cid, meta))
+    for v in out.values():
+        v.sort()
+    return out
+
+
+def build_prowler_ci(slug: str, items: list) -> dict:
+    """Second control-implementation per service, sourced from Prowler.
+
+    Kept separate from the Security Hub one so a reader can tell an AWS-published
+    control from a third-party check; the two are never merged into one list.
+    """
+    reqs = []
+    for cid, meta in items:
+        req = {
+            "uuid": v4(f"aws:{slug}:req:prowler:{cid}"),
+            "control-id": cid,
+            "description": meta["title"] or f"Prowler check {cid}.",
+            "props": [{"name": "source-id", "value": cid}],
+        }
+        if meta.get("severity"):
+            req["props"].append({"name": "severity", "value": meta["severity"]})
+        if meta.get("resource_type"):
+            req["props"].append({"name": "resource-type", "value": meta["resource_type"]})
+        if meta.get("url"):
+            req["links"] = [{"href": meta["url"], "rel": "reference"}]
+        reqs.append(req)
+    return {
+        "uuid": v4(f"aws:{slug}:ci:prowler"),
+        "source": PROWLER_REF,
+        "description": (
+            "Prowler checks this service is assessed against. Third-party content "
+            "under Apache-2.0, not an AWS attestation; describes check scope and "
+            "asserts no live compliance."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -277,7 +330,7 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def _components(names, descs, ctrls, catalog) -> list[dict]:
+def _components(names, descs, ctrls, catalog, prowler) -> list[dict]:
     out = []
     for slug in sorted(names):
         comp = {
@@ -288,20 +341,28 @@ def _components(names, descs, ctrls, catalog) -> list[dict]:
             # purpose omitted: MarkupLineDatatype rejects empty strings
             "remarks": "",
         }
+        cis = []
         ids = ctrls.get(slug) or []
         if ids:
-            comp["control-implementations"] = [build_control_implementation(slug, ids, catalog)]
+            cis.append(build_control_implementation(slug, ids, catalog))
+        checks = prowler.get(slug) or []
+        if checks:
+            cis.append(build_prowler_ci(slug, checks))
+        if cis:
+            comp["control-implementations"] = cis
         out.append(comp)
     return out
 
 
-def build(names: dict[str, str], descs=None, ctrls=None, catalog=None) -> dict:
+def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=None) -> dict:
     if descs is None:
         descs = descriptions()
     if ctrls is None:
         ctrls = controls()
     if catalog is None:
         catalog = catalog_index()
+    if prowler is None:
+        prowler = prowler_by_service()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -318,9 +379,13 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None) -> dict:
                     "deterministic uuid (sha256 of the service package name), the "
                     "service display name as title, and a curated one- or two-sentence "
                     "functional description committed in "
-                    "data/aws/service-descriptions.json. Fields that accept an empty "
-                    "value are empty; fields that OSCAL requires to be non-empty when "
-                    "present (purpose, the array-valued props, links, "
+                    "data/aws/service-descriptions.json. Control-implementations come "
+                    "from two named sources: AWS's own Security Hub catalogue "
+                    "(data/aws/aws_security-hub.oscal.json) and the Prowler check set "
+                    "(data/aws/prowler-checks.json, Apache-2.0), each kept as its own "
+                    "control-implementation so provenance is unambiguous. Fields that "
+                    "accept an empty value are empty; fields that OSCAL requires to be "
+                    "non-empty when present (purpose, the array-valued props, links, "
                     "responsible-roles, protocols, control-implementations, and the "
                     "top-level import-component-definitions / capabilities / back-matter) "
                     "are omitted because an empty value is schema-invalid. This records "
@@ -328,7 +393,7 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None) -> dict:
                     "assert that any service supports any control."
                 ),
             },
-            "components": _components(names, descs, ctrls, catalog),
+            "components": _components(names, descs, ctrls, catalog, prowler),
         }
     }
 

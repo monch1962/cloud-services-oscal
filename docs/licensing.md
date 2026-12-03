@@ -1,0 +1,80 @@
+# Third-party content and licensing
+
+Every control or description that enters these catalogues has to come from a
+source whose licence permits it. This file records what was checked, what the
+licence actually says, and the rule that follows. It exists so the question is
+answered once instead of re-litigated per contribution.
+
+Checked 2026-12-03 against the live terms pages.
+
+## Determination
+
+| Source | Licence (as published) | Cite identifiers | Copy prose | Automate | Verdict |
+|---|---|---|---|---|---|
+| `awslabs/oscal-content-for-aws-services` | Apache-2.0 + NOTICE | yes | yes, with NOTICE | yes | **in use** — vendored under `data/aws/` |
+| aws-samples conformance packs | MIT-0 | yes | n/a (YAML) | yes | **usable** for rule names |
+| `docs.aws.amazon.com` documentation | CC BY-SA 4.0 (code: MIT-0) | yes | only under share-alike | **no** — Site Terms forbid extraction | **identifiers only** |
+| AWS Control Catalog API | API terms, per-account | — | — | needs credentials | **out of scope** |
+| Prowler | Apache-2.0 (no NOTICE file; licence text is the attribution) | yes | yes, with LICENSE | yes | **in use** — vendored under `data/aws/` and `data/azure/` |
+| `Azure/PSRule.Rules.Azure` | MIT | yes (`AZR-#####` refs) | yes, with LICENSE | yes | **in use** — vendored under `data/azure/` |
+| CIS Benchmarks | not determined — terms page unreadable at check time | ? | ? | — | **do not expand** until checked |
+
+## The clauses that decided it
+
+**AWS Site Terms** (aws.amazon.com/terms/), verbatim:
+
+> "The materials hosted on docs.aws.amazon.com are licensed as follows:
+> documentation (e.g., user guides, developer guides, other publications) is
+> licensed under CC-BY-SA-4.0, while any code therein is licensed under MIT-0."
+
+and, in the same section:
+
+> "…any downloading or copying of any other users' account information; or any
+> use of data mining, robots, or similar data gathering and extraction tools."
+
+The two clauses pull in different directions, and both bind. The documentation is
+CC BY-SA 4.0, so the **material** may be reused with attribution — but the site
+terms forbid automated harvesting, so a crawler that builds our maps from
+`docs.aws.amazon.com` is not permitted even though the text itself is licensed.
+
+**CC BY-SA 4.0 is share-alike.** Copying AWS documentation prose into an OSCAL
+file would make that file a derivative of CC BY-SA material, and the repository is
+MIT. That makes prose copying structurally unattractive here, independent of the
+extraction question.
+
+**`awslabs/oscal-content-for-aws-services` is Apache-2.0** with a `NOTICE`, which
+is why that content could be vendored wholesale — including its control
+statements — with `data/aws/NOTICE-oscal-content-for-aws-services` preserved.
+
+## Rules that follow
+
+1. **Identifiers are facts, prose is expression.** A control or rule ID (`S3.1`,
+   `amplify-app-tagged`) may be cited freely. The sentence describing it may not
+   be copied from AWS docs into this MIT repository.
+2. **No crawler for `docs.aws.amazon.com`.** Rule lists come from a licensed
+   machine-readable source (a `NOTICE`-carrying repository) or from a person
+   reading the page, never from an automated fetch in the refresh job.
+3. **Share-alike never enters an OSCAL file.** If AWS prose is ever wanted, it
+   lives in a separate file marked CC BY-SA 4.0 with attribution — never merged
+   into `*.component-definition.oscal.json`.
+4. **One `source` per provenance.** A control-implementation cites exactly one
+   upstream catalogue, so a reader can tell Apache-2.0 content from MIT-0 content
+   from anything else.
+5. **Record the check.** A new source is added here with its licence and the
+   clause relied on before its first control lands.
+
+## Open items
+
+- **CIS Benchmarks.** The Kubernetes component-definition reproduces CIS control
+  titles and remediation text, sourced via `aquasecurity/kube-bench`, which is
+  Apache-2.0. That route is the licence basis in use; CIS's own terms could not be
+  read at check time (the page returned a 4 KB shell). Worth confirming when
+  someone touches that content.
+- **AWS Control Catalog.** The cleanest vendor-authored source for broad service
+  coverage, but it is an authenticated API with no public export; it would need a
+  redistribution grant before use.
+- **Coverage ceiling.** Security Hub reaches 64 of 455 AWS services; Prowler adds
+  a further 41 that Security Hub does not touch, for **98 of 455** in total. The
+  remaining services have no licence-clean, vendor- or community-authored control
+  source identified. The MIT-0 conformance packs are curated samples, not a full
+  rule list.

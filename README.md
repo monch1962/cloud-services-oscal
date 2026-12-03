@@ -176,22 +176,37 @@ neither the scaffold nor the generator holds text a human has not signed off.
 
 ## AWS control content (read this)
 
-The AWS catalogue is the only one of the three with a vendor-published source to
-draw on. `awslabs/oscal-content-for-aws-services` (Apache-2.0) publishes one
-component definition per AWS service, and its catalogue of Security Hub controls
-carries real prose, severity and trigger metadata plus a remediation link.
+The AWS catalogue draws on two licensed sources, each kept as its **own
+control-implementation** so a reader can always tell an AWS-published control from
+a third-party check.
+
+**AWS Security Hub** — `awslabs/oscal-content-for-aws-services` (Apache-2.0)
+publishes one component definition per AWS service, and its catalogue of Security
+Hub controls carries real prose, severity and trigger metadata plus a remediation
+link.
 
 - **Vendored** at `data/aws/aws_security-hub.oscal.json` (452 controls) with the
   upstream `NOTICE` and `LICENSE-Apache-2.0` beside it. Nothing is fetched at
   build time.
-- **Coverage** is what upstream actually claims: **57 of 455 services** carry
-  control-implementations, 395 implemented-requirements in total. The rest have
-  none — the upstream files are largely empty shells, and inventing the missing
-  claims is exactly what this repository refuses to do.
-- **Quoted, not paraphrased.** Each implemented-requirement takes its description
-  from the catalogue's `statement` part, with `props` for `severity` and
-  `trigger-type` and a `links` entry for remediation. `source` is a relative
-  reference to the vendored catalogue.
+- **Reach:** 57 services, 395 implemented-requirements — what upstream actually
+  claims. Its files for the other services are empty shells, and inventing the
+  missing claims is exactly what this repository refuses to do.
+
+**Prowler** — `prowler-cloud/prowler` (Apache-2.0) publishes one metadata sidecar
+per check: check id, title, severity, resource type and a documentation URL.
+
+- **Vendored** at `data/aws/prowler-checks.json` — 676 checks across 90 services,
+  extracted and keyed by check id with the owning service resolved to a slug. The
+  upstream `LICENSE-Apache-2.0-prowler` is kept beside it; Prowler ships no NOTICE
+  file, so the licence text is the attribution.
+- **Reach:** 90 services, 676 checks, of which **41 services are covered by
+  Prowler alone** — no Security Hub control exists for them.
+
+**Together:** **98 of 455 services** carry at least one control-implementation,
+1,071 implemented-requirements in total. The remaining services have no
+licence-clean, vendor- or community-authored source identified, and are left empty
+rather than filled.
+
 - **Azure and Google publish no OSCAL component definitions** in their GitHub
   organisations, so those two catalogues carry descriptions only. FedRAMP requires
   machine-readable packages from providers under RFC-0024, but submissions are
@@ -201,6 +216,43 @@ carries real prose, severity and trigger metadata plus a remediation link.
   provider. Five Security Hub controls (for example `KMS.1`) legitimately apply
   to more than one service, and the earlier provider-wide rule made that
   unrepresentable.
+- **Licensing:** the source terms are checked and recorded in
+  [`docs/licensing.md`](docs/licensing.md) — the Apache-2.0 basis for the vendored
+  catalogue, and why AWS documentation prose is not copied even though the page
+  carries a CC BY-SA 4.0 grant.
+
+## Azure control content (read this)
+
+Azure draws on two sources, each a separate control-implementation:
+
+**Microsoft PSRule for Azure** — `Azure/PSRule.Rules.Azure` (**MIT**) carries a
+stable `ref` per rule (`AZR-000005`), a one-line synopsis and the ARM resource
+types it targets.
+
+- **Vendored** at `data/azure/psrule-rules.json` — 190 rules keyed by AZR ref,
+  with `LICENSE-MIT-PSRule.Rules.Azure` beside them.
+- **Attribution is by resource type.** Each rule names its `Microsoft.*` provider
+  namespace, mapped to our SDK package slug with 12 explicit aliases
+  (`Microsoft.Web` → `appservice`, `Microsoft.Cache` → `redis`,
+  `Microsoft.DocumentDB` → `cosmos`, `Microsoft.Insights` → `monitor`, …).
+  45 rules with no AZR ref and 16 targeting uncatalogued types are dropped rather
+  than given invented identifiers.
+
+**Prowler** — `prowler-cloud/prowler` (Apache-2.0), Azure provider.
+
+- **Vendored** at `data/azure/prowler-checks.json` — 210 checks across 22 services,
+  keyed by check id with the service resolved through an explicit alias map
+  (`aks` → `containerservice`, `sqlserver` → `sql`, `vm` → `compute`,
+  `entra` → `aad`, `defender` → `security`, `iam` → `authorization`,
+  `policy` → `policyinsights`, and so on).
+- Aliases were chosen after reading each service's check ids, not guessed from the
+  directory name: Prowler's `app` is App Service (`app_ensure_http_is_redirected_to_https`),
+  not Container Apps.
+
+**Together:** **45 of 300 services**, 400 implemented-requirements. Prowler adds
+four services PSRule does not reach (Application Insights, Authorization, Policy
+Insights, Search) and materially more depth where they overlap — Azure SQL
+Database carries 2 PSRule rules and 12 Prowler checks.
 
 ## Decisions
 
