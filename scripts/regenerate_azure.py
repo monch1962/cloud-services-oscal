@@ -68,7 +68,11 @@ def fetch_title(slug: str, path: str) -> tuple[str, str]:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "cloud-services-oscal"})
         t = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
-        m = re.search(r"^#\s*Azure\s+(.+?)\s+Module for Go", t, re.M)
+        # Keep the whole heading, not just the part after "Azure": the committed
+        # display names are "Azure Active Directory", "Azure Advisor" and so on,
+        # and stripping the prefix turned every refresh into a proposal to remove
+        # it from 252 of 300 services.
+        m = re.search(r"^#\s*(.+?)\s+Module for Go\s*$", t, re.M)
         if m:
             return slug, m.group(1).strip()
         m = re.search(r"^#\s*(.+)", t, re.M)

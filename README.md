@@ -487,8 +487,19 @@ python3 scripts/regenerate_aws.py && python3 scripts/regenerate_azure.py \
 
 `refresh_services.py` writes `data/<provider>/refresh-report.txt` (added /
 retitled / removed / unchanged) and a `service-titles.candidate.json`. It reuses
-each regenerator's own extractor and correction maps, so a refresh can never
-reintroduce a title defect that was fixed by hand.
+each regenerator's own extractor, and applies that regenerator's correction maps
+to **both** sides of the comparison, so what the report calls a retitle is
+upstream drift rather than the corrections themselves.
+
+**A refresh fails rather than renames when its extractor breaks.** Each
+`fetch_title` falls back to the slug when a doc comment cannot be fetched or
+parsed, and that fallback is indistinguishable from a real title once it is in
+the map. So a refresh finding more than a handful of slug-titled services writes
+a `TITLE FETCH FAILED` report and stages nothing (`MAX_SLUG_TITLES`). Up to that
+many is upstream naming a package after itself — `odb` in the AWS SDK does
+exactly that — and those keep their committed display name rather than proposing
+a rename to a package name. A *new* service in that state keeps the slug and
+fails the gate's `titles-are-names` check, which is where a human sees it.
 
 - **Additions** mint a new component uuid (the seed is the slug), get an empty
   description, and make the gate fail naming them — the prose is written by a
@@ -507,7 +518,11 @@ on demand from the Actions tab (with a provider choice). It refreshes, stages,
 regenerates and opens **one pull request** carrying the three reports; when a new
 service still lacks a description the PR is opened as a **draft** with the gate
 output in the body, and becomes mergeable once the prose lands. It never
-auto-merges.
+auto-merges. If the workflow token is not allowed to open pull requests (this
+repository has `can_approve_pull_request_reviews: false`), the branch is still
+pushed and the run records the compare URL as a warning and in the job summary,
+so the refresh is never lost — enabling *Settings → Actions → General → "Allow
+GitHub Actions to create and approve pull requests"* restores automatic PRs.
 
 ## Refreshing the Kubernetes controls
 

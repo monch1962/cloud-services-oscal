@@ -21,6 +21,9 @@ Two checks bound the LLM-assessment content (see docs/decisions.md D4):
      in data/ism/ (docs/licensing.md rule 1).
   8. ISM-EXTRACT-FRESH — data/ism/controls.json still matches a fresh extraction
      from the vendored ISM catalogue.
+  9. TITLES-ARE-NAMES — no committed display title is its own slug, which is the
+     service fetchers' silent fallback when an upstream doc comment cannot be
+     read.
 """
 
 import importlib.util
@@ -180,6 +183,23 @@ def ism_prose_leak(doc: dict) -> tuple[bool, list[str]]:
     return (not errs, errs)
 
 
+def titles_are_names(provider: str) -> tuple[bool, list[str]]:
+    """No committed display title may be its own slug.
+
+    Both service regenerators fall back to `(slug, slug)` when the upstream doc
+    comment cannot be fetched or parsed, so a refresh that lost its network
+    arrives looking like a page of renames. Every committed title is a
+    human-readable name, so an entry equal to its own key is a machine artifact:
+    the catalogue should never carry one, whoever produced it.
+    """
+    path = REPO_ROOT / "data" / provider / "service-titles.json"
+    if not path.exists():
+        return (True, [])
+    titles = json.loads(path.read_text())
+    bad = sorted(s for s, t in titles.items() if s == t)
+    return (not bad, [f"{s!r} carries its slug as its title" for s in bad])
+
+
 def ism_extract_fresh() -> tuple[bool, list[str]]:
     """data/ism/controls.json must match a fresh extraction from the vendored ISM.
 
@@ -233,6 +253,11 @@ def main() -> int:
         uq, dups = unique(doc)
         print(f"  unique-titles  {'PASS' if uq else 'FAIL: ' + '; '.join(dups[:3])}")
         ok = ok and uq
+
+        tv, terrs = titles_are_names(provider)
+        if (REPO_ROOT / "data" / provider / "service-titles.json").exists():
+            print(f"  titles-are-names {'PASS' if tv else 'FAIL: ' + '; '.join(terrs[:3])}")
+            ok = ok and tv
 
         iv, ierrs = ism_ids_resolve(doc)
         has_ism = iv and any(

@@ -123,8 +123,13 @@ _TITLE_FIX = {
     "codestarconnections": "AWS CodeStar Connections",
 }
 
+# The package doc comment wraps at the generator's column, not at a phrase
+# boundary: smithy-go-codegen currently breaks between "parameter" and "types",
+# which a line-anchored match misses entirely and turns into a silent
+# fallback-to-slug. The first comment paragraph is therefore joined before it is
+# matched.
 _MARK = re.compile(
-    r"^Package (\w+) provides the API client[, ]+operations[, ]+(?:and )?parameter types(?: for)?\s*(.*)$"
+    r"Package (\w+) provides the API client[, ]+operations[, ]+(?:and )?parameter types(?: for)?\s*(.*)$"
 )
 
 
@@ -134,29 +139,40 @@ def list_slugs() -> list[str]:
     return sorted(e["name"] for e in entries if e["name"] not in _SKIP)
 
 
+def _first_paragraph(text: str) -> str:
+    """The first comment paragraph of a doc.go, whitespace-normalised."""
+    para: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith("//"):
+            continue
+        body = line[2:].strip()
+        if not para:
+            # the codegen banner and its blank line are not part of the paragraph
+            if not body or body.lower().startswith("code generated"):
+                continue
+        if not body:
+            break
+        para.append(body)
+    return re.sub(r"\s+", " ", " ".join(para)).strip()
+
+
 def fetch_title(slug: str) -> tuple[str, str]:
+    """Display name from the package doc comment.
+
+    Returns (slug, slug) when the comment cannot be read or does not match, which
+    callers must treat as a failure rather than a name: `refresh_services.py`
+    refuses to stage a refresh containing that fallback.
+    """
     url = SDK_RAW.format(slug=slug)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "cloud-services-oscal"})
         text = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
-        comment_lines = [ln[3:].strip() for ln in text.splitlines()]
-        for i, ln in enumerate(comment_lines):
-            m = _MARK.match(ln)
-            if m:
-                parts = [m.group(2)]
-                j = i + 1
-                while j < len(comment_lines):
-                    nxt = comment_lines[j]
-                    if not nxt or nxt.startswith(("#", "[", "Package ")) or "://" in nxt:
-                        break
-                    parts.append(nxt)
-                    if nxt.endswith(".") and (j + 1 >= len(comment_lines) or not comment_lines[j + 1]):
-                        break
-                    j += 1
-                name = re.sub(r"\s+", " ", " ".join(p for p in parts)).strip().rstrip(".")
-                name = re.sub(r"^\s*for\s+", "", name)
-                return slug, name.rstrip(".")
-        return slug, slug
+        m = _MARK.search(_first_paragraph(text))
+        if not m:
+            return slug, slug
+        name = re.sub(r"\s+", " ", m.group(2)).strip().rstrip(".")
+        name = re.sub(r"^\s*for\s+", "", name)
+        return slug, name.rstrip(".")
     except Exception:
         return slug, slug
 
@@ -179,7 +195,10 @@ def titles() -> dict[str, str]:
         if slug in names:
             names[slug] = title
     for slug, suffix in _TITLE_SUFFIX.items():
-        names[slug] += suffix
+        # idempotent: a committed map that already carries the suffix (a staged
+        # candidate writes one) must not be suffixed a second time.
+        if slug in names and not names[slug].endswith(suffix):
+            names[slug] += suffix
     return names
 
 
