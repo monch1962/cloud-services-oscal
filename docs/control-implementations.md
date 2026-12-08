@@ -45,6 +45,7 @@ means one specific thing:
 | `ism-control-ids` | every ISM id cited resolves in `data/ism/controls.json` | the assessment cited an id not in the vendored catalogue — either a stale assessment or an ISM release change |
 | `ism-prose-free` | no ISM control statement appears verbatim in a catalogue | ISM prose was copied into a requirement. The ISM is CC BY 4.0; cite the id, describe the service in your own words |
 | `status-vocab` | every `implementation-status` prop carries one of OSCAL's states (or the declared `not-supported` extension) | a hand-edited result file used a value the contract does not define. Fix the file; do not widen the vocabulary |
+| `no-placeholders` | no published requirement carries a `[DRY-RUN]` placeholder statement | a priced run was allowed to write results (fixed: `--dry-run` now writes nothing and marks nothing). Delete `data/<provider>/assessment-results/<slug>.json` and the slug's progress entry, then re-assess it |
 | `requirement-shape` | each assessed service carries exactly the requirements its prompt set yields — 46, or 49 for a slug in `database-services.json` | the service was assessed under an older prompt contract (49 where 46 is now expected), or a finding was dropped for being too short. Re-assess the service; do not edit the count by hand |
 | `extract-fresh` | `data/ism/controls.json` matches a fresh extraction | re-run `scripts/extract_ism.py` |
 | `oscal-version` | every catalogue declares the pinned OSCAL version | bump the metadata and the gate's `OSCAL_VERSION_PIN` together |
@@ -71,6 +72,11 @@ committed value is reproducible:
   change writes the same bytes and moves nothing.
 - so adding a requirement, refreshing a vendor source, or re-assessing a service
   moves the version; re-running a script does not.
+
+`--dry-run` prices a run without producing one: it prints the requirement and call
+counts each service would yield and writes nothing — no result file, no progress
+entry. That matters because a written placeholder would be published by the
+regenerator, and a marked slug would be skipped by the next real run.
 
 **Never hand-edit the dates in a catalogue.** If a value is wrong, fix the sidecar
 and regenerate — the catalogue is a function of its inputs, and a hand-edited

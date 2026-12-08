@@ -183,6 +183,24 @@ def ism_prose_leak(doc: dict) -> tuple[bool, list[str]]:
     return (not errs, errs)
 
 
+def no_placeholders(doc: dict) -> tuple[bool, list[str]]:
+    """A catalogue must not carry a dry-run placeholder as if it were an assessment.
+
+    `--dry-run` used to write result files and mark the slug complete, so a priced
+    run could leave "[DRY-RUN] Placeholder statement ..." rows that the regenerator
+    would happily publish and the next real run would skip as already done. The
+    writer no longer does that; this catches a corpus that already did, or a result
+    file edited by hand to say something of the sort.
+    """
+    errs = []
+    for comp in doc["component-definition"]["components"]:
+        for ci in comp.get("control-implementations", []):
+            for req in ci.get("implemented-requirements", []):
+                if "DRY-RUN" in (req.get("description") or ""):
+                    errs.append(f"{comp['title']!r} {req.get('control-id')}: dry-run placeholder published")
+    return (not errs, errs)
+
+
 def status_vocabulary(doc: dict) -> tuple[bool, list[str]]:
     """Every `status` prop must be one of the four declared statuses.
 
@@ -380,6 +398,10 @@ def main() -> int:
         lv, lerrs = ism_prose_leak(doc)
         print(f"  ism-prose-free {'PASS' if lv else 'FAIL: ' + '; '.join(lerrs[:3])}")
         ok = ok and lv
+
+        pv, perrs = no_placeholders(doc)
+        print(f"  no-placeholders {'PASS' if pv else 'FAIL: ' + '; '.join(perrs[:3])}")
+        ok = ok and pv
 
         sv, serrs = status_vocabulary(doc)
         print(f"  status-vocab   {'PASS' if sv else 'FAIL: ' + '; '.join(serrs[:3])}")

@@ -797,6 +797,16 @@ def main() -> int:
             continue
 
         out = RESULTS_DIR / f"{slug}.json"
+        if args.dry_run:
+            # A dry run exists to price a run, not to produce a corpus. Writing
+            # placeholder statements would put them in front of the regenerator,
+            # and marking the slug complete would make the next real run skip it.
+            print(
+                f"  (dry-run) would write {out.relative_to(REPO_ROOT)}: "
+                f"{len(requirements)} requirement(s), {len(notes)} note(s), {calls} call(s)"
+            )
+            assessed += 1
+            continue
         write_result(out, result_document(slug, component, prompts, requirements, notes))
         progress.add_calls(calls)
         progress.mark_complete(slug, title, len(requirements))

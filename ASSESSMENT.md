@@ -184,6 +184,7 @@ Security Hub and Prowler:
 | `ism-control-ids` | a cited id that is not in the vendored ISM catalogue — an invented control |
 | `ism-prose-free` | an ISM control statement copied verbatim into a catalogue (the ISM is CC BY 4.0; only ids travel) |
 | `status-vocab` | an `implementation-status` value outside OSCAL's states — usually a hand-edited result file |
+| `no-placeholders` | a published requirement whose statement is a `[DRY-RUN]` placeholder — a priced run wrote results instead of only counting them |
 | `requirement-shape` | an assessed service whose requirement count does not match its prompt set (46, or 49 for a data store) — it was assessed before a contract change |
 | `extract-fresh` | `data/ism/controls.json` no longer matches a fresh extraction from the vendored catalogue |
 
