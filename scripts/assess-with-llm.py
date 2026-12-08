@@ -27,7 +27,8 @@ The statements are LLM-written and carry that fact in the output. Nothing here
 asserts that a live deployment satisfies any control.
 
 Usage:
-    python3 scripts/assess-with-llm.py [--only-service TITLE] [--max-calls N]
+    python3 scripts/assess-with-llm.py [--only-service TITLE] [--limit N]
+                                       [--require-vendor-controls] [--max-calls N]
                                        [--dry-run] [--force] [--commit]
 
 Needs DEEPSEEK_API_KEY unless --dry-run is given.
@@ -178,6 +179,19 @@ def build_slug_index(names: dict[str, str]) -> None:
     _SLUG_BY_UUID.clear()
     for slug in names:
         _SLUG_BY_UUID[v4("aws:" + slug)] = slug
+
+
+def has_vendor_controls(component: dict) -> bool:
+    """True when the component already carries a non-ISM control-implementation.
+
+    A service with Security Hub or Prowler controls is where an ISM opinion sits
+    next to vendor evidence and a reviewer can check one against the other; the
+    long tail carries nothing to compare it with.
+    """
+    return any(
+        not str(ci.get("source", "")).startswith("../data/ism/")
+        for ci in component.get("control-implementations", [])
+    )
 
 
 def load_prompts() -> dict:
@@ -487,6 +501,20 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="No model calls; placeholder output")
     parser.add_argument("--force", action="store_true", help="Re-assess services already done")
     parser.add_argument("--commit", action="store_true", help="Commit each service's result file")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Assess at most N services this run (a run-level cap, unlike --max-calls' "
+        "cumulative call budget)",
+    )
+    parser.add_argument(
+        "--require-vendor-controls",
+        action="store_true",
+        help="Only services that already carry a Security Hub or Prowler "
+        "control-implementation",
+    )
     args = parser.parse_args()
 
     prompts = load_prompts()
@@ -510,6 +538,15 @@ def main() -> int:
     doc = json.loads(OSCAL_FILE.read_text())
     components = doc["component-definition"]["components"]
 
+    # Selection happens before the loop, so the count printed at startup and the
+    # "[i/n]" denominators describe the work this run will actually consider.
+    selected = [
+        c
+        for c in components
+        if (not args.only_service or args.only_service.lower() in c["title"].lower())
+        and (not args.require_vendor_controls or has_vendor_controls(c))
+    ]
+
     # slug resolution needs the committed title map (same source regenerate_aws uses)
     import importlib.util
 
@@ -529,17 +566,22 @@ def main() -> int:
         f"| {len({c for p in control_prompts for c in p['control-ids']})} distinct ISM controls"
     )
     print(f"ISM {prompts['ism']['version']} | model {MODEL} | budget {args.max_calls} calls")
+    scope = "vendor controls only" if args.require_vendor_controls else "whole catalogue"
+    print(f"candidates: {len(selected)} of {len(components)} services ({scope})")
+    if args.limit is not None:
+        print(f"run limit: {args.limit} service(s)")
     if args.dry_run:
         print("(dry-run: no model calls)")
     print()
 
-    assessed = skipped = 0
-    for i, component in enumerate(components, 1):
+    assessed = skipped = attempted = 0
+    for i, component in enumerate(selected, 1):
         slug = slug_of(component)
         title = component["title"]
 
-        if args.only_service and args.only_service.lower() not in title.lower():
-            continue
+        if args.limit is not None and attempted >= args.limit:
+            print(f"[STOP] run limit of {args.limit} service(s) reached")
+            break
         if progress.is_complete(slug) and not args.force:
             skipped += 1
             continue
@@ -547,7 +589,8 @@ def main() -> int:
             print(f"[STOP] call budget {args.max_calls} reached")
             break
 
-        print(f"[{i}/{len(components)}] {title} ({slug})")
+        attempted += 1
+        print(f"[{i}/{len(selected)}] {title} ({slug})")
         try:
             requirements, notes, calls = assess_service(
                 llm, slug, title, prompts, candidates, args.dry_run
