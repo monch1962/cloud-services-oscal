@@ -137,3 +137,66 @@ own metadata names the parent.
 **Rejected.** Name-prefix heuristics (any service whose slug starts with the
 source's), and rolling a check across unrelated members of a *marketing* family
 (`marketplace*`, `partnercentral*`) where the packages are separate products.
+
+## D4 — LLM assessments cite the ACSC ISM; descriptive prompts are not controls
+
+**Status:** decided, implemented for AWS. **Date:** 2026-12-08.
+
+**Decision.** The LLM security assessment (`scripts/assess-with-llm.py`) produces
+`implemented-requirement`s against **ACSC ISM control ids**, in the same shape as
+every other source in these catalogues. It produces no bespoke control set of its
+own.
+
+- Each assessment prompt is either a **control prompt** — mapped in
+  `data/aws/assessment-prompts.json` to one or more ISM control ids — or a
+  **descriptive prompt**, which maps to nothing.
+- Control prompts yield one requirement per ISM control id, carrying `status`
+  (`supported` / `partial` / `not-supported`), the LLM's statement, vendor
+  `links`, and `assessed-by` / `model` / `assessed` / `prompt` props.
+- The LLM may only cite ids supplied in its candidate set. It cannot invent one,
+  and `check_gate.py` verifies every cited id resolves in the vendored catalogue.
+- Descriptive prompts (service overview, SLA, cost, performance, regulatory
+  context) yield component `remarks` and `links`. They are **not** requirements.
+
+**Why.** D1 established that a control must point `source` at a real catalogue,
+and rejected operational material as controls because no catalogue exists to
+source it. The first version of this tool violated that: it wrapped each
+prompt's JSON payload in a requirement whose `control-id` was `llm-<prompt>`,
+referencing nothing. That is the unverifiable claim the repository's boundary
+rejects, and it also made the payload a JSON blob inside a prose field.
+
+The ISM is the right reference set for this repository's audience: it is the
+Australian baseline, it is published in OSCAL as a first-class source, its ids
+are stable and citable, and it is CC BY 4.0 — attribution without share-alike, so
+it can be vendored (`docs/licensing.md`, "The ISM basis").
+
+The split between control and descriptive prompts is not a convenience. It is
+the same test D1 applies: an obligation that a service can bear on becomes a
+requirement; an attribute of using the service (its SLA, its price behaviour, its
+throughput) becomes a remark. Five prompts failed the test — and the ISM has no
+control for cost control, performance tuning or SLA terms, which is independent
+confirmation.
+
+**Consequences.**
+
+1. Requirements are generated into `data/aws/assessment-results/<slug>.json`, a
+   committed source, and `regenerate_aws.py` composes them like every other
+   source. The script never edits the generated catalogue, so the freshness
+   invariant holds and an interrupted assessment cannot corrupt the artefact.
+2. Most ISM controls are obligations on the organisation, so a managed service
+   often comes out `partial` or `not-supported`. That is the honest answer and
+   the one an assessor will probe; the `status` prop makes it explicit instead of
+   hiding it in optimistic prose.
+3. The LLM's judgement is labelled as such on every requirement it produces.
+   Nothing in the catalogue attributes an implementation statement to the vendor.
+4. Assessment is a manual, committed step. It is not run in CI: it needs an API
+   key and money, and its output is reviewed like any other content addition.
+
+**Rejected.** (a) A bespoke water-utility control set — no catalogue to source
+it from; it was the false start this decision replaces. (b) A published OSCAL
+catalog of our own controls — same objection, and it would make this repository
+the standards body. (c) Mapping onto AWS Security Hub ids, which are already a
+source: an LLM statement about a vendor control would sit inside a vendor
+reproduction and blur what the vendor actually published. (d) NIST SP 800-53
+rev5 as the reference set — licensed cleanly and already OSCAL 1.2.3, but not the
+baseline this repository's audience is assessed against.
