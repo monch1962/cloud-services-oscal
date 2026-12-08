@@ -6,7 +6,7 @@ on:
   workflow_dispatch: {}   # on-demand from the Actions tab
 
 permissions:
-  contents: read
+  contents: write         # to push the review branch
   pull-requests: write    # to open the review PR
 
 jobs:
@@ -22,7 +22,9 @@ jobs:
       - name: Create venv (PyYAML)
         run: |
           python3 -m venv .venv
-          .venv/bin/python -m pip install --quiet yaml
+          # The distribution is `pyyaml`; `pip install yaml` resolves to nothing
+          # and failed this job at this step every week since it was written.
+          .venv/bin/python -m pip install --quiet pyyaml
 
       - name: Refresh Kubernetes controls from the live CIS source
         run: |
@@ -40,11 +42,17 @@ jobs:
         if: hashFiles('data/kubernetes/.staged-marker') != ''
         run: python3 scripts/regenerate_kubernetes.py
 
-      - name: Open the review PR
+      - name: Push the review branch and open the PR
         if: hashFiles('data/kubernetes/.staged-marker') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A fresh runner has no git identity, and `git commit` aborts with
+          # "fatal: empty ident name" without one — which is how this job failed
+          # the two times it got past the venv step.
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           branch="kubernetes-refresh-$(date -u +%Y%m%d)"
           git switch -c "$branch" || git switch "$branch"
           git add data/kubernetes/controls.json kubernetes/kubernetes.component-definition.oscal.json data/kubernetes/refresh-report.txt
@@ -55,4 +63,18 @@ jobs:
           removed-renumbered breakdown. Wording-only edits do NOT change control UUIDs
           (guard_uuid_stability verifies this in CI). A new control arrives with an empty
           'domain' in controls.json and must be assigned by a reviewer first."
-          gh pr create --base main --head "$branch" --title "Kubernetes controls refresh $(date -u +%Y-%m-%d)" --body "Automated refresh of the Kubernetes hardening controls from the kube-bench cis-2.0 source. Review the change report and the controls diff; wording-only changes keep uuids stable. Merge when acceptable."
+          # A PR can only name a head branch that exists on the remote, and this
+          # job's token has contents: write for exactly that push.
+          git push -u origin "$branch"
+
+          if ! gh pr create --base main --head "$branch" \
+              --title "Kubernetes controls refresh $(date -u +%Y-%m-%d)" \
+              --body "Automated refresh of the Kubernetes hardening controls from the kube-bench cis-2.0 source. Review the change report and the controls diff; wording-only changes keep uuids stable. Merge when acceptable."; then
+            url="${{ github.server_url }}/${{ github.repository }}/compare/main...$branch?expand=1"
+            echo "::warning::Branch $branch is pushed but the pull request could not be opened. Open it at $url. If the error was 'GitHub Actions is not permitted to create or approve pull requests', enable Settings > Actions > General > 'Allow GitHub Actions to create and approve pull requests'."
+            {
+              echo "### Kubernetes refresh: branch pushed, pull request not opened"
+              echo
+              echo "The refreshed controls are on \`$branch\`. Open the pull request: $url"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
