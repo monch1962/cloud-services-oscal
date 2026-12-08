@@ -8,10 +8,13 @@ OSCAL 1.2.3 component-definition with one `service` component per AWS service.
 
 Each component carries a deterministic uuid (sha256 of the slug, forced to v4),
 the display name as title, a curated description from
-data/aws/service-descriptions.json, and up to two control-implementations: AWS
+data/aws/service-descriptions.json, and up to three control-implementations: AWS
 Security Hub controls (data/aws/service-controls.json, resolved against the
-vendored catalogue) and Prowler checks (data/aws/prowler-checks.json), expanded
-through the recorded family rollups in data/aws/prowler-rollups.json. Fields
+vendored catalogue), Prowler checks (data/aws/prowler-checks.json, expanded
+through the recorded family rollups in data/aws/prowler-rollups.json), and the
+LLM assessment against ACSC ISM controls (data/aws/assessment-results/*.json,
+written by assess-with-llm.py). Descriptive assessment notes become component
+remarks and links, never requirements. Fields
 that accept an empty value are empty strings; array-valued fields are OMITTED
 when empty because OSCAL requires at least one item when present.
 
@@ -39,6 +42,8 @@ CATALOG_REF = "../data/aws/aws_security-hub.oscal.json"
 PROWLER_PATH = REPO_ROOT / "data" / "aws" / "prowler-checks.json"
 PROWLER_REF = "../data/aws/prowler-checks.json"
 ROLLUPS_PATH = REPO_ROOT / "data" / "aws" / "prowler-rollups.json"
+ASSESSMENTS_DIR = REPO_ROOT / "data" / "aws" / "assessment-results"
+ISM_REF = "../data/ism/ISM_catalog.json"
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
@@ -340,6 +345,122 @@ def build_prowler_ci(slug: str, items: list) -> dict:
     }
 
 
+def assessment_results() -> dict[str, dict]:
+    """slug -> committed LLM assessment result (data/aws/assessment-results/).
+
+    Written by scripts/assess-with-llm.py. Absent for most services, and absent
+    entirely until the assessment has been run — the catalogue must regenerate
+    regardless, so a missing directory is not an error.
+    """
+    out: dict[str, dict] = {}
+    if not ASSESSMENTS_DIR.exists():
+        return out
+    for path in sorted(ASSESSMENTS_DIR.glob("*.json")):
+        doc = json.loads(path.read_text())
+        out[doc["service"]["slug"]] = doc
+    return out
+
+
+def build_ism_ci(slug: str, result: dict) -> dict:
+    """Third control-implementation per service, sourced from the ACSC ISM.
+
+    One requirement per ISM control id the assessment found something to say
+    about. The statement is the LLM's, and says so: `assessed-by` and `model`
+    props keep machine opinion distinguishable from a vendor attestation, and
+    `status` records whether the service supports, partly supports or does not
+    support the control. No ISM prose is reproduced here — the ids are cited as
+    identifiers, which is what the CC BY 4.0 basis in docs/licensing.md permits.
+    """
+    meta = result.get("assessment", {})
+    model = meta.get("model")
+    assessed = (meta.get("generated") or "")[:10]
+    reqs = []
+    for r in result.get("requirements", []):
+        req = {
+            "uuid": v4(f"aws:{slug}:req:ism:{r['control-id']}"),
+            "control-id": r["control-id"],
+            "description": r["statement"],
+            "props": [
+                {"name": "source-id", "value": r["control-id"]},
+                {"name": "status", "value": r["status"]},
+                {"name": "assessed-by", "value": "llm"},
+            ],
+        }
+        if model:
+            req["props"].append({"name": "model", "value": model})
+        if assessed:
+            req["props"].append({"name": "assessed", "value": assessed})
+        for prompt_name in r.get("from", []):
+            req["props"].append({"name": "prompt", "value": prompt_name})
+        links = [l for l in r.get("links", []) if l.get("href")]
+        if links:
+            # OSCAL's link object has no `title`: a human label goes in `text`.
+            req["links"] = [
+                {k: v for k, v in {
+                    "href": l["href"],
+                    "rel": l.get("rel", "reference"),
+                    "text": l.get("title"),
+                }.items() if v}
+                for l in links
+            ]
+        reqs.append(req)
+    return {
+        "uuid": v4(f"aws:{slug}:ci:ism"),
+        "source": ISM_REF,
+        "description": (
+            "LLM-generated assessment against ACSC ISM controls this service bears "
+            "on. Machine opinion about documented capabilities, not a vendor "
+            "attestation and not evidence that any deployment satisfies a control."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
+def notes_remarks(result: dict) -> str:
+    """The descriptive prompts, rendered as component remarks.
+
+    These are not controls: SLA, cost, performance, service overview and
+    regulatory context are attributes of using the service, so D1 keeps them out
+    of the control model. Blank unless an assessment has been run.
+    """
+    titles = {
+        "service_overview": "Service overview",
+        "service_levels": "Service levels",
+        "cost_control": "Cost control",
+        "performance": "Performance",
+        "regulatory_controls": "Regulatory context",
+    }
+    blocks = []
+    for name, label in titles.items():
+        note = (result.get("notes") or {}).get(name)
+        summary = (note or {}).get("summary", "").strip()
+        if summary:
+            blocks.append(f"{label}: {summary}")
+    if not blocks:
+        return ""
+    return (
+        "LLM-generated assessment notes (not control claims):\n\n"
+        + "\n\n".join(blocks)
+    )
+
+
+def notes_links(result: dict, limit: int = 10) -> list[dict]:
+    """Vendor documentation links gathered from the descriptive notes."""
+    seen, out = set(), []
+    for note in (result.get("notes") or {}).values():
+        for link in note.get("links", []):
+            href = (link.get("href") or "").strip()
+            if not href.startswith("http") or href in seen:
+                continue
+            entry = {"href": href, "rel": "reference"}
+            if link.get("title"):
+                entry["text"] = link["title"]
+            out.append(entry)
+            seen.add(href)
+    out.sort(key=lambda l: l["href"])
+    return out[:limit]
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -347,7 +468,7 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def _components(names, descs, ctrls, catalog, prowler) -> list[dict]:
+def _components(names, descs, ctrls, catalog, prowler, assessments) -> list[dict]:
     out = []
     for slug in sorted(names):
         comp = {
@@ -365,13 +486,23 @@ def _components(names, descs, ctrls, catalog, prowler) -> list[dict]:
         checks = prowler.get(slug) or []
         if checks:
             cis.append(build_prowler_ci(slug, checks))
+        result = assessments.get(slug)
+        if result and result.get("requirements"):
+            cis.append(build_ism_ci(slug, result))
+        if result:
+            remarks = notes_remarks(result)
+            if remarks:
+                comp["remarks"] = remarks
+            links = notes_links(result)
+            if links:
+                comp["links"] = links
         if cis:
             comp["control-implementations"] = cis
         out.append(comp)
     return out
 
 
-def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=None) -> dict:
+def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=None, assessments=None) -> dict:
     if descs is None:
         descs = descriptions()
     if ctrls is None:
@@ -380,6 +511,8 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=N
         catalog = catalog_index()
     if prowler is None:
         prowler = prowler_by_service()
+    if assessments is None:
+        assessments = assessment_results()
     now = SNAPSHOT_DATE + "T00:00:00+00:00"
     return {
         "component-definition": {
@@ -397,10 +530,13 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=N
                     "service display name as title, and a curated one- or two-sentence "
                     "functional description committed in "
                     "data/aws/service-descriptions.json. Control-implementations come "
-                    "from two named sources: AWS's own Security Hub catalogue "
-                    "(data/aws/aws_security-hub.oscal.json) and the Prowler check set "
-                    "(data/aws/prowler-checks.json, Apache-2.0), each kept as its own "
-                    "control-implementation so provenance is unambiguous. Fields that "
+                    "from up to three named sources: AWS's own Security Hub catalogue "
+                    "(data/aws/aws_security-hub.oscal.json), the Prowler check set "
+                    "(data/aws/prowler-checks.json, Apache-2.0), and an LLM assessment "
+                    "against ACSC ISM control ids (data/ism/ISM_catalog.json, CC BY 4.0), "
+                    "each kept as its own control-implementation so provenance is "
+                    "unambiguous; LLM-generated requirements carry assessed-by/model "
+                    "props and are opinion, not vendor attestation. Fields that "
                     "accept an empty value are empty; fields that OSCAL requires to be "
                     "non-empty when present (purpose, the array-valued props, links, "
                     "responsible-roles, protocols, control-implementations, and the "
@@ -410,7 +546,7 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=N
                     "assert that any service supports any control."
                 ),
             },
-            "components": _components(names, descs, ctrls, catalog, prowler),
+            "components": _components(names, descs, ctrls, catalog, prowler, assessments),
         }
     }
 
