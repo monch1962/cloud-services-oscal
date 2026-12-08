@@ -44,6 +44,9 @@ data/
   gcp/service-descriptions.json
   gcp/prowler-checks.json          vendored Prowler GCP checks (116)
   gcp/steampipe-controls.json      vendored Steampipe GCP policy bundle (203)
+  ism/ISM_catalog.json             vendored ACSC ISM OSCAL catalogue (CC BY 4.0)
+  ism/controls.json                flat id index extracted from it (scripts/extract_ism.py)
+  ism/NOTICE-ism-oscal, LICENSE-*  upstream licence and attribution for the ISM
   kubernetes/domains.json          security domains + source links (commit source)
   kubernetes/controls.json         CIS 2.0 control -> domain / title / remediation map
   kubernetes/supplements.json      NSA/OWASP items for domains CIS does not cover
@@ -51,7 +54,7 @@ data/
   <provider>/refresh-report.txt    last refresh's added / retitled / removed breakdown
   <provider>/LICENSE-*             upstream licence for every vendored catalogue
 docs/
-  decisions.md                     model decisions D1-D3
+  decisions.md                     model decisions D1-D4
   licensing.md                     licence basis for every third-party source
 scripts/
   regenerate_aws.py                deterministic regenerator (AWS)
@@ -59,9 +62,10 @@ scripts/
   regenerate_gcp.py                deterministic regenerator (GCP)
   regenerate_kubernetes.py         deterministic regenerator (Kubernetes)
   check_gate.py                    multi-provider freshness + validity + coverage gate
+  extract_ism.py                   deterministic id index from the vendored ISM
   refresh_services.py              fetch live service lists, report drift (AWS/Azure/GCP)
   stage_services_if_changed.py     stage a service refresh only when it really changed
-  assess-with-llm.py               LLM-driven security assessment tool (AWS)
+  assess-with-llm.py               LLM assessment of AWS services against ACSC ISM controls
 ```
 
 The scaffolds are generated, not hand-authored. Each
@@ -101,19 +105,39 @@ first-party subset.
 | **GCP** | 186 | Google API discovery service (`www.googleapis.com/discovery/v1/apis`), filtered to Google Cloud products. |
 || **Kubernetes** | 11 domains / 138 controls | See ["The Kubernetes content (read this)"](#the-kubernetes-content-read-this). |
 
-## LLM-driven security assessment
+## LLM-driven security assessment (against the ACSC ISM)
 
-In addition to vendor-sourced controls, the repository includes `scripts/assess-with-llm.py`, a reusable tool for generating LLM-based security assessments of cloud services. This tool:
+The third source of controls is an LLM assessment of each AWS service against the
+**ACSC Information security manual**, vendored in `data/ism/` from
+`https://www.cyber.gov.au/ism/oscal` (CC BY 4.0, attributed). The ISM is the only
+reference set this repository treats as an external control catalogue authored
+neither by a cloud vendor nor by us — which is what makes an LLM statement
+against it a citable claim rather than an invention (D4).
 
-- **Runs 20 security assessment prompts** per service (data encryption, access control, disaster recovery, cost management, etc.) tailored to an Australian water utility's regulatory and operational context
-- **Deduplicates semantically**: uses an LLM to detect when a new control covers the same requirement as an existing one, skipping near-duplicates even if worded differently
-- **Maintains OSCAL schema validity at all times**: validates after every service, guaranteeing a valid output file even if interrupted
-- **Is resumable**: tracks progress in `.assessment-progress.json` and can be safely stopped and restarted
-- **Commits per-service**: each fully assessed service is committed to git with its own message
+`scripts/assess-with-llm.py`:
 
-Controls generated this way carry the source `"LLM-generated security assessment (Australian water utility context)"`, so they are traceable but clearly distinguished from vendor-sourced controls.
+- **Maps 16 of its 21 prompts to 49 distinct ISM controls** in the authored
+  `data/aws/assessment-prompts.json`; the other 5 (overview, SLA, cost,
+  performance, regulatory context) are not controls and produce remarks
+- **May only cite ids it was given** — the candidate set is the prompt's mapped
+  controls, an invented id is discarded, and `check_gate.py` re-verifies every
+  cited id against the vendored catalogue
+- **Records a status per control** (`supported` / `partial` / `not-supported`):
+  most ISM controls are obligations on the organisation, so `partial` is the
+  normal, honest answer for a managed service
+- **Writes a source file, not an edit** — results land in
+  `data/aws/assessment-results/<slug>.json` and `regenerate_aws.py` composes them,
+  so the freshness invariant survives and an interrupted run cannot corrupt the
+  catalogue
+- **Is resumable and budgeted**, one call per prompt per service (~21 per service)
 
-See `ASSESSMENT.md` for detailed usage, setup, and limitations. The tool respects a configurable LLM call budget (default 500 calls, covering ~25 fully assessed services).
+Every requirement it produces carries `assessed-by: llm`, `model`, `assessed` and
+`prompt` props: machine opinion, never attributed to the vendor. No ISM prose is
+copied — ids are cited as identifiers, and `ism-prose-free` fails the gate if a
+control statement ever appears in a catalogue.
+
+See [`ASSESSMENT.md`](ASSESSMENT.md) for usage and limitations, and
+[`docs/licensing.md`](docs/licensing.md) for the CC BY 4.0 basis.
 
 ## The Kubernetes content (read this)
 
@@ -344,9 +368,10 @@ honestly so — 186 discovery APIs include a long tail no checker covers.
 ## Decisions
 
 Model decisions — how security and operational information may be added — are
-recorded in [`docs/decisions.md`](docs/decisions.md), starting with D1: security
-controls as `control-implementations`, operational metadata as namespaced props
-on the component rather than `capability` objects.
+recorded in [`docs/decisions.md`](docs/decisions.md): D1 puts security controls in
+`control-implementations` and operational metadata in namespaced props rather than
+`capability` objects; D4 governs how the LLM assessment cites the ACSC ISM, and
+why its descriptive prompts become remarks rather than requirements.
 
 ## The honest-scaffold note (read this)
 
@@ -393,14 +418,16 @@ assessment, never a certification.
 ```bash
 # Regenerate each provider's scaffold from its committed title map (deterministic;
 # GCP: --refresh refetches the live discovery set to resync the title map):
-python3 scripts/regenerate_aws.py
-python3 scripts/regenerate_azure.py
-python3 scripts/regenerate_gcp.py            # or: ... regenerate_gcp.py --refresh
-python3 scripts/regenerate_kubernetes.py
+.venv/bin/python scripts/regenerate_aws.py
+.venv/bin/python scripts/regenerate_azure.py
+.venv/bin/python scripts/regenerate_gcp.py        # or: ... --refresh
+.venv/bin/python scripts/regenerate_kubernetes.py
 
-# Gate all four providers: freshness + official-schema validity + unique titles
-# + description coverage (where a description map exists) + pinned OSCAL version:
-.venv/bin/python scripts/check_gate.py       # all four checks per provider must be PASS
+# Gate the vendored ISM extraction, then all four providers: freshness +
+# official-schema validity + unique titles + description coverage (where a
+# description map exists) + pinned OSCAL version, plus the ISM id-resolution
+# and ISM-prose-leak checks bounds on assessment content:
+.venv/bin/python scripts/check_gate.py       # every line must be PASS
 
 # Guard: prove wording-only edits NEVER move control UUIDs (runs in CI too):
 .venv/bin/python scripts/guard_uuid_stability.py
@@ -414,10 +441,22 @@ python3 -m venv .venv
 .venv/bin/pip install jsonschema regex
 ```
 
+Use a **Python 3.10 or newer** interpreter. The regenerators use `X | None`
+annotations and the macOS system `python3` is 3.9, which rejects them. For the
+assessment tool rather than the gate, install the full pinned set from
+`scripts/requirements.txt` instead (its header names the direct dependencies).
+
 The gate fetches the official NIST OSCAL 1.2.3 `oscal_component_schema.json` on
 first run and caches it under `data/`. `fresh` verifies each committed scaffold
 regenerates byte-identically from its title map, so any title edit that forgets
-to re-run the regenerator fails CI, not later.
+to re-run the regenerator fails CI, not later. `extract-fresh` applies the same
+discipline to `data/ism/controls.json`: it must still match a fresh extraction
+from the vendored ISM catalogue, so a hand-edited id index cannot widen what
+counts as a valid control id.
+
+After refreshing the vendored ISM (`data/ism/ISM_catalog.json`), re-run
+`python3 scripts/extract_ism.py`, then check whether any assessment result cites
+an id the new release dropped — the gate names it as `ism-control-ids FAIL`.
 
 ## Adding a provider
 

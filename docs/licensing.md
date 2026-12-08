@@ -19,6 +19,7 @@ Checked 2026-12-03 against the live terms pages.
 | `Azure/PSRule.Rules.Azure` | MIT | yes (`AZR-#####` refs; rule name where a ref is absent) | yes, with LICENSE | yes | **in use** — vendored under `data/azure/` |
 | `turbot/steampipe-mod-gcp-compliance` | Apache-2.0 | yes (control names) | yes, with LICENSE | yes | **in use** — vendored under `data/gcp/` |
 | CIS Benchmarks | not determined — terms page unreadable at check time | ? | ? | — | **do not expand** until checked |
+| ACSC Information security manual, OSCAL release | CC BY 4.0 (attribution, **no share-alike**) | yes (`ism-1182`, `ism-principle-pro-08`) | yes, with attribution | yes | **in use** — vendored under `data/ism/` |
 
 ## The clauses that decided it
 
@@ -64,8 +65,55 @@ statements — with `data/aws/NOTICE-oscal-content-for-aws-services` preserved.
 5. **Record the check.** A new source is added here with its licence and the
    clause relied on before its first control lands.
 
+## The ISM basis (checked 2026-12-08)
+
+The ACSC publishes the *Information security manual* as an OSCAL catalog at
+`https://www.cyber.gov.au/ism/oscal`, mirrored at
+`AustralianCyberSecurityCentre/ism-oscal`. The copyright statement in that
+publication reads, verbatim:
+
+> "© Commonwealth of Australia 2024. With the exception of the Coat of Arms, the
+> Australian Signals Directorate logo and where otherwise stated, all material
+> presented in this publication is provided under a Creative Commons Attribution
+> 4.0 International licence."
+
+Also from the same statement: "For the avoidance of doubt, this means this
+licence only applies to material as set out in this document."
+
+**Why CC BY 4.0 is admissible where AWS documentation is not.** Rule 3 excludes
+share-alike material from an OSCAL file because CC BY-SA would make the whole
+compilation a derivative. CC BY 4.0 carries attribution but no share-alike, so
+vendoring is permitted and the obligation is attribution, recorded in
+`data/ism/NOTICE-ism-oscal` and reproduced in `data/ism/LICENSE-CC-BY-4.0`.
+
+**What is actually used.** Two different things, kept apart:
+
+1. **The catalogue itself**, vendored unmodified as `data/ism/ISM_catalog.json`,
+   with the derived `data/ism/controls.json` index. Statement prose lives here
+   and only here.
+2. **Control identifiers** — `ism-1182`, `ism-principle-pro-08` — cited in the
+   AWS component-definition by LLM-generated requirements. Identifiers are facts
+   under rule 1, so citing them needs no more than attribution, which the
+   control-implementation's `source` (`../data/ism/ISM_catalog.json`) and this
+   file provide.
+
+`check_gate.py` enforces the separation mechanically: `ism-prose-free` fails if
+any ISM statement of 60 characters or more appears verbatim in a scaffold, and
+`ism-control-ids` fails if a cited id does not resolve in the vendored index.
+
+**Not done, deliberately.** No ISM statement is paraphrased into a
+component-definition, and no ISM profile (classification or Essential Eight
+maturity) is claimed on behalf of a service. The catalogue is used as a set of
+obligations to reason against, not as an attestation target.
+
 ## Open items
 
+- **ISM freshness.** `data/ism/` holds ISM 2026.09.4. The ACSC publishes a new
+  OSCAL release roughly quarterly, and control ids do change between releases.
+  `check_gate.py` proves the extraction matches the vendored catalogue, but
+  nothing yet detects a *new upstream release* — refreshing the vendor file is a
+  manual step. When it is refreshed, re-run `scripts/extract_ism.py`, then review
+  the assessment results for ids that no longer resolve.
 - **CIS Benchmarks.** The Kubernetes component-definition reproduces CIS control
   titles and remediation text, sourced via `aquasecurity/kube-bench`, which is
   Apache-2.0. That route is the licence basis in use; CIS's own terms could not be
