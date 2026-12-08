@@ -1,0 +1,1228 @@
+{
+  "service": {
+    "slug": "dns",
+    "title": "Cloud DNS API",
+    "uuid": "85522fa9-6586-4cf3-aa42-00ee19b23dcc"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T09:53:48Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/gcp/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "d4459809-d9e2-4aa3-9bdc-8f785ee26b7e",
+      "status": "not-applicable",
+      "statement": "This control concerns decrypting and inspecting TLS passing through a gateway. Cloud DNS API is not a gateway: it is a Google-managed authoritative and forwarding DNS service reached over Google's API front end, and customers do not place a TLS-intercepting proxy in front of it. There is no customer-controlled gateway, no TLS session to terminate, and no payload to decrypt. Cloud DNS does support DNS-over-TLS and DNS-over-HTTPS for inbound and outbound forwarding, but that is transport encryption for name resolution, not gateway inspection, and the service offers no interception capability. Inspection of TLS to other destinations would be a Cloud Next-Generation Firewall or third-party proxy concern, outside this service.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-over-tls",
+          "rel": "reference",
+          "title": "Cloud DNS DNS-over-TLS"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "e650d1ef-d667-4803-b971-8c82ccac36fd",
+      "status": "partial",
+      "statement": "Cloud DNS API is a control-plane service: it stores zone and record-set configuration (names, types, TTLs, routing policies, DNSSEC state) rather than customer payload data, and it exposes no media-level sanitisation capability of its own. What the service does provide is a documented deletion path and an audit trail of it. Deleting a managed zone through the API, gcloud or the console removes the zone and its records, and Admin Activity audit logs for the Cloud DNS API (dns.googleapis.com) record the delete call with principal, timestamp and resource, so a disposal event can be evidenced. Log retention is governed by Cloud Logging log buckets, which support configurable retention periods and bucket lock to make the retention immutable. There is no customer-visible media sanitisation procedure, no per-record deletion log, and no way to observe or attest to the underlying storage media lifecycle; that remains a Google-managed process covered by third-party attestations rather than by anything the customer configures. An organisation's own sanitisation procedures must therefore wrap the service, not be satisfied by it.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/reference/rest/v1/managedZones/delete",
+          "rel": "reference",
+          "title": "Cloud DNS API: managedZones.delete"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/buckets",
+          "rel": "reference",
+          "title": "Cloud Logging log buckets and retention"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/buckets#lock",
+          "rel": "reference",
+          "title": "Lock a log bucket"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "6b81ff29-2d95-4935-9b29-68fb2d516c73",
+      "status": "partial",
+      "statement": "Cloud DNS is a managed authoritative DNS service: zones, records and policies live in a project, and the API has no environment concept of its own. Segregation therefore comes from the surrounding Google Cloud resource hierarchy. Separate projects (ideally under separate folders) give the strongest boundary, because IAM, quotas, audit logs and DNS zones are all project-scoped, and a managed zone cannot be shared across projects. Separate VPC networks add a second layer: private zones are bound to the networks that are authorised to use them, and DNS server policies and peering apply per network, so a test network cannot resolve production private zones unless explicitly authorised. Organisation policy constraints can enforce this shape, for example restricting which projects may use certain networks or limiting resource locations. The limits: nothing in Cloud DNS prevents a project from holding both test and production zones, folder separation is only as strong as the IAM granted at folder or organisation level, and a principal with broad permissions across both folders collapses the boundary. Enforcement of the pattern is a customer design and policy task, not a Cloud DNS feature.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/best-practices",
+          "rel": "reference",
+          "title": "Cloud DNS best practices"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/zones",
+          "rel": "reference",
+          "title": "Cloud DNS zones overview"
+        },
+        {
+          "href": "https://cloud.google.com/resource-manager/docs/creating-managing-folders",
+          "rel": "reference",
+          "title": "Resource hierarchy and folders"
+        },
+        {
+          "href": "https://cloud.google.com/resource-manager/docs/organization-policy/overview",
+          "rel": "reference",
+          "title": "Organisation policy constraints"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "3d69260c-d403-4454-812d-c458da20a72a",
+      "status": "partial",
+      "statement": "Cloud DNS API access is governed by IAM, so removing or suspending a principal's access is done by deleting or editing its IAM bindings on the project, folder or organisation that holds the DNS resources, or by disabling the principal (for example suspending a Google Workspace user or disabling a service account). Changes take effect within seconds to minutes and are reversible by re-adding the binding, which supports same-day removal. Limits: Cloud DNS has no per-API 'suspend this user' switch, so removal is only as complete as the binding inventory \u2014 inherited bindings at higher levels, custom roles, and any principal holding roles/dns.admin or broader owner/editor roles must all be found. Disabling the Cloud DNS API itself is a blunt instrument that removes access for every principal including legitimate operators and dependent services, and it does not remove the underlying IAM grants, so re-enabling the API restores everyone's access at once. Google Cloud does not provide a documented mechanism to enumerate or force-expire a specific user's existing authenticated sessions for the API; revocation is by credential, not by session.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/revoke-access",
+          "rel": "reference",
+          "title": "Revoke access by removing roles"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "24e86225-ed2d-4737-9be8-70c36266bb88",
+      "status": "partial",
+      "statement": "Cloud DNS API access is governed by IAM, and Google documents that you can grant a principal a role on a project, folder or organisation, or bind a role to a specific resource. Nothing in Cloud DNS requires a separate privileged identity: the same user account that holds everyday roles can be granted roles/dns.admin, and the service will accept it. What the platform does provide is the machinery to build the separation: distinct principals, custom roles that bundle only the DNS permissions needed, IAM Conditions to limit when a binding applies, and Cloud Audit Logs recording who changed records or bindings. Whether a dedicated privileged account exists, and whether it is used only for privileged duties, is an identity-governance decision made in Cloud Identity or Workspace and in your joiner/mover/leaver process, not a capability of the DNS API. Assess this as a customer process control supported by IAM tooling, not as something the service enforces.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/conditions-overview",
+          "rel": "reference",
+          "title": "IAM Conditions overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "03b4e546-c61d-4d80-a343-91592232dc4d",
+      "status": "not-applicable",
+      "statement": "Cloud DNS API is a managed DNS resolution and zone-management service; it does not provide, host or manage a network intrusion detection or prevention system, and it does not sit inline inside a firewall boundary inspecting traffic against firewall rulesets. There is no Cloud DNS feature that generates NIDS/NIPS alerts for traffic contravening firewall rules. DNS query logging records resolution activity but is not an intrusion detection capability and does not evaluate traffic against firewall rulesets. Organisations needing this control must implement it with other products, for example Cloud IDS or a third-party NIDS/NIPS deployed in the VPC, or Packet Mirroring feeding a inspection appliance, and place it immediately inside the relevant firewall boundary. VPC Flow Logs can provide supporting network telemetry but is not a NIDS/NIPS either.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/intrusion-detection-system/docs/overview",
+          "rel": "reference",
+          "title": "Cloud IDS overview"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/packet-mirroring",
+          "rel": "reference",
+          "title": "Packet Mirroring"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "50e876cb-3a90-4b35-9afa-bdc2210d6999",
+      "status": "partial",
+      "statement": "Cloud DNS does not expose a setting to select or enforce a minimum TLS version on its API endpoint or on its DoT/DoH listeners. Google documents that its front ends negotiate TLS 1.2 or higher and that TLS 1.0 and 1.1 are not offered, but the customer cannot raise the floor to TLS 1.3 only, and cannot inspect or constrain the negotiated version for inbound queries. Where Cloud DNS acts as a client, for example forwarding queries to on-premises or third-party servers, the transport is plain DNS over UDP/TCP 53 by default; DNS-over-TLS forwarding is available for some configurations but the version is not customer-pinnable. The practical way to enforce a modern TLS floor is to place the resolver behind your own load balancer or proxy with a TLS policy, which is a customer-built control rather than a Cloud DNS capability. So the service's documented defaults align with the intent but the control cannot be enforced through Cloud DNS configuration alone.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/docs/security/encryption-in-transit",
+          "rel": "reference",
+          "title": "Google Cloud encryption in transit"
+        },
+        {
+          "href": "https://cloud.google.com/load-balancing/docs/ssl-policies-concepts",
+          "rel": "reference",
+          "title": "SSL policies for TLS version control"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "d5317fcb-8cdd-44a5-b0fa-91e2d0c88bde",
+      "status": "partial",
+      "statement": "Cloud DNS does not authenticate end users, so it cannot itself stop a privileged account from browsing the web. What it can do is support the control indirectly: private zones and DNS peering keep internal names resolvable only inside approved networks, and Cloud DNS query logging gives visibility of which identities' workloads are resolving which names, which is useful evidence when investigating privileged-account activity. Blocking internet, email and web access for privileged users is enforced elsewhere, through VPC firewall egress rules, secure web proxy, and organisational policy on external IP addresses. Cloud DNS is a supporting data source and resolution boundary, not an enforcement point for user-level internet restrictions.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS logging and monitoring"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/private-access-options",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "7640bd2d-9ae9-4f11-ab3e-9b69c4ec3465",
+      "status": "partial",
+      "statement": "Cloud DNS is a managed service with no server application for the customer to administer, so there is no per-application account to create in the ISM sense. The closest analogue is per-zone or per-project separation of DNS administration: Google documents predefined roles such as roles/dns.admin (full control of records and zones) and roles/dns.reader, and you can grant them on individual managed zones rather than at project scope, so a team administering one zone need not hold rights over another. Custom roles can be scoped to a narrow permission set. However, the service does not require a unique account per zone or per application, and it cannot detect that one principal administers several zones. Enforcing one dedicated administrative identity per DNS domain is therefore a customer design and review obligation layered on IAM, not a property of Cloud DNS.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/creating-custom-roles",
+          "rel": "reference",
+          "title": "Creating and managing custom roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "e3fbb86a-ffd6-404b-855d-a2c08e3d892f",
+      "status": "partial",
+      "statement": "Cloud DNS does not provide any customer-facing cipher suite configuration. Google's documented position is that its front-end services prefer AEAD cipher suites such as AES-GCM and ChaCha20-Poly1305 for TLS 1.2 and TLS 1.3 connections, and that non-AEAD suites are not offered on Google front ends. That aligns with the intent of the control, but it is a provider-side default rather than a setting you can verify or restrict per project, and Cloud DNS offers no API, org policy or logging field that reports the cipher suite used for a given query. If you need demonstrable AES-GCM-only enforcement, you must terminate TLS on your own load balancer with a custom SSL policy that lists only AES-GCM suites and forward to Cloud DNS from there. Plain DNS on port 53 has no cipher at all, so any deployment relying on it fails this control outright.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/docs/security/encryption-in-transit",
+          "rel": "reference",
+          "title": "Google Cloud encryption in transit"
+        },
+        {
+          "href": "https://cloud.google.com/load-balancing/docs/ssl-policies-concepts",
+          "rel": "reference",
+          "title": "SSL policies and cipher suites"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "08fdfedc-acc2-45f6-a76b-03526b82b7fa",
+      "status": "not-applicable",
+      "statement": "Cloud DNS has no administrative infrastructure of its own that a customer segregates. There are no management hosts, jump boxes or administrative subnets belonging to the service; administration happens through the Google Cloud control plane (console, gcloud, API) authenticated by IAM. The segregation question therefore attaches to the customer's own administrative plane, not to Cloud DNS. Where an organisation wants to constrain how Cloud DNS is administered, the relevant mechanisms are IAM roles on the project or on individual zones, VPC Service Controls perimeters around the Cloud DNS API to keep control-plane calls inside an approved network boundary, and Access Context Manager access levels. Those are separate services and separate assessments; Cloud DNS itself offers no administrative network segment to isolate.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/overview",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "b0280691-9182-4e47-a271-362856fa1f78",
+      "status": "not-supported",
+      "statement": "Cloud DNS is a fully managed service; customers do not run, and cannot install software on, the servers that answer queries. There is no host firewall to configure on Cloud DNS infrastructure, and no customer-visible operating system to apply an approved-application ruleset to. The nearest customer-side controls are VPC firewall rules and firewall policies governing traffic to and from the workloads that query Cloud DNS, and egress controls on those workloads, but those protect the customer's own instances, not the DNS service. If the intent is host-based filtering on the systems consuming DNS, that must be implemented on those systems and assessed against them. Cloud DNS cannot satisfy a requirement for a software firewall on servers because it exposes no server for the customer to harden.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "a2b205ef-5f28-422a-8116-fd69b495ef9d",
+      "status": "partial",
+      "statement": "Cloud DNS is a managed authoritative and recursive DNS service, so Google operates the serving infrastructure and its DoS capacity; the customer does not size or scale it. Google publishes an infrastructure-level DDoS protection overview and Cloud DNS's own documented quotas (per-project query rate limits, API request quotas) which cap how much traffic a single project can drive, and Cloud Monitoring provides query-volume and error-rate metrics that can back availability alerting thresholds. Cloud Armor security policies with rate-limiting rules can be attached to external Application Load Balancers fronting services that call the Cloud DNS API, throttling downstream workloads so they do not overwhelm backends. What the documentation does not supply is a contractual statement of DoS capacity, a cost model for attack-driven charges, agreed notification thresholds, pre-approved response actions, or evidence of upstream scrubbing arrangements; those must be negotiated with Google and recorded in the organisation's own DoS plan. Cloud Armor does not protect the DNS protocol path itself.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/armor/docs/rate-limiting-overview",
+          "rel": "reference",
+          "title": "Cloud Armor rate limiting"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS monitoring"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/quotas",
+          "rel": "reference",
+          "title": "Cloud DNS quotas and limits"
+        },
+        {
+          "href": "https://cloud.google.com/docs/security/infrastructure/design",
+          "rel": "reference",
+          "title": "Google infrastructure security design overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "81e9b94e-9a7d-4ce4-9f3a-dd51dcc5285d",
+      "status": "not-supported",
+      "statement": "Cloud DNS is a fully managed service with no customer-selectable hosting, network placement or tenancy boundaries, so there is no service-level mechanism to segregate DNS resolution for critical workloads from resolution used by more exposed services. Isolation can only be approximated at the project and VPC level: separate projects for critical and non-critical workloads, separate VPC networks, private zones scoped to the critical network, DNS peering or forwarding rules that keep critical lookups off shared paths, and IAM separation so a compromised lower-trust project cannot alter critical zones. Those are customer architecture decisions built on Cloud DNS primitives, not a segregation capability the service enforces, and the underlying Google serving infrastructure remains shared. The control therefore cannot be satisfied by Cloud DNS itself; it must be met through the organisation's project, network and zone design, and any residual shared-infrastructure risk accepted.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-peering",
+          "rel": "reference",
+          "title": "DNS peering"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/zones",
+          "rel": "reference",
+          "title": "Cloud DNS zone types"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "d1153a1b-abd3-4571-b1d3-eec2946a5285",
+      "status": "implemented",
+      "statement": "Privileged Cloud DNS operations (creating and deleting managed zones, changing record sets, managing DNS server policies, DNSSEC key configuration, and resource record sets in shared or peered zones) are gated by roles such as roles/dns.admin and roles/dns.peer. These can be bound at project, folder or organisation scope, so administrative capability can be confined to the projects that actually host the zones rather than granted tenant-wide. Custom roles allow trimming to only the dns.* permissions a team needs, and IAM deny policies can block specific high-risk permissions even where a broader allow grant exists, which is useful for protecting production zones. IAM Conditions can restrict privileged bindings by resource name or time window. The service does not itself decide who is privileged; the organisation must keep privileged bindings few, scoped, and reviewed, and must ensure basic roles and inherited grants do not silently widen DNS administration.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/deny-overview",
+          "rel": "reference",
+          "title": "Deny policies"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "eb517a1e-d3a6-4e19-ac89-12570dc198b8",
+      "status": "partial",
+      "statement": "Cloud DNS API administrative and privileged actions are recorded in Cloud Audit Logs. DNS zone, record-set, policy, DNSSEC and IAM changes on the DNS API surface are Admin Activity logs, which are always on, cannot be disabled, and are retained for 400 days in the log bucket; data-plane queries are Data Access logs and must be explicitly enabled per service. Logs are per-project by default, so centralisation requires deliberate configuration: an aggregated organisation-level log sink routing to a central logging project, or a log bucket at the organisation or folder level, with restricted IAM on that destination. Privileged access events that occur outside the DNS API itself, such as PAM grant approvals and revocations, IAM policy changes and identity-provider sign-ins, are logged by their own services (PAM, Cloud Audit Logs, Cloud Identity) and must be included in the same central sink. The gap is that centralisation, retention and access restriction are customer configuration, not defaults, and the DNS API does not itself aggregate or forward logs.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Audit Logs overview"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/export/aggregated_sinks",
+          "rel": "reference",
+          "title": "Aggregated sinks"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "75e136b3-d10f-44ba-b3f5-49c190ce18ad",
+      "status": "partial",
+      "statement": "Cloud DNS API does not schedule, retain or tier backups, so retention aligned to business criticality is not something the service itself performs. It does expose the inputs a customer-run regime needs: record-set export for point-in-time capture, change history on managed zones for auditing what changed, and soft delete of managed zones giving a short recovery window after accidental deletion. Retention duration and frequency must be defined by the organisation and implemented in the storage layer, for example Cloud Storage lifecycle rules combined with a locked retention policy, or Backup and DR Service policies. Infrastructure as Code in a version-controlled repository provides a durable record of intended configuration that can be re-applied. All of this requires the customer to design and operate the process; the service supplies no default backup schedule or retention.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/quotas",
+          "rel": "reference",
+          "title": "Cloud DNS quotas and limits"
+        },
+        {
+          "href": "https://cloud.google.com/storage/docs/lifecycle",
+          "rel": "reference",
+          "title": "Cloud Storage Object Lifecycle Management"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "d22c23d5-48d6-4e30-8d9d-d38f5c4954a3",
+      "status": "partial",
+      "statement": "Cloud DNS configuration is portable in a practical sense: zones and record sets can be exported and recreated through the API, gcloud dns record-sets export/import, or Infrastructure as Code, so a zone can be backed up, migrated to another provider or rebuilt during decommissioning without loss of the configuration data. DNSSEC keys and signing state, however, are not fully portable in a like-for-like way, and any records held in a private zone are only meaningful alongside the associated VPC networks. The service itself documents no contractual terms; the portability, export and end-of-term data return commitments that satisfy this control live in the Google Cloud Platform Customer Agreement, the Cloud Data Processing Addendum and service-specific terms, which the customer must review and reflect in its own contract. Cloud DNS does not offer a customer-facing bulk export of historical query logs as a decommissioning artefact, so log data portability depends on Cloud Logging export sinks configured in advance.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/reference/v1/resourceRecordSets",
+          "rel": "reference",
+          "title": "Cloud DNS API: resourceRecordSets"
+        },
+        {
+          "href": "https://cloud.google.com/sdk/gcloud/reference/dns/record-sets/export",
+          "rel": "reference",
+          "title": "gcloud dns record-sets export"
+        },
+        {
+          "href": "https://cloud.google.com/terms/data-processing-addendum",
+          "rel": "reference",
+          "title": "Cloud Data Processing Addendum"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "cf68bc97-5054-40ab-972c-8cf425532061",
+      "status": "partial",
+      "statement": "Cloud DNS scales as a managed service: query serving capacity is absorbed by Google's infrastructure and there is no instance count, node pool or autoscaling group for a customer to size or configure. Quotas do exist and are the practical capacity boundary the customer must plan against: per-project limits on managed zones and record sets, and per-minute query volume limits, with quota increase available on request. Those quotas, not autoscaling settings, are what capacity planning should discuss with the provider. The customer can also observe demand against quota using Cloud Monitoring metrics for query volume and error rates, and can request quota increases ahead of known peaks. Testing: review the project's effective quotas against measured peak query rates, confirm any increase requests are approved and reflected in quota metrics, and load-test resolution paths (including forwarding targets and private zone resolution from VPC networks) to confirm behaviour as limits are approached. Note that the customer cannot verify provider-side scaling behaviour directly; that assurance comes from the provider's published commitments and service documentation.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS monitoring"
+        },
+        {
+          "href": "https://cloud.google.com/dns/quotas",
+          "rel": "reference",
+          "title": "Cloud DNS quotas and limits"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "86befcac-9068-4952-ac0f-79a8aa127d95",
+      "status": "partial",
+      "statement": "Cloud DNS is a managed, globally distributed authoritative DNS service. Google operates its name servers across many locations and anycast addresses, and the service is not deployed into a customer-chosen zone or region: there is no per-zone or per-region resource for a customer to place, and no customer-visible replica set to fail over. Resilience to the loss of a location is therefore inherent in the managed service and covered by Google's own infrastructure commitments, not by customer architecture. What the customer controls is the configuration that determines whether resolution survives: the managed zone type (public versus private), the record sets, DNSSEC state, and, for private zones, the networks and peering or forwarding paths attached. Those are configuration objects, not availability-zone placements, so the customer cannot architect automatic zone transition for the service itself. The customer can, however, avoid single points of failure in the paths that depend on it, for example by using multiple forwarding targets or redundant DNS server policies for outbound resolution. Testing: review zone and policy configuration, and run resolution tests from multiple vantage points and networks to confirm answers are served consistently.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-overview",
+          "rel": "reference",
+          "title": "DNS server policies and forwarding"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "72e6cf1c-b1d5-4b56-b313-efc595eaf7e3",
+      "status": "implemented",
+      "statement": "Cloud DNS publishes metrics to Cloud Monitoring, including query counts by response code, query volume by zone and by network, and latency-related signals, so capacity and availability of the service can be watched continuously rather than sampled. Alerting policies can be created on those metrics, for example on elevated SERVFAIL or NXDOMAIN rates, on query volume approaching quota, or on absence of expected query traffic, and routed to notification channels. Uptime checks and log-based metrics can supplement this for the resolution paths the customer depends on. Testing: confirm the metrics appear in the project, deliberately generate failing or high-volume queries in a test zone and verify the alert fires and notifies the right channel, and check that alert policies, notification channels and dashboards are captured in configuration-as-code so they are reviewed and version controlled.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS metrics in Cloud Monitoring"
+        },
+        {
+          "href": "https://cloud.google.com/monitoring/alerts",
+          "rel": "reference",
+          "title": "Alerting policies in Cloud Monitoring"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "48086a7b-b784-4906-9d9a-2f2001d086b9",
+      "status": "partial",
+      "statement": "Cloud DNS API writes data-access and admin-activity audit logs through Cloud Audit Logging. Admin Activity logs (zone creation, deletion, record-set changes, IAM policy changes) are always on; Data Access logs for DNS record reads and queries are not enabled by default and must be turned on per service (dns.googleapis.com) in the project's audit config, ideally with log sinks to a locked log bucket. These logs record who changed or read which zone and record set, giving an import/export trail for DNS configuration. They do not record the content of DNS responses served to clients, and query logging (a separate per-zone setting) records client queries and answers but is not an audit log and has sampling and retention limits. There is no native mechanism that produces a consolidated record of all data imports and exports for the service; that requires customer-built log routing and analysis.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/query-logs",
+          "rel": "reference",
+          "title": "Cloud DNS query logging"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "df259bbe-8efa-49a1-800d-688eecd63753",
+      "status": "partial",
+      "statement": "For malicious activity, the fastest documented levers are: remove the principal's IAM bindings on the DNS resource hierarchy; disable the service account or user account; delete service account keys; and, as a containment measure, disable the Cloud DNS API on the project (gcloud services disable dns.googleapis.com), which stops all API traffic immediately and can be reversed with services enable. Limits: disabling the API is project-wide and takes out legitimate automation, Terraform pipelines and other workloads, and it does not stop changes made through other paths such as the console acting on already-authorised principals once re-enabled. Removing IAM bindings does not invalidate credentials already issued, so a compromised key or OAuth token remains usable against any other API the principal can reach until the key is deleted or the token expires or is revoked. Organisation policy constraints can restrict which principals may use the API but are not a real-time blocklist and cannot target an individual session. Firewall rules and VPC Service Controls can restrict network paths to the API, but Cloud DNS is reachable from Google's public API endpoints, so perimeter blocking is incomplete for principals outside the controlled network.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/apis/docs/disabling-enabling-services",
+          "rel": "reference",
+          "title": "Enabling and disabling services"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/keys-delete",
+          "rel": "reference",
+          "title": "Deleting service account keys"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "6f80b156-082f-485d-a3eb-5fee75aa6d39",
+      "status": "partial",
+      "statement": "Cloud DNS API itself has no emergency-access mechanism of its own; break-glass access is provided by the surrounding Google Cloud identity and resource hierarchy. Documented options are: a small set of pre-created project or folder owner identities held in a controlled vault and used only for recovery; Privileged Access Manager (PAM) emergency grants, which allow a requester to obtain a time-bound, justified, auto-expiring role grant on a project, folder or organisation without a standing assignment; and Access Approval, which gates Google personnel access to customer resources behind an explicit customer approval. PAM emergency grants are the closest fit to a documented, repeatable break-glass procedure because the grant, justification and expiry are recorded. However, the ISM requirement to document and periodically test the procedure is a customer governance obligation: Google documents the mechanisms and their behaviour, but cannot document or test your emergency-access runbook, and no Google Cloud feature performs that testing for you. Testing must be performed by the organisation, including after changes to the identity, logging or resource hierarchy design.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/access-approval/docs/overview",
+          "rel": "reference",
+          "title": "Access Approval overview"
+        },
+        {
+          "href": "https://cloud.google.com/privileged-access-manager/docs/emergency-access",
+          "rel": "reference",
+          "title": "PAM emergency access"
+        },
+        {
+          "href": "https://cloud.google.com/privileged-access-manager/docs/overview",
+          "rel": "reference",
+          "title": "Privileged Access Manager overview"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "60341e44-b5c4-4abb-9fae-b4fbeefb4c49",
+      "status": "partial",
+      "statement": "Cloud DNS has no built-in just-in-time elevation of its own; time-bound administration is achieved through platform features. IAM Conditions support a request.time expression, so a dns.admin binding can be made valid only for a defined window, but the grant must be created and later removed by an operator or automation. Privileged Access Manager can provide genuine on-demand, time-limited, approval-gated grants of DNS roles to a principal, with justification and audit trail, which is the closest fit for JIT administration of zones. Both mechanisms are documented platform capabilities rather than DNS-specific features, and neither is enabled by default. The organisation must define entitlements, approval workflows and maximum durations, and must ensure standing dns.admin bindings are removed so that JIT is the only path to privileged DNS changes.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/conditions-attribute-reference",
+          "rel": "reference",
+          "title": "IAM condition attribute reference (request.time)"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/privileged-access-manager",
+          "rel": "reference",
+          "title": "Privileged Access Manager"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "3315992d-317d-412f-959a-616469a0170d",
+      "status": "not-applicable",
+      "statement": "This control concerns logging on to unprivileged operating environments, and Cloud DNS exposes no operating environment to log on to. It is a fully managed authoritative DNS service: customers do not receive hosts, guest operating systems, local administrator accounts or interactive sessions, and record and zone changes are made through the API, console, gcloud or Terraform under an IAM identity rather than by authenticating to a server. There is consequently no privileged-versus-unprivileged logon boundary within the service for the control to apply to. The related risk that does exist is use of a highly privileged Google identity for routine work, which is addressed through IAM role design and identity governance rather than through logon restrictions on a DNS host.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "b24dc5b9-10c3-4a3d-92a6-68877afca420",
+      "status": "not-supported",
+      "statement": "Cloud DNS API has no backup objects, so it has no backup-specific separation of duties to enforce. Access to zones and records is governed by IAM roles such as roles/dns.admin and roles/dns.reader, and a principal holding dns.admin can delete a managed zone regardless of any backup administrator arrangement. There is no Cloud DNS mechanism that would stop a privileged DNS administrator from removing configuration that a separate backup process had captured. Segregation would have to be built outside the service: keep exported zone data in a Cloud Storage bucket whose retention is locked, grant write access only to a dedicated backup service account, and deny deletion to other principals via IAM and bucket-level controls. That is a customer architecture, not a Cloud DNS API capability.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "b02accec-58ca-4627-b044-f2369e0dafb7",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Cloud DNS API customers have no media in scope: they never receive, hold or dispose of storage hardware carrying DNS configuration, and the service offers no media handling interface. Google operates the underlying infrastructure and its media destruction practices are described in Google's data-centre and third-party audit documentation, not in Cloud DNS product documentation, and cannot be configured or verified through the API. There is consequently nothing for a Cloud DNS API deployment to destroy, and no service capability that could evidence this control. Any assessment of media destruction for the underlying platform must rely on the provider's independent assurance reports rather than on this service.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/docs/security/infrastructure/design",
+          "rel": "reference",
+          "title": "Google infrastructure security design overview"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "98ebefaa-a4f1-4929-965b-4449bb065a54",
+      "status": "partial",
+      "statement": "Cloud DNS supports encrypted transports for query traffic: DNS-over-TLS on port 853 and DNS-over-HTTPS on port 443 for both public and private zones, and the API itself is HTTPS-only. However, the service also serves conventional unencrypted DNS on port 53, and there is no Cloud DNS setting that disables plaintext DNS for a zone or resolver policy. Whether traffic is encrypted therefore depends on the client configuration and on network egress rules, not on the service. You can reduce exposure with VPC firewall rules that block outbound UDP/TCP 53 except to approved resolvers, and with private connectivity such as Private Service Connect or Cloud VPN/Interconnect for hybrid paths, but those are customer-side controls. For forwarding to on-premises resolvers, DNS-over-TLS forwarding is available in server policies but is not mandatory. The service can support the control when clients are configured for DoT/DoH and plaintext is blocked at the network layer; it does not satisfy it on its own.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-over-tls",
+          "rel": "reference",
+          "title": "Cloud DNS DNS-over-TLS"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "c72a148b-e9c1-438f-884e-83761daf233c",
+      "status": "implemented",
+      "statement": "Read-only and limited Cloud DNS access is available through roles/dns.reader, which permits listing zones, record sets and policies without modification, and through custom roles that grant only specific read permissions. These can be bound at project, folder or organisation level so that, for example, a team can view records in a shared zone without being able to alter them. IAM Conditions can narrow a binding to particular zone resource names, and deny policies can explicitly block write permissions for a group even if a broader role is inherited. The service does not classify users as privileged or unprivileged and does not enforce separation on its own; achieving minimum unprivileged access depends on the organisation avoiding broad default grants (for example, project-level Editor or Viewer) and periodically reviewing effective permissions with Policy Analyzer or Cloud Asset Inventory.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/conditions-overview",
+          "rel": "reference",
+          "title": "IAM Conditions overview"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "b7b45e31-8823-4c8a-91c6-e5630df1d707",
+      "status": "partial",
+      "statement": "Cloud DNS API is reached over Google's public API endpoints, and Google does not offer a documented way to restrict the service agent's own access to a customer-approved source address range or time window. Customer access to the API can be constrained: VPC Service Controls perimeters limit which networks and identities can reach the API, access levels can require trusted source ranges and access approval, and IAM Conditions can limit bindings to a time window. Those mechanisms govern customer principals and perimeter traffic, not Google's internal service agent activity, and time-window conditions apply to IAM bindings rather than to the API session itself. Remote management tool restriction is not a concept the service exposes. The control is therefore only partly addressable, and the residual provider-side access cannot be narrowed by the customer.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/conditions-overview",
+          "rel": "reference",
+          "title": "IAM Conditions overview"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/overview",
+          "rel": "reference",
+          "title": "VPC Service Controls overview"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "8171838f-3810-4fb4-b862-2b6f34191181",
+      "status": "partial",
+      "statement": "Two distinct provider-access paths exist and only one is fully covered. Access Transparency produces near-real-time logs when Google personnel access customer data or configuration, including support cases involving DNS resources, and these logs are delivered to the customer's project and can be routed to a central destination; they are generated by Google and are not editable or deletable by the customer, which is the property the control needs. Access Approval adds a customer-side approval gate before such access occurs, and its approval and dismissal events are themselves audited. The gap is that Access Transparency covers Google personnel access, not access by a third-party service provider or by a delegated administrator acting under customer-granted IAM, and it does not cover every internal Google action. Timely analysis is not provided by Google: detection of anomalous activity requires the customer to build alerting and review on the exported logs, for example log-based alerts or a SIEM. So the immutability property is supported, but the analysis obligation and the third-party provider scope remain customer responsibilities.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/access-approval/docs/overview",
+          "rel": "reference",
+          "title": "Access Approval overview"
+        },
+        {
+          "href": "https://cloud.google.com/access-transparency/docs/overview",
+          "rel": "reference",
+          "title": "Access Transparency overview"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/alerting/log-based-alerts",
+          "rel": "reference",
+          "title": "Log-based alerts"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "61e353b8-b80a-4d41-8e8d-7f6324b3f56f",
+      "status": "partial",
+      "statement": "Cloud DNS API does not create OAuth client consents that an end user grants; its identities are Google-managed service agents, not third-party OAuth applications. The relevant consent-like surface is the set of service agents and their role bindings on the project, which administrators can enumerate with the IAM policy listing and the service agent listing, and which can be reviewed on a recurring schedule. Google does not provide a built-in six-monthly review workflow, expiry, or automatic revocation of unused service agent grants; that cadence and the decision to remove excessive roles must be run by the customer, for example through Policy Analyzer, Cloud Asset Inventory IAM policy exports, or an external GRC process. So the visibility needed for the review is supported, but the periodic review and revocation obligation is only partly met by the platform.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/asset-inventory/docs/analyze-iam-policy",
+          "rel": "reference",
+          "title": "Analyzing IAM policies with Cloud Asset Inventory"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/service-agents",
+          "rel": "reference",
+          "title": "Service agents"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "e70bd080-d4a0-44e0-9641-b22640f437fe",
+      "status": "partial",
+      "statement": "Cloud DNS has no credentials of its own; every call is made by a principal, either a user, a group or a service account, and IAM on the project or on individual managed zones governs who may read or change records. Unique per-environment service accounts are therefore achievable: create distinct service accounts for test, staging and production, grant each only the DNS roles it needs (for example a role that can manage records in a specific zone rather than project-wide administration), and keep them in the matching project so a test workload's identity has no rights over production zones. Workload identity federation and short-lived credentials reduce long-lived key exposure. The limits: Cloud DNS does not create, rotate or scope credentials itself, and it cannot detect a shared service account used by two environments. Zone-level IAM bindings narrow blast radius but do not stop a principal that is also granted project-level or folder-level roles. Preventing credential reuse across environments depends on IAM design, key management and monitoring outside Cloud DNS.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/service-account-overview",
+          "rel": "reference",
+          "title": "Service accounts overview"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/workload-identity-federation",
+          "rel": "reference",
+          "title": "Workload identity federation"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "42ff7609-da4c-40ee-a5d3-2e1fa07a2f6b",
+      "status": "partial",
+      "statement": "Cloud DNS API itself does not issue static credentials to workloads. Its service agent identities are Google-managed and use Google's own credential rotation; customers cannot create or revoke keys for them, and there is no customer-held static secret to revoke. The static credential risk sits with the customer principals that call the API: user-managed service account keys, which can be listed, disabled and deleted, and which can be constrained by organisation policy that blocks key creation. Google does not automatically revoke customer-created keys when they become unnecessary, and it does not detect unused keys for you beyond reporting last-authentication data. Revocation on the required basis therefore depends on customer process, so the control is only partly supported by the service.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/best-practices-service-accounts",
+          "rel": "reference",
+          "title": "Best practices for using service accounts"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/keys-list-get",
+          "rel": "reference",
+          "title": "Listing and getting service account keys"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "a87a1a89-6c7e-4d18-90af-a5484c1b9582",
+      "status": "partial",
+      "statement": "Google Cloud supports revoking authentication artefacts for Cloud DNS API access, but the mechanisms are credential-scoped rather than session-scoped. Deleting a service account key immediately invalidates that key; resetting a user's password or suspending the account invalidates their Google identity and, per Google's documentation, revokes the refresh tokens and sessions associated with that account; OAuth refresh tokens for third-party grants can be revoked by the user or an admin. Limits: there is no Cloud DNS-specific session revocation, and no documented API for an administrator to enumerate and kill an individual principal's active access tokens for Google APIs \u2014 access tokens already issued remain valid until they expire (typically up to an hour) even after IAM bindings are removed. Revocation therefore depends on the identity provider (Google Workspace or Cloud Identity admin actions, or the customer's own IdP for federated identities) and on short token lifetimes, not on the DNS service. Device compliance signals and high-risk sign-in detection are features of the identity layer, not of Cloud DNS, and must be configured there.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/keys-delete",
+          "rel": "reference",
+          "title": "Deleting service account keys"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/understanding-service-accounts",
+          "rel": "reference",
+          "title": "Service accounts overview"
+        },
+        {
+          "href": "https://support.google.com/a/answer/6328616",
+          "rel": "reference",
+          "title": "Revoke access for a user (Google Workspace)"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "04b6efce-8a61-4d4f-aa7f-3c960bbf5979",
+      "status": "not-supported",
+      "statement": "Cloud DNS API is a control-plane API for managing DNS zones and records; it holds no backup artefacts of its own, so there is nothing for it to store under an immutability mechanism. The relevant immutability primitives in Google Cloud live elsewhere: Cloud Storage bucket retention policies with bucket lock, and Backup and DR Service backup vaults with enforced retention. Those can hold exported zone files or resource configurations, but the export and the placement into a locked bucket or vault is a customer-built process, not a Cloud DNS API capability. Note also that bucket lock is irreversible once applied and only extends retention, so it must be planned deliberately. Cloud DNS API itself cannot satisfy this control.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/backup-disaster-recovery/docs/concepts/backup-vault",
+          "rel": "reference",
+          "title": "Backup and DR Service backup vaults"
+        },
+        {
+          "href": "https://cloud.google.com/storage/docs/bucket-lock",
+          "rel": "reference",
+          "title": "Cloud Storage bucket lock"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "d6f07b7e-0a10-488c-8a77-f8a198a3c7a0",
+      "status": "partial",
+      "statement": "Cloud DNS API is a managed control-plane service, so the relevant security-relevant events are administrative changes to DNS zones, record sets, policies, DNSSEC settings and IAM bindings, plus data-plane query activity. Admin Activity audit logs for Cloud DNS are always on and record the caller, resource, timestamp and request payload for each mutation; Data Access logs for DNS queries and record-set reads are off by default and must be explicitly enabled per project or folder. Logs are written to Cloud Logging, where log sinks can route them to a central destination project, a Cloud Storage bucket with retention and bucket lock, or BigQuery, and aggregated sinks can consolidate an entire organisation. Protection against modification or deletion depends on the chosen sink destination: locked retention on the bucket, restricted IAM on the destination project, and org policy constraints on log bucket and sink changes. Cloud DNS itself offers no native tamper-proofing of its own audit trail, so the control is only met once the customer builds the centralised, protected log pipeline.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/export/aggregated_sinks",
+          "rel": "reference",
+          "title": "Aggregated sinks"
+        },
+        {
+          "href": "https://cloud.google.com/storage/docs/bucket-lock",
+          "rel": "reference",
+          "title": "Bucket lock and retention policy"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "2e47451d-bd1f-484a-903d-50ff02ce3643",
+      "status": "partial",
+      "statement": "Detection of anomalous DNS behaviour is not built into the Cloud DNS API itself; it comes from adjacent Google tooling that consumes DNS telemetry. Security Command Center's Event Threat Detection includes detectors for DNS-related threats such as DNS tunnelling and communication with known malicious domains, and its misconfiguration detectors flag risky DNS configurations. Cloud DNS logging can be enabled per VPC network to capture query and response data, which can be exported to BigQuery or a SIEM for baseline and anomaly analysis, and log-based alerting in Cloud Logging can fire on specific audit log patterns such as zone or record deletions, DNSSEC state changes, or IAM changes on DNS resources. Timeliness depends entirely on the customer enabling these sources, tuning alert policies and staffing a response process; Google does not perform analysis of the customer's DNS activity on their behalf. The service therefore supports the control only in combination with customer configuration and process.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS logging and monitoring"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS monitoring and logging"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/alerting/log-based-alerts",
+          "rel": "reference",
+          "title": "Log-based alerts"
+        },
+        {
+          "href": "https://cloud.google.com/security-command-center/docs/concepts-event-threat-detection",
+          "rel": "reference",
+          "title": "Event Threat Detection overview"
+        },
+        {
+          "href": "https://cloud.google.com/security-command-center/docs/concepts-event-threat-detection-overview",
+          "rel": "reference",
+          "title": "Event Threat Detection overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "cf3fddc5-9485-47d3-afdc-3e2daaa7922e",
+      "status": "partial",
+      "statement": "Cloud DNS API does not establish or maintain baselines. It supplies the raw material: Admin Activity audit logs record who changed zones, record sets, DNSSEC settings and DNS policies; Data Access logs record query activity when DNS query logging is enabled; and Cloud Monitoring retains metrics such as query volume and response codes. Establishing a baseline of identity and credential access, privileged access and remote access patterns is a customer activity, typically done by exporting logs to BigQuery or a SIEM and profiling normal principals, source networks and query volumes. Cloud DNS has no native anomaly baseline or deviation alerting. Note also that DNS query logs identify client source IP and network, not the calling identity, so identity-level baselining for DNS activity is limited unless queries are correlated with other logs.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-query-logging",
+          "rel": "reference",
+          "title": "DNS query logging"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/export",
+          "rel": "reference",
+          "title": "Cloud Logging exports"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "6e07b75f-4bcf-4312-934e-28523586ad05",
+      "status": "partial",
+      "statement": "Cloud DNS API offers no built-in detection-effectiveness evaluation or tuning workflow. What the provider documents is the substrate for refinement: log-based metrics and Monitoring alerting policies can be version-controlled and reviewed, Event Threat Detection findings are updated by Google as threat intelligence changes, and Cloud DNS threat intelligence and response policy features let you apply curated domain threat feeds to resolution decisions. Google does not publish a customer-facing mechanism to test whether a given DNS detection rule fires, and there is no native red-team or coverage-reporting capability in the service. Evaluating effectiveness, incorporating sector-specific intelligence and refining detections remain customer processes, supported by exporting DNS logs and findings to a SIEM or analytics platform for retrospective testing.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/threat-intelligence",
+          "rel": "reference",
+          "title": "Cloud DNS threat intelligence"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/logs-based-metrics",
+          "rel": "reference",
+          "title": "Log-based metrics"
+        },
+        {
+          "href": "https://cloud.google.com/security-command-center/docs/concepts-event-threat-detection",
+          "rel": "reference",
+          "title": "Event Threat Detection overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "34c8b703-ddb2-4ab4-9fb9-c0ee5829823f",
+      "status": "partial",
+      "statement": "Cloud DNS is a managed authoritative and recursive DNS service, so the data it holds is zone records, record sets and resolver query metadata rather than customer application payloads. At rest, Google encrypts this data with AES-256 by default, and Cloud DNS supports customer-managed encryption keys (CMEK) via Cloud KMS for zone data, including Cloud HSM-backed keys and, through Cloud EKM, externally held keys. In transit, the API is reached over HTTPS and DNS queries can be served over DNS-over-TLS and DNS-over-HTTPS, which use TLS 1.2 or later with AEAD cipher suites. The gap is that the control asks for ASD-approved algorithms across all data flows, and Cloud DNS does not let you pin the TLS version or cipher suite for the public API endpoint, nor does it offer a customer-selectable algorithm policy; you rely on Google's documented defaults. Legacy plaintext DNS on port 53 remains available unless you disable it, so the control is only partly met by the service itself.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/cmek",
+          "rel": "reference",
+          "title": "Cloud DNS CMEK"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-over-tls",
+          "rel": "reference",
+          "title": "DNS-over-TLS and DNS-over-HTTPS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "af493853-5d85-45e9-8ca5-889a53913e9c",
+      "status": "partial",
+      "statement": "Cloud DNS API is a control-plane service: the data it carries is zone and record-set configuration, not application payloads, so there is no general data path to inspect. Cross-domain control is achievable in part. VPC Service Controls perimeters restrict which projects and identities can call the Cloud DNS API and can block access from outside a perimeter, and ingress/egress rules can allow specific identities or projects. Private Google Access and DNS peering/forwarding zones determine how name resolution crosses network boundaries, and Cloud DNS supports forwarding rules to on-premises resolvers, which is the point where traffic leaves the Google domain. However, the service itself does not inspect or verify the content of DNS queries or responses; verification of what crosses the boundary depends on customer-side resolvers, firewall policy, or logging analysis. Egress firewall rules and Cloud Armor do not apply to Cloud DNS API calls, which are Google API traffic rather than workload egress.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/zones/forwarding-zones",
+          "rel": "reference",
+          "title": "Cloud DNS forwarding zones"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/overview",
+          "rel": "reference",
+          "title": "VPC Service Controls overview"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "02388637-d6d8-4c14-9177-20000752dc8c",
+      "status": "partial",
+      "statement": "Cloud DNS API offers no native backup, snapshot or restore function for zones or record sets. What it does provide is export of a managed zone to a DNS zone file (gcloud dns record-sets export, or the corresponding API), which captures records but not all zone metadata, DNSSEC key material or IAM bindings. Restore is by import into a zone, which is a customer-run procedure. Validation of restoration is therefore entirely a customer responsibility: you would need to import into a scratch project and resolve test queries against it. Complementary controls help but do not constitute backup: deletion of a managed zone is recoverable for a limited window through the soft-delete behaviour of managed zones, and Infrastructure as Code (Terraform google_dns_managed_zone and google_dns_record_set resources) can rebuild configuration from source control. Neither is a proven, tested backup regime on its own.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/reference/v1/resource-record-sets",
+          "rel": "reference",
+          "title": "Cloud DNS record sets API"
+        },
+        {
+          "href": "https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/dns_managed_zone",
+          "rel": "reference",
+          "title": "Terraform google_dns_managed_zone"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "b5d8f21d-18b7-4320-9ef8-66560b5710ae",
+      "status": "implemented",
+      "statement": "Cloud DNS API authorisation is entirely IAM-driven: every API call (zone creation, record set changes, policy and DNSSEC key operations, peering, forwarding) is checked against a predefined or custom role bound to a principal at a resource in the hierarchy. Least privilege is achievable by binding narrow predefined roles such as DNS Administrator, DNS Peer, or DNS Reader at the narrowest sensible scope (a single project, or a folder/organisation where shared zones live) rather than granting broad project-level roles such as Editor or Owner. Custom roles can be built from the dns.* permission set where predefined roles are too coarse, and IAM Conditions can further constrain a binding by resource name, request attributes or time. Note that the service itself does not enforce least privilege; it provides the mechanisms, and the organisation must design role sets, scope bindings correctly, and audit them. Inherited grants from higher nodes and basic roles remain the main risk and must be reviewed.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/creating-custom-roles",
+          "rel": "reference",
+          "title": "Creating and managing custom roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "3681bbce-5e08-430c-9cc2-cb4901564e49",
+      "status": "partial",
+      "statement": "Cloud DNS is a managed API, not a network endpoint you place in a zone, so zoning is expressed through how clients reach it and how your own VPCs are segmented. Private zones are only resolvable from networks the zone is authorised for (via VPC network bindings or DNS peering), which gives a trust boundary between projects and networks. Private Google Access and Private Service Connect endpoints let workloads reach the Cloud DNS API without an external address, and VPC firewall rules plus hierarchical firewall policies control east-west traffic between subnets and zones. What the service does not do is define or enforce zones itself: the segmentation design, the mapping of business criticality to networks, and monitoring of permitted paths (VPC Flow Logs, firewall logging, DNS logging) are customer responsibilities. Cloud DNS query logging records resolution activity but not connection-level flows.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/zones",
+          "rel": "reference",
+          "title": "Cloud DNS zone types and visibility"
+        },
+        {
+          "href": "https://cloud.google.com/firewall/docs/firewall-policies-overview",
+          "rel": "reference"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/private-service-connect",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Cloud DNS API is a managed authoritative DNS service (public and private zones, DNSSEC, DNS policies, logging). From an Australian cloud-security view, the controls that bite are: ISM cryptographic and DNS-related controls (ASD/ACSC), Privacy Act APP 11 and NDB scheme (OAIC) for query logs and resolver data, APRA CPS 234 for regulated entities, and SOCI Act critical infrastructure obligations. DNS is largely a supporting service: it can host DNSSEC-signed zones, restrict private zones to authorised networks, and export query logs, but it does not itself enforce application-layer access control or data residency beyond the region you choose.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/dnssec",
+          "rel": "reference",
+          "title": "Cloud DNS DNSSEC"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS logging and monitoring"
+        },
+        {
+          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
+          "rel": "reference",
+          "title": "OAIC Australian Privacy Principles"
+        },
+        {
+          "href": "https://www.apra.gov.au/information-security-management-cps-234",
+          "rel": "reference",
+          "title": "APRA CPS 234"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Cloud DNS is Google Cloud's managed authoritative DNS service, exposed through the Cloud DNS API. It hosts public zones (internet-resolvable) and private zones (visible only inside VPC networks), supports record types including A, AAAA, CNAME, MX, TXT, SRV, PTR and DNSSEC-signed zones, and offers routing policies (weighted round robin, geolocation, failover), DNS peering, forwarding to on-premises resolvers, and response policies for allow/deny lists. It is typically used with Compute Engine, GKE, load balancers, Cloud Run, private service access for Cloud SQL and Memorystore, and hybrid connectivity via Cloud VPN or Interconnect. Security relies on IAM least privilege, audit logging, DNSSEC, private-zone scoping, response policies, and VPC firewall and egress controls.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/dnssec",
+          "rel": "reference",
+          "title": "DNSSEC in Cloud DNS"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/zones/private-zones-overview",
+          "rel": "reference",
+          "title": "Private zones"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/response-policies",
+          "rel": "reference",
+          "title": "Response policies"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud DNS audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/access-control",
+          "rel": "reference",
+          "title": "Cloud DNS access control"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Cloud DNS is covered by the Google Cloud Service Level Agreement for the Cloud DNS API, which commits to a monthly uptime percentage for the API (100% for the API itself, with a lower figure for the DNS resolution path served by the public name servers). That SLA is a financial remedy commitment, not a recovery guarantee: it says nothing about RTO or RPO, and it does not obligate Google to restore service within a set time. For ISM availability and disaster recovery planning, treat the SLA as one input only. Cloud DNS is a global anycast service with no customer-selectable region, so there is no customer-managed failover target; resilience comes from the provider's design. Customers should document their own RTO/RPO, note that zone data is replicated and that exports/backups of record sets are the customer's responsibility, and avoid assuming the SLA substitutes for a tested continuity plan.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/sla",
+          "rel": "reference",
+          "title": "Cloud DNS SLA"
+        },
+        {
+          "href": "https://cloud.google.com/terms/sla",
+          "rel": "reference",
+          "title": "Google Cloud Service Level Agreements"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/sla-terms",
+          "rel": "reference",
+          "title": "Cloud DNS SLA terms and definitions"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Cloud DNS is a managed, serverless service: there are no instances to stop or scale down, so cost control is about what you provision and how you govern it. Levers are: delete unused zones and records; use private zones only where needed; avoid unnecessary query volume (caching, forwarding policies); set project quotas and per-project/per-zone limits; and use Cloud Billing budgets with alerts plus billing export for attribution. Security implications: deleting zones removes DNS security controls and can break DNSSEC or logging; tight quotas can cause availability incidents; budgets are notification-only and do not cap spend. DNS logging and DNSSEC add cost but support ISM logging and integrity expectations, so do not cut them purely for savings.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/pricing",
+          "rel": "reference",
+          "title": "Cloud DNS pricing"
+        },
+        {
+          "href": "https://cloud.google.com/dns/quotas",
+          "rel": "reference",
+          "title": "Cloud DNS quotas and limits"
+        },
+        {
+          "href": "https://cloud.google.com/billing/docs/how-to/budgets",
+          "rel": "reference",
+          "title": "Create and manage budgets"
+        },
+        {
+          "href": "https://cloud.google.com/billing/docs/how-to/export-data-bigquery",
+          "rel": "reference",
+          "title": "Export Cloud Billing data to BigQuery"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud DNS monitoring and logging"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Cloud DNS is a managed, anycast-served authoritative DNS service, so most performance comes from the platform rather than tunables. Relevant levers: choose the right zone type (public vs private) and use private zones with VPC-scoped resolution to keep queries on Google's network; enable DNS peering or forwarding selectively rather than broadly; use response policy rules sparingly as they add evaluation steps; keep record sets small and avoid very large RRsets; use regional/global anycast automatically. Client-side, cache aggressively and use the metadata server or a local resolver. There is no provisioned throughput or capacity setting for Cloud DNS, and no per-zone rate limit you can raise. Security trade-offs: private zones and peering widen resolution paths, forwarding sends queries to third parties, and caching reduces visibility of query logging.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/dns/docs/overview",
+          "rel": "reference",
+          "title": "Cloud DNS overview"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/zones",
+          "rel": "reference",
+          "title": "Cloud DNS zone types"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/dns-peering",
+          "rel": "reference",
+          "title": "DNS peering"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/overview-dns-forwarding",
+          "rel": "reference",
+          "title": "DNS forwarding"
+        },
+        {
+          "href": "https://cloud.google.com/dns/docs/quotas",
+          "rel": "reference",
+          "title": "Cloud DNS quotas and limits"
+        }
+      ]
+    }
+  }
+}

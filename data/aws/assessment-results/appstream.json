@@ -1,0 +1,1137 @@
+{
+  "service": {
+    "slug": "appstream",
+    "title": "Amazon AppStream",
+    "uuid": "431eb7e7-2ba1-4ab9-ad26-7ca380e05abf"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T11:15:27Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "8f21d77d-c854-4aef-9c91-75ea4695b4eb",
+      "status": "not-supported",
+      "statement": "AppStream 2.0 has no gateway or TLS interception capability of its own. The streaming protocol between the client and the streaming instance is encrypted end to end by the service, and AWS does not document any option to terminate or decrypt that stream for inspection, nor to hand the plaintext to a customer-controlled appliance. You cannot insert a TLS-breaking proxy into the AppStream streaming path. What you can do is inspect the traffic the fleet generates outbound: route fleet subnet egress through AWS Network Firewall (with TLS inspection configured on the firewall, using certificates you manage) or a Gateway Load Balancer endpoint to a third-party inspection appliance, and log with VPC flow logs and Network Firewall logs. That covers application traffic leaving the session, not the streamed session itself. If the requirement is to decrypt and inspect the session stream, AppStream cannot meet it and an alternative architecture is needed.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/appstream2-interface-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 interface VPC endpoints"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "rel": "reference",
+          "title": "AWS Network Firewall"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "3ce6fcb9-9975-4464-ae60-62f0bcde8a1d",
+      "status": "partial",
+      "statement": "AppStream 2.0 is a managed desktop and application streaming service, so the customer never handles the underlying media. Fleet instances run on ephemeral storage that is discarded when an instance is terminated or a fleet is scaled down, and the provider documents that instance volumes are not customer-accessible or reusable across customers. What the service does not give you is a sanitisation log: there is no native record of instance termination, volume destruction or image deletion that you can hand to an auditor as evidence of media sanitisation. You can build partial coverage by enabling CloudTrail data and management event logging for AppStream APIs (DeleteImage, DeleteFleet, StopFleet, TerminateSession), shipping trails to a protected S3 bucket with Object Lock, and correlating with CloudWatch metrics and AWS Config history. That records that resources were deleted, not that media was sanitised. The sanitisation procedure itself, and the assurance that the provider's own media handling meets your standard, must come from your documented processes and the provider's compliance artefacts, not from the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AppStream 2.0 API calls with AWS CloudTrail"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "ed466c03-1708-425a-9fa8-47a8e7606b4c",
+      "status": "partial",
+      "statement": "AppStream 2.0 has no environment concept of its own: fleets, stacks, image builders, app blocks and directories all live in a single AWS account and Region, and nothing in the service labels or separates dev, test, staging and production. Segregation therefore has to be built from AWS primitives around it. The strongest option is one AWS account per environment, which gives separate fleets, images, directories and IAM boundaries, and can be reinforced with AWS Organizations service control policies and separate VPCs. Within one account you can approximate separation with naming conventions, resource tags, separate fleets and stacks per environment, and separate directories, but these are conventions only: any principal with AppStream permissions can see and modify every fleet and stack, and image builders in one environment can be used to publish images consumed by another. Separate Regions add isolation but not authorisation. AppStream does not provide per-environment quotas, projects or resource hierarchies, so the account boundary is the only hard one.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-stacks-fleets.html",
+          "rel": "reference",
+          "title": "Stacks and fleets"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html",
+          "rel": "reference",
+          "title": "What is Amazon AppStream 2.0?"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/organizing-your-aws-environment.html",
+          "rel": "reference",
+          "title": "Organizing your AWS environment using multiple accounts"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "69594699-765e-4e74-b5ce-fda98e486b5f",
+      "status": "partial",
+      "statement": "AppStream 2.0 has no service-level kill switch that suspends all access at once. Access is withdrawn per user or per group: removing a user from the stack's assigned group, or from the identity provider group that grants entitlement, stops new session launches, and disabling the user in the identity source stops authentication. Fleet and stack stop operations end running streaming instances, which terminates active sessions, and a stack can be deleted and later recreated from a saved configuration. Re-enablement is quick because entitlements are group-based and fleet/stack definitions persist. However, the service itself does not enforce that removal happens the same day a business need ends; that depends on the customer's joiner/mover/leaver process and identity provider automation. AppStream also does not provide a single documented control to suspend the whole service for all users while preserving configuration, so a full outage-style disable requires stopping fleets or removing all entitlements.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-stacks-fleets.html",
+          "rel": "reference",
+          "title": "Managing AppStream 2.0 stacks and fleets"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/stop-fleet.html",
+          "rel": "reference",
+          "title": "Stopping a fleet"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/user-pool.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user pools"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "9aec18a2-7474-40e5-842b-f2b8f2f1b91d",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not define managed IAM roles for end users; the provider's managed policies in this space are service roles (for example the role that lets the service create and manage fleets, images and directory joins, and the role used for application settings persistence and home folders) plus the AWS-managed AmazonAppStreamFullAccess and AmazonAppStreamReadOnlyAccess policies for administrators. Whether a person gets a dedicated privileged identity is an IAM design decision the customer makes: you can create separate administrative principals that hold only the AppStream administrative policies, and keep them out of the roles used for day-to-day streaming. The service itself does not enforce that separation, does not prevent an administrator from also using the same identity to stream an application, and does not distinguish privileged from unprivileged sessions. The capability to build the separation exists; the guarantee does not.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access-with-iam-policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AppStream 2.0"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "d6056f43-d78e-4ae5-b644-05b18a74b07c",
+      "status": "not-supported",
+      "statement": "AppStream 2.0 does not provide a network intrusion detection or prevention capability, and it does not expose a point in the traffic path where a customer-managed NIDS or NIPS could be inserted immediately inside an outer firewall. Streaming traffic between the user's client and the AppStream endpoint is terminated by AWS-managed infrastructure; the customer cannot place an inspection appliance in that path, cannot mirror that traffic, and cannot apply inline blocking rules to it. Security groups and the AppStream network access configuration control which ports and addresses the streaming instances can reach, and VPC flow logs can record connection metadata for traffic from the fleet's ENIs, but flow logs are not intrusion detection and do not inspect payloads or generate rule-violation alerts. If the organisation needs NIDS or NIPS coverage for this environment, it must be provided elsewhere in the architecture, for example at the customer's egress or inspection VPC for traffic the customer controls, and the streaming path itself remains outside that coverage.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/appstream-vpc.html",
+          "rel": "reference",
+          "title": "Networking and access for AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/internet-access.html",
+          "rel": "reference",
+          "title": "Network access configuration for AppStream 2.0"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "681c7937-441f-4a9b-a519-88286b435b3b",
+      "status": "not-supported",
+      "statement": "AppStream 2.0 does not expose a customer-configurable TLS policy for the streaming endpoint. There is no setting equivalent to an ELB security policy or an API Gateway/CloudFront minimum TLS version that lets the customer pin the streaming connection to the newest TLS version. The service negotiates TLS on the client-to-streaming-instance path using its own configuration, and the customer cannot inspect or constrain the negotiated protocol version from the console, API or IAM. The AppStream 2.0 client and the web browser access path are documented to use TLS, but the vendor does not publish a control that forces only the latest version. Where an organisation needs to evidence this control, it must rely on the provider's own assurance rather than a configuration it can set and audit, which is a genuine gap against a control that expects the customer to enforce the latest version.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "828dc06f-f047-424c-a462-1ce68063ddb8",
+      "status": "partial",
+      "statement": "AppStream 2.0 can constrain where privileged users' sessions run and what they can reach from those sessions, but it cannot restrict a privileged user's own internet access. A fleet with default internet access disabled, in private subnets, with security groups and outbound rules limited to approved destinations, means a privileged administrator working inside a streaming session has no general internet, email or web access from that session. Session policies and IAM can limit which stacks and applications a privileged identity may launch. The gap is that the control is about the person's accounts and devices generally: AppStream only governs activity inside the streamed session, and a privileged user retains whatever internet access their own workstation, phone or other accounts provide. Meeting the control requires separate controls outside AppStream.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-internet-access.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 internet access"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "5f273bdf-4777-43ea-a00e-3e833c9c4ee1",
+      "status": "partial",
+      "statement": "AppStream 2.0 has no concept of a per-application administrative account. Administrative authority is expressed through IAM: the AWS-managed AmazonAppStreamFullAccess policy grants broad control over fleets, stacks, images, directories and app settings, and AmazonAppStreamReadOnlyAccess grants visibility only. Application-level administration inside a streaming session (for example an application's own admin console) is performed by whatever identity the streaming user holds, and the service does not create or require a distinct account for that purpose. Customers can define their own narrower IAM policies scoped to specific resources, and can use separate IAM principals per administrative function, but the service does not model individual server applications as separately administered objects with their own unique accounts. The separation is achievable through customer IAM design, not provided by the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access-with-iam-policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonAppStreamFullAccess.html",
+          "rel": "reference",
+          "title": "AmazonAppStreamFullAccess managed policy"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "9cc8f596-3812-4d81-8314-f93e35842982",
+      "status": "not-supported",
+      "statement": "AppStream 2.0 provides no customer-facing control over the cipher suites used for the streaming session. There is no security policy object, no cipher preference list and no API parameter that lets the customer require AES-GCM for the client-to-instance connection. The service's transport encryption is managed by AWS and the customer cannot enumerate or restrict the negotiated suites. This is distinct from services such as Elastic Load Balancing, where the customer selects a predefined security policy that includes AES-GCM suites. For AppStream 2.0 the customer cannot demonstrate from configuration that AES-GCM is the suite in use, so the control cannot be met through the service's own options. An organisation would need to treat this as a provider-assured property and record the residual risk, or place the streaming path behind a customer-controlled TLS terminator where the architecture allows it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "4be546cf-6808-4035-9900-3682baa33bd0",
+      "status": "partial",
+      "statement": "AppStream 2.0 administrative access is through the AWS console and API, which can be reached only via AWS PrivateLink interface endpoints for appstream2 in the organisation's VPC, allowing administrators to manage fleets, images and stacks without traversing the internet. Administrative actions are IAM-controlled and recorded in CloudTrail. The streaming instances themselves are administered by the AppStream service rather than by customer SSH or RDP, and image builders can be launched in private subnets with no internet access. However, AppStream does not provide a dedicated management network of its own: the segregation depends on the customer placing endpoints, image builders and fleets in appropriately separated subnets and restricting who can reach the console, and AWS's own service-side management plane is not something the customer can isolate.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/access-endpoints.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 service endpoints and PrivateLink"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-internet-access.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 internet access"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "05d61889-441b-4ec0-9669-b495ec22b56e",
+      "status": "partial",
+      "statement": "AppStream 2.0 streaming instances are Windows or Linux servers whose host firewall (Windows Defender Firewall or the Linux firewall in the image) can be configured in the image and enforced by policy, restricting inbound and outbound connections to an approved set. Security groups attached to the fleet provide a second, network-level filter. The limitation is that AppStream does not manage or report on host firewall state: the customer must bake the configuration into the image, keep it current through image rebuilds, and verify it, and there is no AppStream-native mechanism to enforce an application allowlist on the instance. For the workstations that users stream from, AppStream has no role at all; that part of the control is met by the endpoint's own controls.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/customize-fleets.html",
+          "rel": "reference",
+          "title": "Customising AppStream 2.0 fleets"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/security-group.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 security groups"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "facfd59d-1240-47a5-afb0-7a7c475bc282",
+      "status": "partial",
+      "statement": "AppStream 2.0 is a managed desktop and application streaming service, so the DoS conversation with AWS is largely about the shared-responsibility split rather than a single control. AWS publishes its DDoS resilience posture through the AWS Security Blog, the AWS Well-Architected reliability and security pillars, and the AWS Shield documentation, and Shield Standard is applied automatically to all AWS customers at no extra cost. Shield Advanced is an optional paid subscription that adds detection, automatic and manual mitigations, the AWS DDoS Response Team, and cost protection for scaling charges incurred during an attack. For AppStream specifically, the customer-facing throttling levers are fleet size limits (desired/min/max capacity), scaling policies, per-user session limits, and the AppStream 2.0 API throttling quotas published in the service quotas documentation, which bound how hard the service can be driven and therefore how much downstream load it can generate. What AWS does not document is a per-service statement of AppStream's own attack capacity, notification thresholds, or pre-agreed shutdown thresholds; those must be negotiated through the account team or Enterprise Support and captured in the organisation's own incident response plan. Availability monitoring is available via CloudWatch metrics and alarms on fleet capacity and session failures, but the thresholds are customer-defined.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/limits.html",
+          "rel": "reference",
+          "title": "Amazon AppStream 2.0 service quotas"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html",
+          "rel": "reference",
+          "title": "AWS Shield and DDoS protection overview"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/aws-best-practices-ddos-resiliency.html",
+          "rel": "reference",
+          "title": "AWS Best Practices for DDoS Resiliency"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "3a13d33f-cf1f-4e40-8e07-2c1d419cb842",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not offer a native mechanism that segregates one streaming deployment from another for DoS purposes. The available building blocks are account-level and network-level separation: placing AppStream fleets in a dedicated AWS account within AWS Organizations, using separate VPCs and subnets per fleet, and applying security groups and network ACLs to the fleet's elastic network interfaces so that streaming traffic is confined to defined ranges. AppStream fleets can also be fronted by AWS WAF and Shield Advanced only indirectly, because the streaming endpoint is an AWS-managed service endpoint rather than a customer-controlled load balancer; WAF web ACLs cannot be attached directly to the AppStream streaming gateway. Where the organisation needs a WAF-protected front door, the pattern is to place an Application Load Balancer or CloudFront distribution in front of the application being streamed, not in front of AppStream itself. So isolation is achievable by account and network design, but the service provides no built-in DoS-specific segregation control and no way to attach WAF directly to the streaming endpoint.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/infrastructure-security.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 infrastructure security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-internet-NAT.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 networking and VPC configuration"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "26988872-e2b2-45c4-9710-a6ec4b0033fc",
+      "status": "partial",
+      "statement": "Privileged access to the AppStream 2.0 control plane is managed through IAM. AWS supplies managed policies such as AmazonAppStreamFullAccess, but least privilege requires customer-authored policies scoped to the specific actions and resource ARNs needed, for example restricting image builder creation to a named builder role, or limiting fleet updates to a particular fleet. IAM conditions on aws:ResourceTag and aws:RequestTag can further constrain who may act on which resources, and permissions boundaries and service control policies can cap the maximum privilege any principal can hold. Within a streaming session, whether a user is a local administrator on the streamed instance is determined by the image and by Active Directory group membership, not by AppStream itself; AppStream offers no native session-level privilege broker. So the control plane side is well supported, while the in-session privileged access side relies on image hardening and directory design that the customer must implement and maintain.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AppStream 2.0 resources"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonappstream2.0.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for AppStream 2.0"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "62941317-8304-47fc-9b90-38a226da9072",
+      "status": "partial",
+      "statement": "AppStream 2.0 records administrative actions on fleets, stacks, image builders and directories as AWS CloudTrail management events, and CloudTrail can be configured as an organisation trail delivering to a central, access-controlled S3 bucket with log file validation. That covers privileged actions taken against the service through its APIs and console. It does not cover privileged activity inside a streaming session: the service does not log what an administrator does on a streamed desktop or application. Session-level visibility depends on the customer enabling AppStream 2.0 usage reports (sessions, users, fleets, instances, and application and URL launches) and on whatever logging the customer configures inside the streamed image, such as Windows event forwarding or an agent. Those in-session sources are customer-built and must be forwarded to the central log destination separately. Centralisation is therefore achievable, but only by combining CloudTrail with customer-configured session telemetry.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/configure-usage-reports.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 usage reports"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AppStream 2.0 API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "8abb9d28-4c2c-47ec-8441-b89f43943d34",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not perform scheduled backups and has no retention settings of its own; there is no backup plan, retention period or lifecycle control attached to fleets, stacks or images. Retention must be designed around the customer-owned source material: application installers, scripts and configuration exports kept in S3 with versioning, lifecycle rules and Object Lock retention set to match business criticality, and fleet and stack definitions kept in version control. AppStream's own artefacts, such as private images and app blocks, persist until deleted and can be shared across accounts, but they are not a backup and carry no retention guarantee. The customer must define the criticality tiers and map them to S3 lifecycle and Object Lock settings, and must document the recovery time and recovery point expectations for each tier.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "Using S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/administer-images.html",
+          "rel": "reference",
+          "title": "Administer your AppStream 2.0 images"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "7623806a-4c83-4680-8bf9-20bba549481a",
+      "status": "partial",
+      "statement": "AppStream 2.0 itself provides no contractual or technical mechanism for portable data storage; it is a streaming layer over compute. Portability depends on where you place the data. Fleet and image-builder instances are ephemeral and hold nothing you can back up, so persistent user data must be directed to a separate store: FSx for Windows File Server or FSx for NetApp ONTAP for home folders, S3 for application data, or streaming from on-premises file shares. Those services do support documented backup, export and migration paths, and AppStream's documented configuration (home folder settings, application settings persistence, VHD-based custom storage) determines whether user state lands in a portable location or is lost at instance termination. The contractual element is not something the service supplies: the data storage, backup and portability terms must be negotiated in your AWS agreement and reflected in your own documentation. Note also that AppStream application settings persistence is stored in a provider-managed location with limited export options, which is a portability gap for that specific data type.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/app-settings-persistence.html",
+          "rel": "reference",
+          "title": "Enable application settings persistence for AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/home-folders.html",
+          "rel": "reference",
+          "title": "Enable and administer home folders for AppStream 2.0"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "9a9e6810-b205-4dfb-a255-b4a5b7fab84f",
+      "status": "partial",
+      "statement": "AppStream 2.0 supports dynamic scaling through scaling policies attached to a fleet: target-tracking policies on capacity utilisation or insufficient-capacity errors, and step-scaling policies on a schedule or metric alarm, bounded by minimum and maximum capacity. Fleet Auto Scaling responds to demand by adding streaming instances up to the maximum, and the service publishes CloudWatch metrics such as ActualCapacity, AvailableCapacity, InUseCapacity, InsufficientCapacityError and PendingCapacity. What the service does not provide is any guarantee of headroom or a documented provider-side commitment to absorb demand spikes: scaling is bounded by the maximum capacity you set and by the availability of the chosen instance type in the fleet's subnets, and a spike beyond the maximum simply produces insufficient-capacity errors. Verification is therefore a customer exercise — load-test with simulated concurrent sessions, watch the scaling metrics, and confirm the maximum capacity and instance-type choice are adequate. The provider's own scaling behaviour can be discussed in planning but must be evidenced by your testing.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/autoscaling.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 fleet Auto Scaling"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring AppStream 2.0 with CloudWatch"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "9c477c1c-645d-43d7-aab7-7b1da96cd951",
+      "status": "partial",
+      "statement": "AppStream 2.0 fleets are built from streaming instances placed in the subnets you nominate, and a multi-AZ fleet is achieved by supplying subnets in more than one availability zone so the fleet spans zones. However, AppStream does not itself detect a zone failure and rebalance or relaunch instances into a surviving zone: the fleet's desired capacity is a single number, and if a zone becomes unavailable the instances in it are lost and the fleet runs below capacity until something replaces them. Automatic transition therefore depends on customer-built automation — for example EventBridge rules on fleet and instance state changes invoking Lambda or Systems Manager Automation to raise desired capacity, or a multi-AZ Auto Scaling group hosting the fleet's image builder and app-block infrastructure. Session resilience is also limited: a user's streaming session is bound to the instance hosting it, so a zone loss terminates active sessions regardless of fleet spread. Treat this as partial: zone-spanning placement is native, automatic failover is not.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/fleet-type.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 fleet types"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-internet-NAT.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 networking and subnets"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "e4ba5fcc-6804-41e1-8fef-ac161bc830ab",
+      "status": "partial",
+      "statement": "AppStream 2.0 emits CloudWatch metrics per fleet covering capacity (actual, available, in-use, pending, desired), utilisation, insufficient-capacity and session-launch failures, plus fleet and instance state-change events through EventBridge. CloudWatch alarms on these metrics can drive SNS notifications or automated remediation, giving near-real-time visibility of capacity and availability. The gap is that the service does not itself perform continuous monitoring or alerting on your behalf: metrics are published, but alarms, dashboards, notification routing and any availability probing (for example synthetic session-launch tests) must be configured and operated by the customer. There is also no native health-check or availability-probe feature for the streaming endpoint, so end-to-end availability must be inferred from launch-failure metrics or tested externally. This is partial: the telemetry is native and real-time, the continuous monitoring regime is not.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring-with-eventbridge.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 events in EventBridge"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring AppStream 2.0 with CloudWatch"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "7272689a-ff29-44bd-9090-92150e7a0976",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not produce a data-transfer log of its own: there is no native record of files copied in or out via file transfer, clipboard or printing. What the service does give you is the ability to turn those channels off, and to log session activity. To record imports and exports you need to combine services: CloudTrail for control-plane and API activity (stack and fleet changes, image builder actions), CloudWatch Logs for the streaming instance's Windows event logs and for AppStream 2.0 usage reports delivered to an S3 bucket, VPC flow logs for network-level transfers from the fleet, and S3 server access logs or CloudTrail data events for any bucket the session can reach. File transfer and clipboard events are not individually logged by AppStream, so a complete import/export record requires endpoint or in-session agent logging that you supply. Treat this as partial: the plumbing exists, the data-transfer record does not.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/configure-logging-reporting.html",
+          "rel": "reference",
+          "title": "Logging and reporting in AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/enable-and-administer-appstream-2.0.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user settings"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "f418be22-4c04-44e0-aeab-902842859de0",
+      "status": "partial",
+      "statement": "AppStream 2.0 supports rapid withdrawal of access when malicious activity is detected, but the detection and the decision to act sit outside the service. Documented options include removing the user from the stack's assigned group or the identity provider group, disabling the account in the identity source, and stopping the fleet, which ends all streaming sessions on that fleet. Administrators can also disconnect a specific active session from the console or API, and session termination is immediate for that user. For a service-wide response to an incident, stopping the fleet or deleting the stack blocks all further access and can be reversed by restarting the fleet or recreating the stack. AppStream does not itself detect malicious user behaviour or automatically revoke access; that requires CloudTrail, GuardDuty or another monitoring service plus a customer-run response process, so the control is only partly met by the service's own capabilities.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/stop-fleet.html",
+          "rel": "reference",
+          "title": "Stopping a fleet"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/user-pool.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user pools"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "8b2f6867-43b3-4b47-9524-de3acb91932a",
+      "status": "partial",
+      "statement": "AppStream 2.0 has no dedicated break-glass or emergency-access feature. What it does offer is a set of documented options an organisation can build an emergency path from: directory-based sign-in (AD Connector, AWS Managed Microsoft AD or a trust) so existing emergency administrator identities can reach streaming instances; SAML 2.0 federation, where the identity provider can hold a separate emergency account; and image builder access for administrative recovery of a broken image. Fleet and stack configuration, including which users and groups may launch a stack, is managed through IAM and the AppStream APIs, so an emergency operator needs an IAM role or user with those permissions. The documentation and the periodic test of that path are customer responsibilities; AWS does not test the organisation's emergency procedure. Note also that AppStream is an application-streaming service, not a route to the AWS management plane, so emergency access to the underlying account still depends on IAM and root-account recovery, which sit outside this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/active-directory-overview.html",
+          "rel": "reference",
+          "title": "Using Active Directory with AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/saml.html",
+          "rel": "reference",
+          "title": "SAML 2.0 federation with AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/user-pool.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user pools"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "ed722d7a-780f-4c9c-8cad-bfb3df8f7d87",
+      "status": "partial",
+      "statement": "AppStream 2.0 has no native just-in-time elevation feature: there is no built-in mechanism to grant a user temporary administrator rights inside a streaming session for a defined window and then revoke them. What the service does offer is time-bounded privileged access to the control plane through IAM role assumption, where a role can carry a maximum session duration and a trust policy limiting who may assume it, and through AWS IAM Identity Center permission sets that can be assigned and removed on demand. On-demand fleets and image builders are also short-lived by design, so privileged build activity can be confined to a builder that is stopped and deleted after use. In-session JIT administration would need a third-party or customer-built mechanism, for example a privileged access management tool integrated with Active Directory, or a workflow that adds and removes directory group membership. AppStream alone does not satisfy this control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use.html",
+          "rel": "reference",
+          "title": "Using IAM roles"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-image-builders.html",
+          "rel": "reference",
+          "title": "Manually managing AppStream 2.0 image builders"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "3ffd79b2-bd7d-4fbb-85e9-3d1c9a5e0c9d",
+      "status": "not-supported",
+      "statement": "AppStream 2.0 cannot enforce a rule that privileged accounts are barred from unprivileged operating environments. Streaming sessions run on fleet instances that are joined to a customer directory, and the identity used inside the session is the directory identity the user authenticated with; the service does not classify environments as privileged or unprivileged, and it does not inspect or restrict which account is used to reach a given stack. An administrator who can start a streaming session on a general-purpose stack will be logged on to that environment with their administrative identity. Directory-side controls (for example logon-workstation restrictions or group policy) are the only place such a restriction could be applied, and those sit outside AppStream 2.0. The service offers no native mechanism and no compensating control of its own for this requirement.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/active-directory-admin.html",
+          "rel": "reference",
+          "title": "Using Active Directory with AppStream 2.0"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "998e249d-4985-4a03-84b7-9dd30296a615",
+      "status": "partial",
+      "statement": "AppStream 2.0 has no backup objects of its own to protect, so the separation of backup administrators from other privileged users has to be built in the services that hold the recoverable material. Within AppStream, IAM policies and resource-level conditions can restrict who may call DeleteFleet, DeleteStack, DeleteImageBuilder and DeleteAppBlock, and service-linked role usage can be constrained, but a principal with broad administrative rights can still remove these resources. To keep backups out of reach of ordinary administrators, place the artefacts in a separate AWS account, use S3 Object Lock in compliance mode so that even the account root cannot shorten retention, and grant backup administration through a dedicated role held only by backup staff. AppStream contributes only the deletion-permission boundary, not the backup protection itself.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "Using S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonappstream2.0.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "9fb9b497-9fad-442f-ae1a-c93fc02e9f8c",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that has failed sanitisation and must be destroyed before disposal. In AppStream 2.0 the customer has no visibility of, or access to, the physical media hosting fleet instances, image builders or home folders; there is no customer-facing media disposal step and no way for a customer to destroy a disk. The subject matter therefore does not exist at the customer layer of this service. The obligation sits with the provider's hardware decommissioning process, which you would assess through their compliance reports and contractual commitments rather than through any AppStream configuration. If your organisation needs to evidence destruction of media holding its data, that evidence must be obtained from the provider, not from this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "4aa960d5-d3c4-4014-9a04-c39a60f7925d",
+      "status": "partial",
+      "statement": "AppStream 2.0 encrypts the streaming session between the client and the streaming instance, and the service documents that data in transit on that path is protected. The customer can also place fleets in a VPC and control the network path from the fleet to supporting resources, and can require HTTPS for any customer-built application traffic leaving the fleet. What the customer cannot do is set or verify the cryptographic parameters of the streaming transport, or force all traffic from the streaming instances through an encrypted path they control. Traffic to VPC endpoints, S3, CloudWatch Logs and other AWS services can be encrypted and the customer can enforce that through endpoint policies and application configuration, but the primary streaming channel remains provider-managed. The control is therefore partly supportable: the customer can encrypt and constrain the paths they own, but cannot evidence ASD-approved cryptography across every path the service uses.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-vpce-iam-policy.html",
+          "rel": "reference",
+          "title": "Using VPC endpoints with AppStream 2.0"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "dfecdf3b-dcad-4779-bd20-64a5d7831656",
+      "status": "partial",
+      "statement": "For unprivileged users, AppStream 2.0 restricts what a user can reach by stack entitlement: a user can only launch stacks they are entitled to, and only the applications published on that stack appear in the session. Entitlements can be assigned to user pool users or to groups federated from a directory, which allows role-based grouping rather than per-person grants. Application settings persistence and home folders are per-user, limiting cross-user data exposure. Session and image permissions for end users are read-only by default; users cannot create fleets, images or builders. The gap is that AppStream does not control what an unprivileged user can do once inside the streamed application or desktop; that is a function of the application's own authorisation and the image configuration. AppStream also does not provide per-application entitlement within a single stack beyond what the image and application expose. Least privilege for end users therefore needs entitlement design plus application-level controls.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/entitle-users-stacks.html",
+          "rel": "reference",
+          "title": "Entitling users to stacks"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/user-pool.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user pools"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "8c5ed52c-a984-4a00-9265-97862ce0da68",
+      "status": "partial",
+      "statement": "AppStream 2.0 is a managed service, so AWS operates the underlying control plane and the customer does not approve individual provider access sessions, source addresses or time windows for that management plane. What the customer can control is the boundary of the service's standing access to the tenant: the service-linked role AWSServiceRoleForAppStream2 grants AppStream permission to create and manage its own resources in the account, and the customer can see and delete that role, which removes the standing grant. Network access to fleets can be constrained with VPC configuration, security groups, private subnets and NAT or VPC endpoints, and user access can be limited by network access settings on the stack. There is no mechanism for the customer to approve or time-box AWS operator access to the service infrastructure, and no per-session approval of provider access to the account.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/internet-access.html",
+          "rel": "reference",
+          "title": "Internet access and AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/network-access.html",
+          "rel": "reference",
+          "title": "Network access settings for AppStream 2.0 stacks"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for AppStream 2.0"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "7ee25c26-41ed-4149-b138-6c84b13036d6",
+      "status": "partial",
+      "statement": "AWS-side access to AppStream 2.0 infrastructure is recorded in CloudTrail, and AWS publishes assurance reporting on its own privileged access, but that logging is produced and held by the provider, so it is not independent of the provider in the sense this control requires. What the organisation can do independently is log its own side: CloudTrail for every API call made with the organisation's credentials, including any provider or integrator role the organisation grants, delivered to an S3 bucket in the organisation's account with log file validation and, ideally, an organisation trail with a separate archive account. AppStream 2.0 usage reports add session and user records. Neither source shows actions AWS personnel take inside the provider's own environment. Timely analysis is also customer-built: CloudTrail events can be routed to EventBridge and a SIEM or detection service, but no anomaly detection is provided by AppStream itself. The gap is provider-internal activity, which must be addressed contractually and through provider assurance rather than technically.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AppStream 2.0 API calls with CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "rel": "reference",
+          "title": "Validating CloudTrail log file integrity"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "99e18764-de78-450d-adc4-f0a7aa3cf3bc",
+      "status": "not-applicable",
+      "statement": "AppStream 2.0 does not implement an OAuth authorisation-server or consent-grant model, so there are no OAuth application consents or granted scopes to review. The identities the service uses are AWS IAM roles, not OAuth clients: the service-linked role AWSServiceRoleForAppStream2 (which lets AppStream create and manage the resources it needs in the account, such as fleets, stacks and the ENIs and scaling policies behind them) and the service role that AppStream assumes to stream applications to users. Those are reviewed through IAM, not through a consent register. If the organisation federates users into AppStream via SAML or an identity provider, the OAuth consents in question belong to that identity provider or to any third-party SaaS integrated with it, and must be reviewed there. AppStream itself offers no consent inventory or permission-review mechanism.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for AppStream 2.0"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "8031148e-98ce-459c-b57f-3342d4b39fd3",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not issue or manage credentials for the applications it streams. Streaming sessions are launched under an end user's identity from the configured directory (AWS Managed Microsoft AD, AD Connector, a self-managed AD or a SAML 2.0 identity provider), and the fleet instance runs with an IAM role attached through the fleet's instance profile. That role is shared by every streaming instance in the fleet, so it is not unique per workload, and if the same role or the same directory is reused across environments the credentials are shared across them. Uniqueness is achievable only by design: a distinct IAM role per fleet per environment, distinct directories or directory accounts per environment, and separate AWS accounts so roles and directory trusts cannot be reused. Credentials that the streamed application itself uses (database logins, API keys) are outside AppStream's control entirely and must be managed by the application, for example with AWS Secrets Manager and per-environment secrets. AppStream offers no credential vault, rotation or per-session credential issuance.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/active-directory-overview.html",
+          "rel": "reference",
+          "title": "Using Active Directory with AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access.html",
+          "rel": "reference",
+          "title": "Identity and access management for AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/fleet-create.html",
+          "rel": "reference",
+          "title": "Create a fleet (instance role / IAM role)"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "672c1ed6-eb44-48ab-a203-10e60c220319",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not issue long-lived static credentials to applications or workloads; access to its APIs is via IAM roles and temporary credentials, and the service-linked role AWSServiceRoleForAppStream2 is created and deleted by the service rather than by a stored key. The gap is that AppStream does not revoke or rotate credentials on the organisation's behalf. Any static access keys, embedded secrets or directory service account credentials used inside the streaming image, in application configuration, or in the directory configuration used for fleet domain join remain the customer's to identify and remove. AppStream does not inventory secrets in images or running instances, and image updates are the customer's process. The service supports the control by making role-based, short-lived access the default path, but revocation of residual static credentials is a customer responsibility.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/application-settings-persistence.html",
+          "rel": "reference",
+          "title": "Enable application settings persistence"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for AppStream 2.0"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "218ea471-ae1d-468b-9355-bd553d8bd44c",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not issue its own long-lived refresh tokens; users authenticate through the identity provider configured for the stack (SAML 2.0 federation, IAM Identity Center, or a user pool), and the resulting session is used to launch a streaming session. Revocation therefore depends on the identity provider: disabling or resetting the user in that source, or revoking their sessions there, prevents new launches, and removing the user from the assigned group removes entitlement. Active streaming sessions are not automatically terminated when credentials change; an administrator must disconnect the session or stop the fleet, and the session ends when the instance is stopped. AppStream has no native mechanism to detect compromised credentials, device compliance failure or high-risk sign-in and revoke artefacts in response, so those triggers must be implemented in the identity provider or with additional monitoring and automation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/external-identity-providers.html",
+          "rel": "reference",
+          "title": "Using identity providers with AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/stop-fleet.html",
+          "rel": "reference",
+          "title": "Stopping a fleet"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/user-pool.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user pools"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "15a7cc3d-0d9a-4b71-92f4-6ae775fd90e8",
+      "status": "not-supported",
+      "statement": "AppStream 2.0 has no native immutability mechanism for its configuration or for the artefacts it depends on. Fleets, stacks, image builders and app block builders can be deleted by any principal holding the relevant IAM permissions, and there is no retention lock, legal hold or write-once window on those objects. The only way to obtain enforced immutability is to place the recoverable material in another service: export application installer packages and scripts to Amazon S3 and protect them with S3 Object Lock in compliance mode, and store fleet and stack definitions as JSON in a versioned S3 bucket with Object Lock. AppStream itself cannot enforce the retention period, so the control is met only through that external arrangement, not by AppStream.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "Using S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html",
+          "rel": "reference",
+          "title": "What is Amazon AppStream 2.0?"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "4891355b-c6ee-4426-be32-63414ec614ce",
+      "status": "partial",
+      "statement": "AppStream 2.0 is a managed desktop and application streaming service, so the customer does not own the underlying fleet hosts, hypervisor or streaming infrastructure. What the customer can collect is the activity that matters for their own use: CloudTrail records AppStream API calls (fleet, stack, image builder, directory config, user assignment changes) and can be delivered to a central S3 bucket with log file validation and Object Lock, or to CloudWatch Logs. AppStream also emits CloudWatch metrics and, for fleets, can publish session and application events to EventBridge, and the service supports session logging to S3 for session-level records. Inside the streaming sessions, the customer's own Windows or Linux image determines what OS and application logging exists; the AppStream agent and image builder logs can be captured, but shipping them centrally requires the customer to configure agents or scripts in the image. There is no AppStream-native mechanism that collects guest OS audit logs, so that portion of the control depends on customer-built configuration and on the customer's own SIEM ingestion.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/configure-logging.html",
+          "rel": "reference",
+          "title": "Configuring session logging for AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring AppStream 2.0 with CloudWatch"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "720378ed-f79d-4555-8dc1-a5659c1c24d3",
+      "status": "partial",
+      "statement": "AppStream 2.0 is a managed application streaming service, so the customer does not see the fleet instances' operating system, hypervisor or control plane internals. What the service does expose is a set of event and telemetry sources the customer can route to their own analysis: CloudTrail management events for AppStream API calls (fleet, stack, image builder, directory config changes), CloudWatch metrics for fleets and image builders (InsufficientCapacityError, InUseCapacity, AvailableCapacity, session metrics), and streaming session logs plus application-level logs the customer configures on the streaming instances. AppStream itself performs no anomaly detection and generates no security findings; there is no built-in alerting on suspicious behaviour. Detection therefore depends entirely on the customer shipping these sources to a SIEM or to Amazon GuardDuty, Security Hub, Detective or CloudWatch alarms, and on the customer writing the correlation and triage logic. Anything happening inside a streaming session, or on the underlying host, is largely invisible unless the customer's own agents or application logging capture it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "d97c6abe-2c9e-43d8-a41e-67b2534db85a",
+      "status": "partial",
+      "statement": "Baselines can be built only from what AppStream surfaces. Identity and credential access activity is visible at the AWS API layer through CloudTrail (who called which AppStream action, from where, with which role or federated identity), and remote access activity is visible through session-level records: streaming session start and end, the user and stack involved, and the authentication path via the configured identity provider (SAML 2.0 federation, Active Directory domain join, or user pool). Fleet and image builder capacity metrics give a coarse operational baseline. What is not available is any baseline of activity inside the streamed desktop or application, or of host-level process, file and network behaviour on the fleet instances, because the customer has no host telemetry by default. Establishing and maintaining baselines is therefore a customer exercise over exported CloudTrail and session data, and it will cover control-plane and session-boundary behaviour only, not in-session user or application behaviour.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/authentication-authorization.html",
+          "rel": "reference",
+          "title": "Authentication and authorization in AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "92373e85-d3ae-470b-b78a-5c12203f78ec",
+      "status": "partial",
+      "statement": "AppStream provides no detection content of its own to evaluate or tune, so effectiveness testing has to target the customer's downstream detection stack (GuardDuty, Security Hub, SIEM rules, CloudWatch alarms) rather than the service. What AppStream does support is repeatable generation of test activity: the customer can drive API calls, session launches and identity provider logins in a controlled way and confirm the events arrive in CloudTrail and the session logs and trigger the expected alerts. Threat intelligence consumption is entirely a customer responsibility; AppStream publishes no threat feeds and does not incorporate sector or strategic intelligence into any detection. The practical limitation is that the service gives no visibility into in-session or host-level behaviour, so detection coverage for those layers cannot be meaningfully tested through AppStream alone and would need customer-deployed agents or application logging.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon AppStream 2.0"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "88a83cdc-1622-4208-987c-75cc2441727b",
+      "status": "partial",
+      "statement": "AppStream 2.0 supports encryption at rest for several data stores, but not all of them, and the customer must choose the key. Fleet and image-builder root and data volumes can be encrypted with customer-managed KMS keys, and home folders on S3, application settings persisted via S3, and CloudWatch Logs output can be encrypted with customer-managed keys. However, AppStream-managed S3 buckets used for application icon and setup script storage are encrypted with AWS-owned keys that the customer cannot select or audit, and the streaming session itself is protected by AppStream's own transport encryption rather than a customer-configurable TLS policy. Encryption is not on by default for all stores; it must be configured per fleet, stack and directory configuration. The customer also cannot set a minimum TLS version or cipher suite on the streaming endpoint. So the service can support ASD-approved cryptography for much of the data estate, but the customer cannot demonstrate full coverage of every data store and every transport path from the service's own controls.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/encrypt-data-at-rest.html",
+          "rel": "reference",
+          "title": "Encrypt data at rest"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "70496fe6-8220-475d-80e3-ca16aa8e7059",
+      "status": "partial",
+      "statement": "AppStream 2.0 keeps the streaming session inside AWS and lets you constrain where user data can go, but it does not inspect or verify that traffic itself. The documented options are: disable clipboard, file transfer and printing in the streaming session (or restrict them to one direction) via the stack's user settings; disable local drive redirection and URL redirection; use AppStream 2.0 interface VPC endpoints so streaming traffic stays on the AWS network rather than traversing the internet; and place fleets in private subnets with security groups and a VPC endpoint policy that limits which destinations the fleet can reach. For inspection and verification you must add other services: a Network Firewall or Gateway Load Balancer endpoint in the fleet's egress path, VPC flow logs, and DNS Firewall. AppStream does not provide content inspection of the streamed pixels or of redirected clipboard/file content, so a determined user can still move data through the session itself; that residual risk needs a customer process.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/appstream2-interface-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 interface VPC endpoints"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/enable-and-administer-appstream-2.0.html",
+          "rel": "reference",
+          "title": "Administer AppStream 2.0 user settings (clipboard, file transfer, printing)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/set-up-stacks-fleets.html",
+          "rel": "reference",
+          "title": "Set up AppStream 2.0 stacks and fleets"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "ef18c63e-bce3-4444-9041-f21a888f9cb9",
+      "status": "partial",
+      "statement": "AppStream 2.0 does not back up fleets, stacks, image builders or their settings on a schedule. What it does provide is a reproducible build path: image builders and app block builders can be rebuilt from documented installer packages and scripts, and fleet and stack configuration can be exported as JSON and re-imported. AWS Backup does not cover AppStream resources, so there is no managed backup plan, no recovery point history and no restore job for this service. A customer must therefore maintain the source artefacts and configuration exports in S3 or a code repository, and must periodically prove that a fleet and stack can be recreated from them. Restoration validation is entirely a customer process; AppStream offers no restore-test capability.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/app-blocks.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 app blocks"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/image-builders.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 image builders"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/supported-resources.html",
+          "rel": "reference",
+          "title": "AWS Backup supported resources"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "46a66d50-0f2f-4f6c-aa8c-dfcf0b677794",
+      "status": "partial",
+      "statement": "AppStream 2.0 supports least privilege through several native layers. Fleets and stacks are separate objects, and stack entitlements can be granted to individual users or to groups, so a user only sees the applications they are entitled to. Application settings persistence and home folders can be scoped per user, and the streaming session runs under a Windows or Linux user context defined by the image or by domain join. Administrative access to the AppStream control plane is governed by IAM, where policies can be scoped to specific fleet, stack, image and image builder ARNs, and by resource tags with condition keys. However, AppStream does not itself enforce least privilege inside the streamed desktop or application; that depends on the image build, local group membership and, where used, Active Directory group policy. Achieving the principle therefore requires the customer to design images, entitlements and IAM policies together. AppStream provides the mechanisms but does not deliver the outcome on its own.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/controlling-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AppStream 2.0 resources"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/user-pool.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 user pools"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "5b1b90a3-2d49-4230-8aeb-c382f194cf10",
+      "status": "partial",
+      "statement": "AppStream 2.0 fleets run in a customer-chosen VPC subnet, so the streaming instances sit inside the organisation's own network zones and inherit their routing and security group boundaries. Streaming traffic reaches instances through the AppStream service, not through an inbound path the customer opens; the fleet's security groups can be left with no inbound rules from the internet, and outbound rules can be limited to the endpoints the image needs. Fleet internet access is a separate toggle: a fleet with default internet access disabled and placed in private subnets reaches only what NAT or VPC endpoints allow. The gap is that AppStream does not itself define zones, classify business criticality or monitor inter-zone flows; segmentation design, flow logging (VPC Flow Logs, Network Firewall) and approval of paths remain customer responsibilities, and the AppStream control-plane endpoints are AWS-managed rather than customer-segmented.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-internet-access.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 internet access"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-vpce-iam-policy.html",
+          "rel": "reference",
+          "title": "Using VPC endpoints with AppStream 2.0"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "For Amazon AppStream 2.0, the applicable ACSC ISM controls are those the consuming organisation retains when streaming applications from a provider-managed fleet. Key areas: cryptographic accreditation and approved algorithms for streaming sessions and stored images (ISM crypto guidelines); authentication and privileged access for the AppStream console, image builders and directory joins; event logging and monitoring of session and admin activity; data location and sovereignty for home folders and image storage; vulnerability management and patching of custom images; and supply chain/outsourcing obligations covering the provider's IRAP-assessed regions. AppStream supports these only where the organisation configures fleets, image pipelines, logging and identity itself; the service does not deliver compliance by default.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html",
+          "rel": "reference",
+          "title": "Amazon AppStream 2.0 documentation"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Amazon AppStream 2.0 is a managed application streaming service: applications run on AWS-hosted streaming instances and users interact with them through a browser or the AppStream client, without the app being installed locally. Key features include fleets (Always-On and On-Demand), stack/fleet association, image builder for golden images, user pools or SAML 2.0 federation, home folders and Google Drive/OneDrive persistence, AppStream-managed VPC networking with private subnets and VPC endpoints, and per-session/per-user/per-app entitlements. It is commonly used with IAM Identity Center or third-party IdPs, Directory Service, VPC/Route 53, KMS, CloudWatch/CloudTrail, Secrets Manager, and AWS WAF/Shield at the edge. Security relies on private subnets, no internet ingress to instances, VPC endpoints, federated identity with MFA, least-privilege IAM and image hardening. Note: AppStream does not itself enforce ISM controls; it provides capabilities your organisation must configure and assess.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html",
+          "rel": "reference",
+          "title": "What is Amazon AppStream 2.0?"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Security in Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/creating-networking-config.html",
+          "rel": "reference",
+          "title": "Networking configuration (VPC, subnets, endpoints)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/authentication-federation.html",
+          "rel": "reference",
+          "title": "Identity federation and SAML"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-image-builders.html",
+          "rel": "reference",
+          "title": "Image builders and image hardening"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Amazon AppStream 2.0 is covered by the AWS Service Level Agreement for AppStream 2.0, which commits to a monthly uptime percentage for the service and provides service credits if that target is missed. That SLA addresses availability of the managed service only. It does not commit to any recovery time objective or recovery point objective, and it does not cover your own configuration, session state, or data. AppStream is largely stateless for user data: streaming instances are ephemeral, and persistent storage must come from separate services (e.g. S3, FSx, or home folders) each with their own SLA. Disaster recovery therefore depends on your multi-AZ or multi-Region fleet design, image replication, and backup of the underlying storage services, not on the AppStream SLA. Assess RTO/RPO against those dependent services and your architecture.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/appstream2/sla/",
+          "rel": "reference",
+          "title": "AWS Service Level Agreement for Amazon AppStream 2.0"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/disaster-recovery-resiliency.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 resilience and disaster recovery"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/persistent-storage.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 persistent storage options"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "AppStream 2.0 is billed per running fleet instance (hourly, plus a low stopped-instance fee) and per user, so cost control centres on fleet type and scaling. Options: (1) On-Demand fleets with scaling policies (target-tracking or step, based on capacity utilisation or low utilisation) to add/remove instances; (2) Elastic fleets, which run no instances until a user connects and terminate them after a session, so idle capacity costs nothing; (3) Always-On fleets for predictable demand, with scheduled scaling for known peaks; (4) stopping fleets outside hours via scheduled actions or API/automation, which stops streaming instances and reduces hourly charges to the stopped-instance rate; (5) right-sizing instance families, using multi-session fleets to pack users, and image-builder cost hygiene. Security implications: scaling and stop/start automation needs least-privilege IAM, and CloudTrail logging of fleet and scaling API calls; scheduled shutdowns must not strand sessions or bypass session-timeout and disconnect controls; Elastic fleets reduce persistent-instance exposure but shift reliance onto per-session image and app-block controls; stopping instances does not remove stored home folders, profiles or images, so data retention and encryption still apply. AppStream cannot itself enforce ISM cost or governance controls; those depend on your account-level guardrails.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-costs.html",
+          "rel": "reference",
+          "title": "Managing AppStream 2.0 costs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/fleet-type.html",
+          "rel": "reference",
+          "title": "AppStream 2.0 fleet types"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/autoscaling.html",
+          "rel": "reference",
+          "title": "Fleet autoscaling"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/scheduled-scaling.html",
+          "rel": "reference",
+          "title": "Scheduled scaling"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "AppStream 2.0 performance tuning is mostly about fleet sizing and streaming protocol settings. Options include choosing instance families and sizes (including graphics/G-family and AMD/Intel variants), setting fleet capacity with min/max and scaling policies, using multi-session fleets to pack users onto larger hosts, selecting Always-On vs On-Demand fleets, tuning the streaming protocol (display resolution, frame rate, adaptive vs fixed bandwidth, H.264 hardware encoding), enabling application settings persistence and session pre-launch, and placing fleets in the region/AZ closest to users. Security implications: multi-session and shared image builders widen the blast radius between users; Always-On fleets keep instances running and patched; higher bandwidth settings may conflict with data-flow controls; scaling policies and image updates need change control. AppStream cannot itself enforce ISM controls — those depend on your configuration and governance.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html",
+          "rel": "reference",
+          "title": "What is Amazon AppStream 2.0?"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/managing-network-internet-NAT.html",
+          "rel": "reference",
+          "title": "Networking and streaming configuration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/fleet-type.html",
+          "rel": "reference",
+          "title": "Fleet types (Always-On vs On-Demand)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/appstream2/latest/developerguide/multi-session-workstation.html",
+          "rel": "reference",
+          "title": "Multi-session fleets"
+        }
+      ]
+    }
+  }
+}

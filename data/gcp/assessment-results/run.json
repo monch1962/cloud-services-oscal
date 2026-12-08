@@ -1,0 +1,1278 @@
+{
+  "service": {
+    "slug": "run",
+    "title": "Cloud Run Admin API",
+    "uuid": "be418886-2731-4075-b2f8-0202854c532a"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T09:58:51Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/gcp/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "2d4256d2-3546-4dea-9273-30dc2b274a9f",
+      "status": "not-supported",
+      "statement": "Cloud Run terminates TLS at Google's front end and does not offer a documented option to hand the decrypted stream to the customer for inspection before it reaches the container; there is no TLS interception or mirroring feature in the Cloud Run Admin API. The documented pattern is to place an external Application Load Balancer in front of the service and attach Cloud Armor, which inspects the decrypted HTTP request at the load balancer, and to use Cloud Armor's preconfigured WAF rules or custom rules there. That inspects traffic at the load balancer, not at a customer-controlled gateway, and it does not cover traffic that reaches the service's default run.app URL directly unless ingress is restricted to internal-and-cloud-load-balancing. For genuine gateway decryption and inspection the organisation needs its own egress/ingress proxy or secure web gateway outside Cloud Run; the service itself cannot satisfy this control.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/armor/docs/security-policy-overview",
+          "rel": "reference",
+          "title": "Cloud Armor security policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "2cc6485b-e383-4e6d-8ba8-c1b9f5e898e6",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a control-plane API for deploying and managing Cloud Run services, jobs and revisions; it holds configuration metadata rather than customer data volumes, so there is no media for the customer to sanitise. What the service does offer is a documented record of destructive actions: Cloud Audit Logs for the Admin API capture service, revision and job deletion and configuration changes, and those entries can be routed through log sinks to a locked Cloud Storage bucket or BigQuery dataset for retention. Combined with Cloud Run's revision retention settings and the ability to delete services and revisions, an organisation can build a disposal log. However, the service provides no sanitisation procedure, no evidence that underlying storage media was wiped, and no deletion certificate; the procedure itself must be written and maintained by the customer, and physical media sanitisation remains with Google under the shared responsibility model.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/logging/docs/export/configure_export_v2",
+          "rel": "reference",
+          "title": "Route logs to supported destinations"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "0c5e9fc1-a4a2-412b-89da-4168015a582f",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a control-plane API for deploying and managing Cloud Run services, jobs and revisions; it has no environment concept of its own. Segregation is achieved through the surrounding Google Cloud resource hierarchy and policy, not through anything the API enforces. Separate projects under separate folders give the strongest boundary: IAM, quotas, audit logs, billing and organisation policies all scope at project or folder level, and a service deployed in one project cannot be reached through another project's API calls without explicit cross-project IAM grants. Separate VPC networks add network-layer separation, but Cloud Run's default egress path is through Google-managed infrastructure, so network isolation only takes effect where you configure Serverless VPC Access or Direct VPC egress and restrict ingress. Separate service accounts separate runtime identity but do not by themselves prevent a principal in one environment from being granted access to another. Organisation policy constraints (for example restricting resource locations, disabling service account key creation, or limiting allowed APIs) apply across the hierarchy and can enforce some separation, but they are coarse-grained and cannot express 'this service must never call that service'. The API itself will happily deploy an identical service into any project you have rights to, so the control depends on your project and folder design plus IAM discipline. Treat this as partial: the platform supplies the building blocks, and the organisation must design and enforce the boundary.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/resource-manager/docs/creating-managing-folders",
+          "rel": "reference",
+          "title": "Creating and managing folders"
+        },
+        {
+          "href": "https://cloud.google.com/resource-manager/docs/organization-policy/overview",
+          "rel": "reference",
+          "title": "Organisation Policy Service overview"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Cloud Run service identity"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/serverless-vpc-access",
+          "rel": "reference",
+          "title": "Serverless VPC Access"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "9f9798a0-ab12-40fc-b07e-027ebaf3e6fb",
+      "status": "partial",
+      "statement": "Cloud Run Admin API access is governed by IAM, so removing a principal's role bindings on the project (or on individual services) takes effect within seconds to minutes and is reversible by re-granting the role, which makes it the most practical same-day suspension lever. Disabling the API itself (gcloud services disable run.googleapis.com) is a blunt, project-wide action: it stops new control-plane calls but does not remove the underlying IAM grants, and re-enabling is not instantaneous because dependent resources and clients may need to be re-established. Service account key deletion is permanent and cannot be undone, so it is unsuitable for temporary suspension; key disablement is not offered for user-managed keys. OAuth token revocation is per-token and short-lived by nature. Organisation policy and VPC firewall rules are coarse and slow to change, and firewall rules do not govern the Cloud Run control plane at all. None of these mechanisms records or enforces a business justification for access, so the same-day determination of when a requirement has lapsed remains a customer process.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/revoke-tokens",
+          "rel": "reference",
+          "title": "Revoking OAuth tokens"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/manage-iam",
+          "rel": "reference",
+          "title": "Cloud Run IAM access control"
+        },
+        {
+          "href": "https://cloud.google.com/service-usage/docs/enable-disable",
+          "rel": "reference",
+          "title": "Enabling and disabling services"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "0888b436-0c3d-49c2-a5c8-a7f21bec31a0",
+      "status": "partial",
+      "statement": "Cloud Run Admin API has no notion of a human account: it authenticates callers by IAM principal (user, group, service account) and authorises each API call against IAM policy. The service can therefore enforce that privileged actions are only performed by a principal holding a privileged role, but it cannot require that the principal be a separate, dedicated account used only for privileged duties. Google Cloud does document the practice of using separate administrative identities and of avoiding long-lived user credentials in favour of federated, short-lived access, and Cloud Audit Logs record which principal made each change so segregation can be evidenced. The separation of duties itself is a customer identity-governance decision implemented in Cloud Identity or an external IdP, not a capability of this API. Granting Owner or Editor at project or folder scope to everyday accounts is the common failure mode, and the API will honour it.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/architecture/identity/single-sign-on",
+          "rel": "reference",
+          "title": "Identity and access management architecture"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/understanding-roles",
+          "rel": "reference",
+          "title": "Understanding IAM roles"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/managing-access",
+          "rel": "reference",
+          "title": "Access control with IAM on Cloud Run"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "10555166-2fe3-4af9-a66c-810b6df2aa93",
+      "status": "not-supported",
+      "statement": "Cloud Run is a managed serverless platform; customers do not place a network intrusion detection or prevention system immediately inside an outer firewall for the service, and Google does not document a customer-configurable NIDS/NIPS positioned at that point for Cloud Run ingress. Ingress controls exist (internal-only, internal-and-cloud-load-balancing, or all traffic) and Cloud Armor can be attached to a load balancer in front of Cloud Run to filter and log requests, but Cloud Armor is a WAF/DDoS control at the edge, not a NIDS/NIPS generating alerts for traffic that breaches a firewall ruleset. VPC Flow Logs can be enabled on the customer's VPC subnets and Serverless VPC Access or Direct VPC egress connections, giving flow-level visibility, but flow logs are not an intrusion detection system and do not alert on firewall rule contravention. The specific requirement for a NIDS/NIPS inside the outermost firewall is not met by Cloud Run capabilities.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/armor/docs/security-policy-overview",
+          "rel": "reference",
+          "title": "Cloud Armor security policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/using-flow-logs",
+          "rel": "reference",
+          "title": "VPC Flow Logs"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "d3b44380-5196-4206-9f6a-0e416abb3357",
+      "status": "partial",
+      "statement": "Cloud Run's documented minimum for inbound HTTPS is TLS 1.2; there is no setting to require TLS 1.3 on the default run.app endpoint or on the Admin API, and no way to disable TLS 1.2. Where a customer terminates TLS at their own external Application Load Balancer in front of Cloud Run, the load balancer's SSL policy can be set to a profile whose minimum version is TLS 1.3, which is the only documented path to enforcing the newest protocol version. For traffic leaving the service to backends, Cloud Run does not expose a TLS version floor. So the control can be met only by adding a load balancer with a TLS 1.3 SSL policy and restricting ingress to that load balancer; the Cloud Run endpoint itself cannot be configured to refuse TLS 1.2.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/load-balancing/docs/ssl-policies-concepts",
+          "rel": "reference",
+          "title": "SSL policies for load balancers"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "fff0cba7-82fc-42bf-b125-44b39cdfb619",
+      "status": "partial",
+      "statement": "Cloud Run has no interactive user accounts and no concept of a privileged account that browses the web or sends email; workloads run as service accounts and cannot use a browser or mail client. The relevant risk is that a privileged human administrator's credentials could be used from an unrestricted network. Google Cloud does not itself prevent a privileged administrator from using the internet on their own device; that is a customer endpoint and identity control. What Google Cloud offers is the ability to constrain where privileged sessions and API calls originate: IAP TCP forwarding and IAP-protected web apps for administrative access, Context-Aware Access access levels that can require a managed device or a trusted network range, VPC Service Controls to keep Admin API calls inside a perimeter, and Private Google Access or PSC so that googleapis.com is reached without traversing the public internet. These are supporting mechanisms; the prohibition on privileged accounts reaching the internet must be enforced on the customer's own endpoints and identity provider.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/context-aware-access/docs/overview",
+          "rel": "reference",
+          "title": "Context-Aware Access"
+        },
+        {
+          "href": "https://cloud.google.com/iap/docs/using-tcp-forwarding",
+          "rel": "reference",
+          "title": "IAP TCP forwarding"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/overview",
+          "rel": "reference",
+          "title": "VPC Service Controls"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "9b8d03ad-2e08-4756-af20-49438fda84fe",
+      "status": "partial",
+      "statement": "Cloud Run services are server applications, and the Admin API lets you scope administration per service: roles/run.admin, roles/run.developer, roles/run.viewer and the service-specific roles/run.invoker, roles/run.viewer, roles/run.developer, roles/run.admin, roles/run.sourceDeveloper and roles/run.services.update can all be granted on an individual service resource rather than at project level. That supports giving each application its own set of administrators. What the service does not do is create or require a distinct privileged account per application; it authorises whatever principal the IAM binding names. So per-service unique accounts are achievable through resource-level bindings plus customer identity management, but are not enforced by the API. Note also that roles/run.admin at project or folder scope covers every service in that scope, and that a principal with run.services.setIamPolicy on a service can grant themselves invoker or admin rights on it.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/roles-permissions/run",
+          "rel": "reference",
+          "title": "Cloud Run roles and permissions reference"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/iam/roles",
+          "rel": "reference",
+          "title": "Cloud Run IAM roles and permissions"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/managing-access",
+          "rel": "reference",
+          "title": "Access control with IAM on Cloud Run"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "230b0400-f522-47d8-a6d5-6f12403a8f6f",
+      "status": "partial",
+      "statement": "Cloud Run does not let a customer choose the cipher suites used on its managed HTTPS endpoints, so AES-GCM cannot be selected or enforced directly on the service. The documented lever is an external Application Load Balancer in front of Cloud Run with a custom SSL policy: the customer picks a TLS version floor and an allowed feature set, and the compatible profiles offered by Google are built on AEAD suites including AES-GCM, with the option to exclude older CBC and RC4 suites. That gives a defensible AES-GCM-only posture at the edge, but only for traffic through the load balancer; direct traffic to the run.app hostname and the Admin API endpoint remain on Google's fixed suite selection, which the customer cannot inspect or constrain. Achieving the control therefore depends on a customer-built front end plus ingress restriction, not on a Cloud Run setting.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/load-balancing/docs/ssl-policies-concepts",
+          "rel": "reference",
+          "title": "SSL policies and cipher suite profiles"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "8b428988-05c7-4447-b76b-2218615d5ec9",
+      "status": "partial",
+      "statement": "The Cloud Run Admin API is a Google-managed control plane; there is no administrative host, jump box or management subnet that the customer operates for it. Administrative access to Cloud Run configuration is via IAM-authenticated calls to the Admin API over Google's front end, which can be kept off the public internet by using Private Google Access or Private Service Connect to reach googleapis.com from within a VPC, and by restricting who holds roles such as roles/run.admin. Administrative access to the deployed services themselves can be segregated using internal-only ingress, an internal load balancer, Identity-Aware Proxy in front of an external load balancer, or IAP TCP forwarding to a bastion. The gap is that Google does not expose a customer-controlled administrative network zone for the Admin API: the customer cannot place the control plane in a dedicated management VPC or apply their own firewall rules to it. Segregation is therefore achieved by IAM, VPC-SC service perimeters, and private connectivity for the API endpoint, not by network zoning of the administrative plane itself.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iap/docs/using-tcp-forwarding",
+          "rel": "reference",
+          "title": "IAP TCP forwarding"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/overview",
+          "rel": "reference",
+          "title": "VPC Service Controls"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/private-google-access",
+          "rel": "reference",
+          "title": "Private Google Access"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "b4ffc768-d8e3-4b86-a613-38dc48dd1afc",
+      "status": "not-applicable",
+      "statement": "Cloud Run is a fully managed serverless platform. Customers do not get workstations or servers, do not control the operating system, and cannot install or configure a host-based software firewall on the runtime. There is no agent, no iptables, and no endpoint firewall to configure. Network restriction for Cloud Run is expressed at the platform level through ingress settings, VPC firewall rules and firewall policies applied to the VPC the service egresses into, and through load balancer and IAP policy in front of the service. Those are network controls, not a software firewall on a server, so this control's subject matter does not exist here. If the organisation's intent is to restrict which destinations a workload may reach, the closest native equivalents are egress firewall policies on the attached VPC network and VPC Service Controls perimeters, but these are not a host firewall and should be assessed as separate controls.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/firewall/docs/firewall-policies",
+          "rel": "reference",
+          "title": "VPC firewall policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "8af7ffbe-54f8-4915-aa18-04866961e96c",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a control-plane API for managing Cloud Run services, jobs and revisions; it does not itself process customer application data, so the throttling question applies to the workloads it configures rather than to the API. Google publishes quota and limit documentation for the Admin API (read and write request quotas per project per region, adjustable through the console or a support request), which lets an organisation cap how fast automation can drive deployments and so limit load on downstream services. For the deployed services, Cloud Run offers per-service maximum instance counts, concurrency settings, request timeouts and Cloud Load Balancing with Cloud Armor rate-limiting and filtering policies, plus Google's own edge and backbone DDoS absorption. What the service cannot do is supply the discussion itself: capacity commitments, cost exposure during an attack, notification thresholds, service-shutdown thresholds, pre-approved response actions and upstream traffic-blocking arrangements are commercial and operational matters that must be agreed with Google and recorded in the organisation's own documentation. Availability monitoring can be built with Cloud Monitoring alerting policies and uptime checks, but the thresholds are the customer's to define.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/armor/docs/rate-limiting-overview",
+          "rel": "reference",
+          "title": "Cloud Armor rate limiting"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/max-instances",
+          "rel": "reference",
+          "title": "Configuring maximum instances"
+        },
+        {
+          "href": "https://cloud.google.com/run/quotas",
+          "rel": "reference",
+          "title": "Cloud Run quotas and limits"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "07ef1845-e317-4d1f-9c04-a36161893ea4",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a management interface, not a data path, so segregation of critical online services from more heavily targeted ones is achieved through the Cloud Run resources it manages rather than through the API. Google Cloud provides the building blocks: separate projects and folders per service tier, IAM boundaries between them, distinct VPC networks and serverless VPC connectors, separate load balancers with their own Cloud Armor security policies, and per-service ingress and authentication settings so an internet-facing, high-profile service can be kept apart from a critical internal one. Cloud Run services also scale independently, so an attack-driven surge on one service does not consume the instance capacity of another. However, no automatic segregation exists: the organisation must design the project, network and policy separation and apply it consistently. The Admin API's own quotas are per project, so a shared project means a noisy or attacked workload's management activity can contend with critical ones.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/armor/docs/security-policy-overview",
+          "rel": "reference",
+          "title": "Cloud Armor security policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/identity-aware-proxy",
+          "rel": "reference",
+          "title": "Cloud Run ingress and authentication"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "19c8c0e2-875e-436d-8b6b-7dacc1fe01ab",
+      "status": "implemented",
+      "statement": "Privileged Cloud Run operations - creating and deleting services, deploying revisions, changing traffic splits, and modifying IAM policy on a service - are gated by roles/run.admin and roles/run.developer, which can be bound at the narrowest resource that still allows the work: a single service, a folder, or a project. Because Cloud Run honours resource-level IAM, an administrator can hold run.admin on one service without holding it across the project. Deny policies can be layered to prevent removal of the audit or security-relevant bindings, and IAM Conditions can restrict privileged bindings to a time window or to a named resource. Custom roles allow trimming run.* permissions further where the predefined developer role is broader than a team needs. The provider documents these mechanisms; the customer must still decide who holds them and review the assignments.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/conditions-overview",
+          "rel": "reference",
+          "title": "IAM Conditions overview"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/iam/roles",
+          "rel": "reference",
+          "title": "Cloud Run IAM roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "5996ee14-3199-4c44-83e5-033fd5d93fd1",
+      "status": "partial",
+      "statement": "Privileged actions against Cloud Run Admin API are recorded in Cloud Audit Logs. Admin Activity logs capture configuration changes such as deploying a revision, changing IAM policy on a service, or altering ingress and binary authorisation settings, and these logs are always on and cannot be disabled. Data Access logs for Cloud Run are available but must be explicitly enabled per service or project. Privileged Access Manager grant creation, approval and activation are themselves logged, and Access Transparency records Google staff actions. The gap is centralisation: the service writes logs to Cloud Logging in the project, and getting them into an organisation-wide, tamper-resistant destination requires a log sink to a central project, folder or organisation, or an external SIEM. Cloud Run Admin API does not itself provide a central privileged-access log; that aggregation is a customer configuration. Retention beyond the default bucket period also has to be configured.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/logging/docs/audit",
+          "rel": "reference",
+          "title": "Cloud Audit Logs overview"
+        },
+        {
+          "href": "https://cloud.google.com/privileged-access-manager/docs/audit-logging",
+          "rel": "reference",
+          "title": "PAM audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "3c1c4990-b366-4c49-b583-e35174dd944c",
+      "status": "partial",
+      "statement": "Cloud Run Admin API lets you retrieve and export full service definitions, including container image references, environment variables, resource limits, traffic splits and IAM bindings, which is the material needed to rebuild a service. Retention and scheduling are not features of the API: you decide how often to export, where to store the exports and how long to keep them, and you align that with business criticality. Cloud Storage lifecycle rules and retention policies can then enforce the chosen retention period, and locked buckets prevent early deletion. Soft delete provides a brief safety net for accidental deletion but is not a retention mechanism you can size to business continuity requirements. The service therefore supports the capture and retention of configuration, but the backup frequency, scope and retention decisions, and any data-tier backups, remain your responsibility.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/managing/export-service",
+          "rel": "reference",
+          "title": "Exporting a Cloud Run service configuration"
+        },
+        {
+          "href": "https://cloud.google.com/storage/docs/lifecycle",
+          "rel": "reference",
+          "title": "Object Lifecycle Management"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "9fcc1347-835e-4afa-950a-dd2d8bdc9888",
+      "status": "partial",
+      "statement": "Cloud Run Admin API itself does not store customer data in a portable form and offers no export or backup facility; it manages service definitions. Portability of the data that Cloud Run services actually use depends on the adjacent services chosen: container images in Artifact Registry can be exported, configuration can be retrieved as YAML through the API and re-deployed elsewhere, and data held in Cloud Storage, Cloud SQL or BigQuery has documented export paths. Cryptographic erasure is available where customer-managed encryption keys are used, since destroying the key version renders the data unreadable. The contractual element, however, is not something the service can provide: the requirement to document portable storage, backup, migration and decommissioning in contractual arrangements must be addressed through the Google Cloud customer agreement, data processing terms and any negotiated contract, not through Cloud Run configuration.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/kms/docs/destroy-restore",
+          "rel": "reference",
+          "title": "Destroy and restore key versions"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/rest",
+          "rel": "reference",
+          "title": "Cloud Run Admin API reference"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "6119a775-bbce-4073-bd54-41fe79c6b0f2",
+      "status": "partial",
+      "statement": "Cloud Run autoscaling is documented and configurable: per-revision minimum and maximum instance counts, concurrency per instance, CPU allocation (instance-based or request-based billing), and request/CPU-based scaling, plus Cloud Run's documented behaviour of scaling out rapidly on demand and scaling in gradually. This gives a concrete, testable basis for discussing provider elasticity during capacity planning, and you can verify it with load testing (e.g. stepped or spike load profiles) while watching instance counts, request latency and 429/503 responses. The gap: Cloud Run does not itself provide capacity planning artefacts, quota headroom analysis or a guarantee of scale-out rate; regional CPU/instance quotas and container start-up time bound the real spike response, and the discussion and verification with the provider remain customer responsibilities. Testing should include quota checks (gcloud quotas / Cloud Run quotas page) and a spike test to confirm the observed ceiling matches the planned maximum instances.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/about-instance-autoscaling",
+          "rel": "reference",
+          "title": "About instance autoscaling"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/max-instances",
+          "rel": "reference"
+        },
+        {
+          "href": "https://cloud.google.com/run/quotas",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "46184d6c-4824-478d-9bd7-4d679cd580b3",
+      "status": "implemented",
+      "statement": "Cloud Run services are regional resources: when you deploy a service to a region, the platform distributes instances across multiple zones within that region and shifts traffic away from a zone that becomes unhealthy, without you configuring zone placement. You cannot pin a service to a single zone, and there is no multi-region Cloud Run resource \u2014 cross-region resilience requires deploying the same service into two or more regions and fronting them with a global external Application Load Balancer (or Global External HTTP(S) load balancing with a serverless NEG per region) plus health checks and failover policy. Testing: deploy a service, confirm the regional resource and its zone spread in the console or via gcloud run services describe; then simulate failure by draining or deleting instances in one zone (or using a load test that saturates one zone) and observe continued availability and traffic redistribution; for multi-region, force a regional backend unhealthy and verify the load balancer fails over.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/load-balancing/docs/https/setup-global-ext-https-serverless",
+          "rel": "reference"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/multiple-regions",
+          "rel": "reference",
+          "title": "Configuring Cloud Run for multiple regions"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/regions",
+          "rel": "reference",
+          "title": "Cloud Run regions and zones"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "dabf2795-3d63-4033-8d20-b804b122bdf5",
+      "status": "partial",
+      "statement": "Cloud Run emits metrics to Cloud Monitoring automatically, including request counts, request latencies, instance counts (including billable/active instances), container instance utilisation, and startup latency; Cloud Run also has built-in health checking for instances. Cloud Monitoring alerting policies, uptime checks and dashboards can be created on these metrics (e.g. alert when instance count approaches max instances, when latency breaches a threshold, or when 5xx rate rises), and uptime checks give synthetic availability probing. The gap: nothing is enabled by default \u2014 alerting policies, uptime checks and notification channels must be created and maintained by the customer, and Cloud Run does not provide a capacity-forecasting or availability-reporting capability of its own. Testing: create an alerting policy on instance count and on 5xx ratio, then drive the condition with a load test or by forcing errors, and confirm the alert fires and notifies; verify uptime check results and dashboard data reflect the test.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/monitoring/alerts",
+          "rel": "reference",
+          "title": "Alerting policies"
+        },
+        {
+          "href": "https://cloud.google.com/monitoring/uptime-checks",
+          "rel": "reference"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/monitoring",
+          "rel": "reference",
+          "title": "Cloud Run monitoring"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "a008ce92-2f19-4404-8312-79f525aee3c4",
+      "status": "partial",
+      "statement": "Cloud Run Admin API writes admin activity and data access audit logs to Cloud Logging; data access logs for Cloud Run are not enabled by default and must be turned on per service or project, and they record control-plane reads and writes such as service configuration changes and IAM policy reads, not the payload of requests handled by the container. To record actual imports and exports you need application-level logging from the service itself, or an Application Load Balancer with Cloud Logging enabled for request logs, plus log sinks to a destination the organisation controls. VPC Flow Logs on the attached network record connection metadata for egress through the VPC, which supports transfer accounting but not content. Log retention, export to a locked bucket, and alerting are customer configuration. So the platform provides the logging primitives and the audit trail of API use, but complete recording of data imports and exports depends on customer-built logging and sink configuration.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/using-flow-logs",
+          "rel": "reference",
+          "title": "VPC Flow Logs"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "259b373d-dc3f-4893-908d-2ae8dfd36674",
+      "status": "partial",
+      "statement": "For rapid containment of a principal detected acting maliciously, removing their IAM bindings on the project or on the Cloud Run service is the fastest reversible option and can be scripted or driven from Security Command Center findings. Disabling the Cloud Run Admin API stops all control-plane changes project-wide but leaves existing services running and does not by itself revoke the principal's other permissions. Deleting a compromised service account key is immediate and irreversible, which is appropriate for suspected compromise but not for temporary suspension; revoking OAuth tokens and refresh tokens for a compromised user cuts off existing sessions. Organisation policy constraints can block specific risky configurations but are not a per-user kill switch and propagate slowly. Firewall rules cannot block calls to the Cloud Run Admin API endpoint, so they offer no containment for this service. Detection itself is out of scope for the API: audit log review and threat detection must come from Cloud Logging and Security Command Center, and the as-soon-as-practicable response depends on customer automation.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/keys-disable-enable",
+          "rel": "reference",
+          "title": "Disabling and enabling service account keys"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/revoke-tokens",
+          "rel": "reference",
+          "title": "Revoking OAuth tokens"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/manage-iam",
+          "rel": "reference",
+          "title": "Cloud Run IAM access control"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "a1a2c96f-4167-4094-8cb3-85efe729625d",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a control-plane API, so emergency access to it is really emergency access to the Google Cloud project or folder that holds the service. Google documents several mechanisms that can be used as break-glass paths: a pre-provisioned project owner identity held outside normal federation, Privileged Access Manager emergency grants that give time-bound, approval-gated role bindings, and Google support access mediated by Access Approval. What the platform supplies is the machinery to create and constrain those paths: IAM role bindings, PAM entitlements with justification and approval, Access Transparency logs, and audit logs that record the use. What it does not supply is the documented procedure itself, the decision about who holds the break-glass identity, or the periodic test. Those are customer artefacts. The service also cannot verify that a test was performed. So the control is only partly met by the service: the technical enablers exist and are documented, but documentation and testing must be built and evidenced by the organisation, and re-tested whenever the project structure, identity provider or PAM configuration changes.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/assured-workloads/access-approval/docs/overview",
+          "rel": "reference",
+          "title": "Access Approval overview"
+        },
+        {
+          "href": "https://cloud.google.com/privileged-access-manager/docs/overview",
+          "rel": "reference",
+          "title": "Privileged Access Manager overview"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/managing-access",
+          "rel": "reference",
+          "title": "Cloud Run access control"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "fd2cb0bc-bcfd-4ebd-a646-b8c8dfb95d27",
+      "status": "partial",
+      "statement": "Privileged Access Manager can grant time-bound, approval-gated eligibility for Cloud Run entitlements, so a user holds no standing run.admin or run.developer binding and instead requests elevation for a defined duration with a justification and an approver. Entitlements are configured against a scope (organisation, folder or project) with a role, maximum duration and approval workflow, and grants expire automatically. This is the documented just-in-time mechanism for Cloud Run administration. The gap is that PAM operates at project scope and above for role grants, not at the level of an individual Cloud Run service, so service-level just-in-time administration is not directly expressible; and PAM only covers the grant lifecycle - the customer must ensure no standing privileged bindings remain and must run the approval workflow. Deployments driven by CI/CD service accounts are outside the JIT model unless separately designed.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/privileged-access-manager/docs/create-entitlement",
+          "rel": "reference",
+          "title": "Create an entitlement"
+        },
+        {
+          "href": "https://cloud.google.com/privileged-access-manager/docs/overview",
+          "rel": "reference",
+          "title": "Privileged Access Manager overview"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "d5f012e8-3d45-4f85-8ec1-4e5d8fd20fc7",
+      "status": "not-applicable",
+      "statement": "This control concerns operating-system logon: keeping privileged accounts out of unprivileged operating environments. Cloud Run is a fully managed serverless platform; there is no customer-visible operating system, no local administrator account and no interactive logon to a host. Callers reach the Admin API over HTTPS and are authenticated as IAM principals, and workloads run in Google-managed execution environments that customers do not log on to. The subject matter of the control therefore does not exist here. The nearest real risk is credential reuse across privilege levels, which is addressed by IAM role design and by using dedicated service accounts per workload rather than by any operating-system control in this service.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Service identity for Cloud Run"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "156f33c4-4d08-46da-9d86-3508f6fd57e7",
+      "status": "partial",
+      "statement": "Cloud Run Admin API itself has no backup objects to protect, so separation of backup administrators from other privileged users must be enforced on the storage and key management layers. Cloud Storage IAM lets you grant bucket-level roles such as object administration only to a dedicated backup group, and Bucket Lock plus retention policies prevent even bucket owners from deleting locked objects before expiry. However, project-level roles such as Owner and Storage Admin can alter bucket IAM and retention settings unless you constrain them, and the Cloud Run roles (run.admin, run.developer) do not by themselves confer any ability to delete backups. Achieving the required separation depends on disciplined IAM design, preferably with deny policies or organisation policy, and on keeping the backup administrator role out of the general privileged population. The API provides no native mechanism to enforce that separation.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/deny-overview",
+          "rel": "reference",
+          "title": "IAM deny policies"
+        },
+        {
+          "href": "https://cloud.google.com/storage/docs/access-control/iam-roles",
+          "rel": "reference",
+          "title": "Cloud Storage IAM roles"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "4bc8f789-3d75-4001-8f22-42d715676eb3",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Cloud Run Admin API is a managed control-plane service: customers never hold, handle or dispose of the storage media on which Cloud Run configuration and artefacts reside, and the service exposes no media destruction capability or evidence to the customer. There is therefore no media in the customer's possession to destroy, and no mechanism in the API that could satisfy or evidence this control. Destruction of decommissioned hardware is performed by Google as part of its own infrastructure operations and is not something the Cloud Run Admin API can support, configure or attest to on a customer's behalf.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "06a9a472-935d-4aa8-82ff-538d01eb2e94",
+      "status": "partial",
+      "statement": "Cloud Run accepts only HTTPS on its service endpoints and the Admin API, and ingress can be limited to internal sources or to internal plus an external load balancer, which prevents unencrypted public paths into the service. For service-to-service calls, Cloud Run supports private networking through Serverless VPC Access or Direct VPC egress, and callers can be required to present an identity token, but Cloud Run does not itself encrypt or tunnel that traffic at the application layer; encryption depends on the destination and on whether the customer uses HTTPS or a service mesh. Traffic to Google APIs stays on Google's network. The gap is that Cloud Run offers no mechanism to enforce encryption for outbound connections to arbitrary backends, and no documented statement of the algorithms used for those connections, so a customer must enforce HTTPS in application code or via a proxy to satisfy this control end to end.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/vpc-connectors",
+          "rel": "reference",
+          "title": "Serverless VPC Access connectors"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Service-to-service authentication"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "fc7332bc-3f87-4a5c-9e74-a611b2e238a7",
+      "status": "implemented",
+      "statement": "Non-privileged Cloud Run access is available through narrow predefined roles: roles/run.viewer grants read-only visibility of services, revisions and configurations, and roles/run.invoker grants only the ability to call a service, with no configuration change rights. Both can be bound at service level, so a user can be given invoker on one service and nothing else. For services that require authentication, invoker bindings on the service's IAM policy are the mechanism that decides who may call it, and unauthenticated invocation can be left disabled. IAM Conditions can further limit invoker bindings, for example to a time window. These roles do not grant access to the underlying container image, build artefacts or logs, which are controlled by Artifact Registry, Cloud Build and Cloud Logging respectively, so a complete least-privilege picture spans several services.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/authenticating/service-to-service",
+          "rel": "reference",
+          "title": "Authenticating service-to-service"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/iam/roles",
+          "rel": "reference",
+          "title": "Cloud Run IAM roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "a0ff87b6-4f73-4f2a-896b-35909293d5df",
+      "status": "not-supported",
+      "statement": "This control concerns restricting a service provider's access to the organisation's systems by approved remote management tools, source addresses and time windows. Cloud Run's provider-side access is Google's own administrative access to the underlying infrastructure, which is governed by Google's internal controls and is not exposed to the customer as configurable source-address or time-window restrictions. The customer-facing controls that exist are different in kind: VPC Service Controls perimeters restrict where API calls may originate, IAM Conditions can restrict role bindings by request time and source attributes, and Cloud Run ingress settings restrict network paths to the service. None of these constrain Google personnel's management access, and Google does not offer a customer-configurable approval window for provider access to Cloud Run. The control cannot be satisfied by this service's own capabilities.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/conditions-overview",
+          "rel": "reference",
+          "title": "IAM Conditions"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "defc70d5-e4a5-41cb-853b-f88231d156fd",
+      "status": "partial",
+      "statement": "Access Transparency is the mechanism aimed at this control. When enabled at the organisation level, it produces near-real-time logs of Google personnel access to customer data and configuration, including actions touching Cloud Run resources, and these logs are delivered to the customer's project and can be routed to an external destination. Access Approval adds a further layer by requiring explicit customer approval before Google support staff can access content. The limitation is that Access Transparency covers Google staff access, not the actions of the organisation's own administrators or of a third-party service provider acting under delegated IAM roles. For those, the organisation relies on Cloud Audit Logs, which the provider does not modify but which a sufficiently privileged customer administrator could alter or delete unless logs are exported to a destination with separate retention, such as a locked log bucket, an organisation-level sink, or an external SIEM. Timely analysis is not performed by the service; it requires customer detection engineering. So the control is partly supported: the independent logging of provider access exists, but the analysis and the protection against customer-side tampering are customer responsibilities.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/assured-workloads/access-approval/docs/overview",
+          "rel": "reference",
+          "title": "Access Approval overview"
+        },
+        {
+          "href": "https://cloud.google.com/assured-workloads/access-transparency/docs/overview",
+          "rel": "reference",
+          "title": "Access Transparency overview"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/routing/overview",
+          "rel": "reference",
+          "title": "Log routing and sinks"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "19d1d3da-ff61-4f88-b4f0-41a03153a167",
+      "status": "partial",
+      "statement": "Cloud Run's service agents are not OAuth applications consented to by an end user; they are Google-managed identities created in the project when the relevant API is enabled. The Cloud Run Service Agent (roles/run.serviceAgent) is created automatically on API enablement, and the Cloud Run Admin API also relies on the Google-managed Compute Engine default service account and, for some features, the Cloud Run Runtimes service agent. Because these grants are made by the platform rather than through a consent screen, there is no per-application consent record to review. What an organisation can do is periodically audit the project's IAM policy and the service agent bindings, and disable APIs or delete unused service agents to remove standing grants. Google Cloud does not provide a consent-review workflow or a scheduled review reminder for service agents, so the six-monthly review and revocation cycle must be a customer-run process using IAM audit exports.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/service-agents",
+          "rel": "reference",
+          "title": "Service agents"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/iam/roles",
+          "rel": "reference",
+          "title": "Cloud Run IAM roles"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "8359bd07-b53a-409c-9f64-29caba6107b8",
+      "status": "partial",
+      "statement": "Cloud Run supports per-service and per-job identity: each service or job runs as a user-managed service account that you specify, and the default Compute Engine service account is used only if you do not set one. Distinct service accounts per environment are therefore achievable and are the documented recommendation, and IAM bindings on those accounts can be scoped so a staging identity holds no roles in production projects. However, the Cloud Run Admin API does not enforce uniqueness. It will accept the same service account for every service in every environment, and it will accept the default service account. Nothing in the API prevents a developer from reusing a production service account in a test deployment, and nothing prevents a shared service account key from being used across environments. Enforcement must come from organisation policy constraints (such as disabling service account key creation), IAM deny policies, or a policy-as-code check in your deployment pipeline. Note also that the deployer's own credentials are separate from the runtime identity; the API does not constrain who may deploy with which identity beyond IAM. So the mechanism exists and is well documented, but the guarantee of uniqueness across environments is a customer process, not a service capability.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/best-practices-service-accounts",
+          "rel": "reference",
+          "title": "Best practices for using service accounts"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/deny-overview",
+          "rel": "reference",
+          "title": "IAM deny policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Configuring service identity for Cloud Run"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "7eb5bb2e-c343-4f35-9db8-ff525db7aba4",
+      "status": "partial",
+      "statement": "Cloud Run does not issue long-lived static credentials to workloads by default: the runtime identity is a service account whose credentials are obtained through the metadata server as short-lived tokens. The static-credential risk sits with what the customer attaches: user-managed service account keys, secrets mounted as environment variables or volumes from Secret Manager, and any third-party credentials in container images. Google Cloud documents key expiry and rotation for user-managed keys and provides IAM key-age and key-creation audit signals, but it does not automatically revoke keys or secrets when a workload stops using them. Revocation of unused keys, secret versions and stale service accounts is an administrator action, supported by IAM and Secret Manager tooling and by disabling the API, which removes the associated service agent's access.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/key-rotation",
+          "rel": "reference",
+          "title": "Key rotation"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Cloud Run service identity"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "16c5844b-60b4-4d08-beb5-8dec8b654629",
+      "status": "partial",
+      "statement": "The Cloud Run Admin API has no session or refresh-token model of its own; authentication artefacts belong to Google identity and IAM. Revoking a user's OAuth tokens and refresh tokens through the IAM token revocation facility invalidates their existing authorisation grants, and deleting or disabling a compromised service account key removes that credential. However, revocation is not automatically triggered by credential reset, re-enrolment, device compliance loss or risky sign-in signals within this API: it must be invoked, typically by an administrator or by automation reacting to those events. Short-lived access tokens already issued may remain valid until they expire, and Google Cloud does not provide a per-service switch that forces re-authentication for Cloud Run Admin API calls specifically. Device compliance and high-risk sign-in detection are functions of endpoint management and identity protection products, not of this API, so end-to-end coverage of the control requires those services plus a customer-built revocation workflow.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/keys-disable-enable",
+          "rel": "reference",
+          "title": "Disabling and enabling service account keys"
+        },
+        {
+          "href": "https://cloud.google.com/iam/docs/revoke-tokens",
+          "rel": "reference",
+          "title": "Revoking OAuth tokens"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "e0497665-4f2e-4166-9ca9-2f87699f0ce2",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a control-plane API for managing Cloud Run services; it holds no backup store of its own, so immutability has to come from the storage layer you choose. Cloud Storage buckets used as a backup target support Bucket Lock, which applies a retention policy that cannot be shortened or removed once locked, and object retention with event-based holds, giving a technically enforced write-once window. Cloud Run service configuration can also be exported to a bucket under that lock. The gap is that Cloud Run's own soft delete of deleted services is a fixed, short recovery window that the customer cannot extend or lock, so it is not an immutability mechanism. Immutability is therefore only as strong as the bucket configuration you build and verify, not a property of the API itself.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/storage/docs/bucket-lock",
+          "rel": "reference",
+          "title": "Bucket Lock and retention policies"
+        },
+        {
+          "href": "https://cloud.google.com/storage/docs/object-holds",
+          "rel": "reference",
+          "title": "Object holds"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "62fe5a18-018a-4d9c-a80a-9c15f6834ad1",
+      "status": "partial",
+      "statement": "Cloud Run Admin API writes admin activity and data access audit logs to Cloud Logging automatically; audit logs are immutable once written and can be routed via log sinks to a destination project or Cloud Storage bucket with retention and bucket lock, and Cloud Logging buckets support configurable retention. Cloud Run also emits request logs and system event logs for services. However, the service itself does not centrally collect logs from the workloads it runs: application logs are only captured if the container writes to stdout/stderr or the Cloud Logging client library, and logs from other systems must be aggregated separately. Protection against modification or deletion and retention are properties of the chosen sink destination and its IAM and bucket-lock configuration, not of the Cloud Run Admin API. Central collection, tamper resistance and retention therefore depend on customer-configured sinks, destination projects and retention policies.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/logging/docs/buckets",
+          "rel": "reference",
+          "title": "Log buckets and retention"
+        },
+        {
+          "href": "https://cloud.google.com/logging/docs/export/configure_export_v2",
+          "rel": "reference",
+          "title": "Route logs to supported destinations"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "d736074f-ef9f-4d10-9e37-7432bf5d14ff",
+      "status": "partial",
+      "statement": "Cloud Run Admin API writes admin-activity audit logs for control-plane changes (service create/update/delete, IAM policy changes, revision and traffic changes) and Cloud Run services emit request logs and platform metrics; these can be routed to Cloud Logging, turned into log-based metrics, and alerted on with Cloud Monitoring alerting policies. Security Command Center's Event Threat Detection and anomaly detectors surface findings on the project, including suspicious IAM grants and unusual API activity, and findings can be exported to Pub/Sub for ticketing. VPC Flow Logs are not produced by Cloud Run itself: they only exist for traffic through a Serverless VPC Access connector or Direct VPC egress subnet, so east-west and egress flows can be observed but ingress to the service endpoint cannot. Nothing in the service analyses events for you in a timely manner; detection logic, triage and response are customer-built. Log-based metrics are aggregated counters, not behavioural analytics, and Cloud Run request logs do not by default record caller identity for every request.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/security-command-center/docs/concepts-event-threat-detection-overview",
+          "rel": "reference",
+          "title": "Event Threat Detection overview"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/flow-logs",
+          "rel": "reference",
+          "title": "VPC Flow Logs"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "ce729c64-8b66-4167-9c66-4680a5c826b8",
+      "status": "partial",
+      "statement": "Baselines for identity and privileged access can be built from Cloud Run Admin API audit logs (who changed which service, revision, IAM binding or ingress setting, and when) and from Cloud Logging and Cloud Monitoring metrics on request volume, latency, error rates and instance counts. Cloud Run does not maintain a baseline for you: there is no native behavioural profiling of callers, no per-identity access baseline, and no anomaly scoring on request patterns. Remote access baselines are largely out of scope because Cloud Run has no interactive sessions or hosts to log into; the nearest equivalent is tracking who invokes the service and from where, which requires the customer to enable and analyse request logging and, where relevant, load balancer or VPC flow data. Security Command Center anomaly detectors provide some provider-maintained baselines for API and IAM activity at project level, but they are not tunable per service and do not cover application-level request behaviour. Establishing and maintaining the baseline is a customer process.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/monitoring/alerts",
+          "rel": "reference",
+          "title": "Cloud Monitoring alerting policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/security-command-center/docs/concepts-event-threat-detection-overview",
+          "rel": "reference",
+          "title": "Event Threat Detection overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "c4a773b9-866b-410a-8eb8-993be38b5840",
+      "status": "partial",
+      "statement": "Google does not provide a mechanism in Cloud Run Admin API to evaluate whether your detection rules are effective. What the platform offers is the raw material for that evaluation: audit logs and request logs can be replayed against candidate log-based metrics, alerting policies can be tested and their incident history reviewed in Cloud Monitoring, and Security Command Center findings can be compared against known-good activity. Threat intelligence is applied by Google inside Event Threat Detection and related detectors, so coverage improves as Google updates those detectors, but the customer cannot see or tune the intelligence used and receives no coverage report. There is no built-in detection-as-code testing, no purple-team or simulation facility specific to Cloud Run, and no feedback loop from the service. Regular evaluation, refinement and incorporation of sector threat intelligence remain customer responsibilities, supported only indirectly by the logging and monitoring primitives.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/logging/docs/logs-based-metrics",
+          "rel": "reference",
+          "title": "Log-based metrics"
+        },
+        {
+          "href": "https://cloud.google.com/monitoring/alerts",
+          "rel": "reference",
+          "title": "Alerting policies"
+        },
+        {
+          "href": "https://cloud.google.com/security-command-center/docs/concepts-event-threat-detection-overview",
+          "rel": "reference",
+          "title": "Event Threat Detection overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "5ad44ab7-dcf9-42d2-a112-d11a8012c825",
+      "status": "partial",
+      "statement": "Cloud Run services store no customer data of their own; the Admin API holds service configuration, revisions and metadata, which Google encrypts at rest by default with AES-256, and customer-managed encryption keys (Cloud KMS, including HSM-backed keys) can be applied to the service configuration and to container images in Artifact Registry. In transit, the Admin API is reachable only over HTTPS with TLS 1.2 or above, and service traffic can be forced to HTTPS with internal-only or internal-and-cloud-load-balancing ingress. The gap is that the customer cannot select or restrict the cipher suites used on the Admin API endpoint, and cannot verify the exact algorithms Google applies to its own control-plane storage; ASD-approved cryptography is therefore asserted by Google rather than configurable or evidenced by the customer. Encryption of application data held in databases or buckets reached by the service is the responsibility of those services, not Cloud Run.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/docs/security/encryption/default-encryption",
+          "rel": "reference",
+          "title": "Default encryption at rest"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/using-cmek",
+          "rel": "reference",
+          "title": "Using customer-managed encryption keys with Cloud Run"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "c4af9c58-d822-44ea-a30a-3fe0a8321e9b",
+      "status": "partial",
+      "statement": "Cloud Run Admin API is a Google-managed control-plane API (run.googleapis.com) reached over Google's front end; the customer does not own the path between their clients and that endpoint, so inspection of that leg is not something the service exposes. What the service does document is control over the data plane it creates: VPC Service Controls perimeters can enclose the Cloud Run Admin API so that calls from outside the perimeter are refused, and ingress settings (internal, internal-and-cloud-load-balancing, all) plus VPC egress settings (private-ranges-only or all-traffic, with Serverless VPC Access connectors or Direct VPC egress) constrain where a service's traffic can go. Egress firewall rules on the attached VPC network then filter that traffic, and Cloud Armor policies attached to a load balancer in front of the service inspect inbound requests. Together these give documented, enforceable boundaries and filtering between domains, but the customer must design and operate the perimeter, firewall and policy set, and the provider-side control-plane path remains outside their inspection.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/connecting-vpc",
+          "rel": "reference",
+          "title": "Connecting to a VPC network"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/supported-products",
+          "rel": "reference",
+          "title": "VPC Service Controls supported products"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "fd7a659d-3e6a-41a9-aa83-30602b80a0ee",
+      "status": "partial",
+      "statement": "Cloud Run Admin API exposes service definitions as declarative resources, so configuration can be captured as infrastructure as code and stored, versioned and restored from a repository. Deleted services are retained for a short soft-delete period and can be restored through the API during that window, which helps with accidental deletion but is not a scheduled backup regime. The API does not schedule, run or verify backups, and it has no built-in restore-testing capability. A proven regime requires you to export service definitions and any attached data (for example Cloud SQL, Filestore or Cloud Storage content used by the service) on a schedule, store them in a locked bucket, and periodically perform and record a restore into a separate project. Those processes are customer-built; the service supplies the exportable definition and the restore path, not the assurance.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/services/restore-deleted-service",
+          "rel": "reference",
+          "title": "Restoring a deleted Cloud Run service"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/managing/export-service",
+          "rel": "reference",
+          "title": "Exporting a Cloud Run service configuration"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "ab2fd9d9-cc50-46bc-a123-5b17f52dec5a",
+      "status": "implemented",
+      "statement": "Cloud Run Admin API access is governed entirely by IAM, so least privilege can be expressed with the predefined roles that map to distinct capabilities: roles/run.viewer for read-only inspection, roles/run.developer for deploying and updating services and revisions, roles/run.invoker for calling services, and roles/run.admin for full control including IAM policy changes. Bindings can be made at organisation, folder, project, service or even revision level, so a team can be granted rights over one service rather than the whole project. Custom roles can be built from the run.* permission set where predefined roles are too broad. IAM Conditions can narrow a binding by resource name, request time window or request attributes, and deny policies can block specific high-risk permissions even where a broader allow exists. Note that the API's own surface is control-plane only; runtime access to the deployed workload is a separate concern. Whether the resulting bindings are minimal in practice depends on the customer's role design and periodic review.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/iam/docs/deny-overview",
+          "rel": "reference",
+          "title": "Deny policies"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/iam",
+          "rel": "reference",
+          "title": "Cloud Run access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/iam/roles",
+          "rel": "reference",
+          "title": "Cloud Run IAM roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "23f3a3de-cdb7-4bd6-9bfc-870b2937437c",
+      "status": "partial",
+      "statement": "Cloud Run services are reachable only through their HTTPS endpoint, and the Admin API itself is a Google-managed control plane with no customer-addressable network surface. Ingress settings on a Cloud Run service (all, internal, internal-and-cloud-load-balancing) restrict where requests may originate, and internal-only ingress combined with a VPC network, Private Service Connect or an internal Application Load Balancer keeps traffic off the public internet. Serverless VPC access or Direct VPC egress controls the outbound path, and VPC firewall rules plus egress firewall policies govern that traffic. However, Cloud Run does not provide zone-based segmentation of the service itself: there are no customer-defined network zones inside the runtime, no per-zone firewall, and no native inspection of east-west traffic between services. Achieving zoned segmentation requires the customer to design separate projects, VPCs and load balancers per trust level and to route inter-zone traffic through controlled paths such as PSC endpoints and firewall-governed subnets. Monitoring of allowed and denied flows depends on VPC Flow Logs and firewall logging, which the customer must enable.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/connecting-vpc",
+          "rel": "reference",
+          "title": "Direct VPC egress and Serverless VPC Access"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/firewalls",
+          "rel": "reference",
+          "title": "VPC firewall rules"
+        },
+        {
+          "href": "https://cloud.google.com/vpc/docs/private-service-connect",
+          "rel": "reference",
+          "title": "Private Service Connect"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Cloud Run Admin API is the control-plane API used to create, configure and deploy Cloud Run services, jobs and revisions. From an Australian regulatory view, the applicable controls are mostly ISM (ACSC) control-plane and identity controls, plus Privacy Act/APP 11 obligations where workloads handle personal information, and SOCI Act and APRA CPS 234 obligations on the consuming organisation. The API itself supports these through IAM, audit logging, VPC Service Controls, CMEK and organisation policy, but it does not itself satisfy any control; the organisation must configure and evidence it. Note the API is a management surface, so most controls apply to who can call it and what they can change.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/securing/managing-access",
+          "rel": "reference",
+          "title": "Cloud Run access control"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Cloud Run service identity"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/using-vpc-service-controls",
+          "rel": "reference",
+          "title": "Cloud Run and VPC Service Controls"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/cmek",
+          "rel": "reference",
+          "title": "Cloud Run customer-managed encryption keys"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "The Cloud Run Admin API is the control-plane interface for Cloud Run: it creates, configures, deploys and deletes services, revisions, jobs, worker pools and domain mappings, and exposes IAM policy and configuration reads. It is not the data plane that serves your traffic. It is typically used with Artifact Registry, Cloud Build, Cloud Logging/Monitoring, Cloud Load Balancing, Secret Manager, VPC networks and Cloud IAM. Hardening centres on IAM least privilege and separation of deploy versus invoke roles, disabling or restricting the default compute service account, org policy constraints, VPC Service Controls perimeters, audit logging, and network controls such as ingress restrictions, internal-only load balancers and IAP. Note that the API's own capabilities support these controls; they do not by themselves demonstrate that a deployment meets any ISM control.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/reference/rest",
+          "rel": "reference",
+          "title": "Cloud Run Admin API reference"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/service-identity",
+          "rel": "reference",
+          "title": "Cloud Run service identity"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/ingress",
+          "rel": "reference",
+          "title": "Cloud Run ingress settings"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/securing/managing-access",
+          "rel": "reference",
+          "title": "Cloud Run access control with IAM"
+        },
+        {
+          "href": "https://cloud.google.com/vpc-service-controls/docs/overview",
+          "rel": "reference",
+          "title": "VPC Service Controls overview"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/audit-logging",
+          "rel": "reference",
+          "title": "Cloud Run audit logging"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "The Cloud Run Admin API is the control-plane API used to create, configure and manage Cloud Run services, revisions and jobs; it is not the data plane that serves your traffic. Google's Cloud Run SLA covers the serving of requests by Cloud Run services and jobs, not the Admin API's own availability, so you should not treat it as an SLA for management operations. There is no published RTO or RPO for the Admin API, and no documented cross-region failover for the control plane. For ISM availability and disaster recovery planning, treat the Admin API as a dependency with no contractual recovery commitment: keep service configuration as code, and rely on multi-region Cloud Run deployments for workload availability.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/sla",
+          "rel": "reference",
+          "title": "Cloud Run SLA"
+        },
+        {
+          "href": "https://cloud.google.com/terms/service-terms",
+          "rel": "reference",
+          "title": "Google Cloud Service Terms"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/reference/rest",
+          "rel": "reference",
+          "title": "Cloud Run Admin API reference"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Cloud Run Admin API is a control-plane API and is free to call; the cost driver is the Cloud Run services it manages. Cost levers: set min-instances to zero so idle capacity is released (min-instances>0 bills idle CPU/memory); cap max-instances to bound scale-out; use request-based billing and CPU throttling outside requests; set per-project and per-region quota limits on the Admin API and on Cloud Run resources to cap runaway deployments; and attach Cloud Billing budgets with Pub/Sub alerts (budgets alert, they do not stop spend). Security implications: min-instances=0 adds cold-start latency and can affect availability targets; low max-instances risks DoS via saturation; quota changes need controlled IAM (roles/cloudquotas.admin) and audit logging; budgets need least-privilege Pub/Sub publishing.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/min-instances",
+          "rel": "reference",
+          "title": "Configure minimum instances"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/max-instances",
+          "rel": "reference",
+          "title": "Configure maximum instances"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/billing-settings",
+          "rel": "reference",
+          "title": "Configure billing settings (request-based vs instance-based)"
+        },
+        {
+          "href": "https://cloud.google.com/run/quotas",
+          "rel": "reference",
+          "title": "Cloud Run quotas and limits"
+        },
+        {
+          "href": "https://cloud.google.com/docs/quotas/view-manage",
+          "rel": "reference",
+          "title": "View and manage quotas"
+        },
+        {
+          "href": "https://cloud.google.com/billing/docs/how-to/budgets",
+          "rel": "reference",
+          "title": "Create and manage budgets"
+        },
+        {
+          "href": "https://cloud.google.com/billing/docs/how-to/budget-scenarios",
+          "rel": "reference",
+          "title": "Budget alert notifications via Pub/Sub"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "The Cloud Run Admin API is a control-plane API for managing services, revisions, jobs and IAM, so \"performance\" splits into two things: the rate at which you can drive management operations, and the runtime performance of the workloads it deploys. For the control plane, quota increases on read/write requests per minute, batching and caching of describe/list calls, and spreading automation across regions are the main levers; Cloud Run's own API has no client-side tuning knobs beyond standard Google API behaviours (exponential backoff on 429/503, page-size control on list calls). For workload throughput, the Admin API exposes concurrency, CPU and memory limits, CPU always-allocated vs throttled, minimum instances, startup CPU boost, execution environment (first vs second generation), HTTP/2 and gRPC, request timeouts, and for jobs parallelism, task count and task timeout. Security implications: raising concurrency widens the blast radius of a single instance and can weaken per-request isolation; minimum instances keep warm capacity that is billed and always running, so they need the same patching and network controls as any always-on host; CPU always-allocated removes throttling that otherwise limits background activity; ingress and VPC egress settings, not performance flags, are what constrain exposure, and any quota increase should be paired with IAM least privilege and audit logging so that a higher write ceiling does not become a faster path to destructive change.",
+      "links": [
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/concurrency",
+          "rel": "reference",
+          "title": "Configure concurrency"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/cpu-allocation",
+          "rel": "reference",
+          "title": "CPU allocation"
+        },
+        {
+          "href": "https://cloud.google.com/run/docs/configuring/min-instances",
+          "rel": "reference",
+          "title": "Minimum instances"
+        },
+        {
+          "href": "https://cloud.google.com/run/quotas",
+          "rel": "reference",
+          "title": "Cloud Run quotas and limits"
+        },
+        {
+          "href": "https://cloud.google.com/apis/design/errors#error_retries",
+          "rel": "reference",
+          "title": "Retrying Google API calls"
+        }
+      ]
+    }
+  }
+}

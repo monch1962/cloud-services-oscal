@@ -44,6 +44,8 @@ data/
   gcp/service-descriptions.json
   gcp/prowler-checks.json          vendored Prowler GCP checks (116)
   gcp/steampipe-controls.json      vendored Steampipe GCP policy bundle (203)
+  <provider>/assessment-prompts.json   authored prompts + ISM control mapping
+  <provider>/assessment-results/       committed LLM assessment output, one file per service
   ism/ISM_catalog.json             vendored ACSC ISM OSCAL catalogue (CC BY 4.0)
   ism/controls.json                flat id index extracted from it (scripts/extract_ism.py)
   ism/NOTICE-ism-oscal, LICENSE-*  upstream licence and attribution for the ISM
@@ -63,9 +65,10 @@ scripts/
   regenerate_kubernetes.py         deterministic regenerator (Kubernetes)
   check_gate.py                    multi-provider freshness + validity + coverage gate
   extract_ism.py                   deterministic id index from the vendored ISM
+  check_docs.py                    guard: docs name real scripts, flags and paths
   refresh_services.py              fetch live service lists, report drift (AWS/Azure/GCP)
   stage_services_if_changed.py     stage a service refresh only when it really changed
-  assess-with-llm.py               LLM assessment of AWS services against ACSC ISM controls
+  assess-with-llm.py               LLM assessment of AWS/Azure/GCP services against ACSC ISM
 ```
 
 The scaffolds are generated, not hand-authored. Each
@@ -73,6 +76,10 @@ The scaffolds are generated, not hand-authored. Each
 everything in `data/` and `scripts/` exists so it can be reproduced and verified.
 
 ## What each scaffold contains
+
+The procedure for adding, changing or removing any of this content — every source
+type, the invariants, and what each gate failure means — is
+[`docs/control-implementations.md`](docs/control-implementations.md).
 
 Every provider follows the same rules: one OSCAL `service` component per cloud
 service, with a deterministic `uuid` (sha256 of the service slug, forced to v4
@@ -85,9 +92,13 @@ provider, enforced by the gate.
 
 ## Coverage at a glance
 
+Counts are as at the last regeneration; an assessed service adds 46 requirements,
+or 49 if it is a data store in `data/<provider>/database-services.json`, without
+changing the component or covered-service counts.
+
 | Catalogue | Components | With controls | Requirements | Sources |
 |---|---|---|---|---|
-| **AWS** | 455 | **102** (22%) | 1,162 | Security Hub, Prowler |
+| **AWS** | 455 | **102** (22%) | 1,260 | Security Hub, Prowler, ACSC ISM |
 | **Azure** | 300 | **87** (29%) | 1,127 | PSRule for Azure, Prowler, Azure Policy |
 | **GCP** | 186 | **19** (10%) | 315 | Prowler, Steampipe |
 | **Kubernetes** | 11 | 11 | 138 | CIS v2.0 via kube-bench, NSA/CISA, OWASP |
@@ -107,26 +118,32 @@ first-party subset.
 
 ## LLM-driven security assessment (against the ACSC ISM)
 
-The third source of controls is an LLM assessment of each AWS service against the
-**ACSC Information security manual**, vendored in `data/ism/` from
-`https://www.cyber.gov.au/ism/oscal` (CC BY 4.0, attributed). The ISM is the only
+The third source of controls is an LLM assessment of each cloud service — AWS,
+Azure and GCP — against the **ACSC Information security manual**, vendored in
+`data/ism/` from `https://www.cyber.gov.au/ism/oscal` (CC BY 4.0, attributed). The ISM is the only
 reference set this repository treats as an external control catalogue authored
 neither by a cloud vendor nor by us — which is what makes an LLM statement
 against it a citable claim rather than an invention (D4).
 
 `scripts/assess-with-llm.py`:
 
-- **Maps 16 of its 21 prompts to 49 distinct ISM controls** in the authored
-  `data/aws/assessment-prompts.json`; the other 5 (overview, SLA, cost,
-  performance, regulatory context) are not controls and produce remarks
+- **Maps 16 of its 21 prompts to 49 distinct ISM controls** in an authored
+  `data/<provider>/assessment-prompts.json`; the other 5 (overview, SLA, cost,
+  performance, regulatory context) are not controls and produce remarks.
+  All three providers share the 21 prompt identities and the mapping, so results
+  are comparable control for control; only the mechanism text differs
+- **Selects with `--require-vendor-controls`** to work on services that already
+  carry vendor evidence — 102 of 455 on AWS, 87 of 300 on Azure, 19 of 186 on GCP
 - **May only cite ids it was given** — the candidate set is the prompt's mapped
   controls, an invented id is discarded, and `check_gate.py` re-verifies every
   cited id against the vendored catalogue
-- **Records a status per control** (`supported` / `partial` / `not-supported`):
-  most ISM controls are obligations on the organisation, so `partial` is the
-  normal, honest answer for a managed service
+- **Records an OSCAL `implementation-status` per control** (`implemented` /
+  `partial` / `planned` / `alternative` / `not-applicable`, plus a documented
+  `not-supported` extension): most ISM controls are obligations on the
+  organisation, so `partial` is the normal, honest answer for a managed service
 - **Writes a source file, not an edit** — results land in
-  `data/aws/assessment-results/<slug>.json` and `regenerate_aws.py` composes them,
+  `data/<provider>/assessment-results/<slug>.json` and that provider's
+  regenerator composes them,
   so the freshness invariant survives and an interrupted run cannot corrupt the
   catalogue
 - **Is resumable and budgeted**, one call per prompt per service (~21 per service)
@@ -292,7 +309,9 @@ visible. Prowler's 11 `vpc` checks are attributed to `ec2`, which owns the VPC A
 
 ## Azure control content (read this)
 
-Azure draws on two sources, each a separate control-implementation:
+Azure draws on three sources, each a separate control-implementation (and a
+fourth, the ACSC ISM assessment, wherever one has been run — see
+[`docs/control-implementations.md`](docs/control-implementations.md)):
 
 **Microsoft PSRule for Azure** — `Azure/PSRule.Rules.Azure` (**MIT**) carries a
 stable `ref` per rule (`AZR-000005`), a one-line synopsis and the ARM resource
@@ -415,6 +434,20 @@ assessment, never a certification.
 
 ## Reproduce and verify
 
+**One-time setup first** — every command below runs from this virtualenv, so
+creating it afterwards is the first thing a reader would trip over. Use a
+**Python 3.10 or newer** interpreter: the regenerators use `X | None`
+annotations, and the macOS system `python3` is 3.9, which rejects them (it fails
+on `regenerate_kubernetes.py` and on `guard_uuid_stability.py`).
+
+```bash
+python3 -V                          # must print 3.10 or newer — check before going on
+python3 -m venv .venv
+.venv/bin/pip install jsonschema regex
+```
+
+Then, from the repository root:
+
 ```bash
 # Regenerate each provider's scaffold from its committed title map (deterministic;
 # GCP: --refresh refetches the live discovery set to resync the title map):
@@ -424,26 +457,26 @@ assessment, never a certification.
 .venv/bin/python scripts/regenerate_kubernetes.py
 
 # Gate the vendored ISM extraction, then all four providers: freshness +
-# official-schema validity + unique titles + description coverage (where a
-# description map exists) + pinned OSCAL version, plus the ISM id-resolution
-# and ISM-prose-leak checks bounds on assessment content:
-.venv/bin/python scripts/check_gate.py       # every line must be PASS
+# official-schema validity + unique titles + title sanity + description coverage
+# (where a description map exists) + pinned OSCAL version, plus the ISM
+# id-resolution and ISM-prose-leak checks that bound assessment content.
+# Every line must be PASS; docs/control-implementations.md says what each
+# failure means and how to fix it.
+.venv/bin/python scripts/check_gate.py
 
 # Guard: prove wording-only edits NEVER move control UUIDs (runs in CI too):
 .venv/bin/python scripts/guard_uuid_stability.py
+
+# Guard: prove the documentation still names real scripts, flags and paths:
+.venv/bin/python scripts/check_docs.py
 ```
 
-First run needs a virtualenv for `jsonschema` and `regex` (the OSCAL schema's
-`\p{L}` patterns require the `regex` engine; see the Kubernetes note above):
+Regenerating also maintains `published`, `last-modified` and `version`: they come
+from `data/<provider>/document-metadata.json`, and the script bumps the version and
+moves both dates only when the content actually changed — a no-op run stays
+byte-identical. See `docs/control-implementations.md`.
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install jsonschema regex
-```
-
-Use a **Python 3.10 or newer** interpreter. The regenerators use `X | None`
-annotations and the macOS system `python3` is 3.9, which rejects them. For the
-assessment tool rather than the gate, install the full pinned set from
+For the assessment tool rather than the gate, install the full pinned set from
 `scripts/requirements.txt` instead (its header names the direct dependencies).
 
 The gate fetches the official NIST OSCAL 1.2.3 `oscal_component_schema.json` on

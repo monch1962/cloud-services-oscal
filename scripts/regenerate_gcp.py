@@ -34,13 +34,29 @@ PROWLER_PATH = REPO_ROOT / "data" / "gcp" / "prowler-checks.json"
 PROWLER_REF = "../data/gcp/prowler-checks.json"
 STEAMPIPE_PATH = REPO_ROOT / "data" / "gcp" / "steampipe-controls.json"
 STEAMPIPE_REF = "../data/gcp/steampipe-controls.json"
+ASSESSMENTS_DIR = REPO_ROOT / "data" / "gcp" / "assessment-results"
+ISM_REF = "../data/ism/ISM_catalog.json"
 OUT_PATH = REPO_ROOT / "gcp" / "gcp-services.component-definition.oscal.json"
+
+# Labels for the descriptive assessment prompts, rendered into component remarks.
+# The same five across providers, so the remarks read identically everywhere.
+NOTES_TITLES = {
+    "service_overview": "Service overview",
+    "service_levels": "Service levels",
+    "cost_control": "Cost control",
+    "performance": "Performance",
+    "regulatory_controls": "Regulatory context",
+}
 
 DISCOVERY_URL = "https://www.googleapis.com/discovery/v1/apis"
 
 # Snapshot date of the committed catalogue (matches data/<provider>/service-titles.json).
 # Fixed so regeneration is byte-identical on any machine/day (CI runs in UTC).
-SNAPSHOT_DATE = "2026-12-03"
+SNAPSHOT_DATE = "2026-12-03"          # seed only; the live values are in the sidecar
+DEFAULT_VERSION = "0.1.0"
+META_PATH = REPO_ROOT / "data" / "gcp" / "document-metadata.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import document_metadata  # noqa: E402 - local helper, path set above
 
 # Entries that link to cloud.google.com but are not cloud platform services.
 _REMOVE = {"playgrouping", "ces", "libraryagent", "cloudchannel", "jobs"}
@@ -239,6 +255,102 @@ def build_steampipe_ci(slug: str, items: list) -> dict:
     }
 
 
+def assessment_results() -> dict[str, dict]:
+    """slug -> committed LLM assessment result (data/gcp/assessment-results/).
+
+    Written by scripts/assess-with-llm.py --provider gcp. Absent until an
+    assessment has been run, which is not an error.
+    """
+    out: dict[str, dict] = {}
+    if not ASSESSMENTS_DIR.exists():
+        return out
+    for path in sorted(ASSESSMENTS_DIR.glob("*.json")):
+        doc = json.loads(path.read_text())
+        out[doc["service"]["slug"]] = doc
+    return out
+
+
+def build_ism_ci(slug: str, result: dict) -> dict:
+    """Third control-implementation per service, sourced from the ACSC ISM.
+
+    Same construction as regenerate_aws.build_ism_ci: one requirement per ISM
+    control id the assessment had something to say about, with `assessed-by` and
+    `model` props keeping machine opinion distinguishable from a vendor
+    attestation. No ISM prose is reproduced — ids are cited as identifiers.
+    """
+    meta = result.get("assessment", {})
+    model = meta.get("model")
+    assessed = (meta.get("generated") or "")[:10]
+    reqs = []
+    for r in result.get("requirements", []):
+        req = {
+            "uuid": v4(f"gcp:{slug}:req:ism:{r['control-id']}"),
+            "control-id": r["control-id"],
+            "description": r["statement"],
+            "props": [
+                {"name": "source-id", "value": r["control-id"]},
+                {"name": "implementation-status", "value": r["status"]},
+                {"name": "assessed-by", "value": "llm"},
+            ],
+        }
+        if model:
+            req["props"].append({"name": "model", "value": model})
+        if assessed:
+            req["props"].append({"name": "assessed", "value": assessed})
+        for prompt_name in r.get("from", []):
+            req["props"].append({"name": "prompt", "value": prompt_name})
+        links = [l for l in r.get("links", []) if l.get("href")]
+        if links:
+            req["links"] = [
+                {k: v for k, v in {
+                    "href": l["href"],
+                    "rel": l.get("rel", "reference"),
+                    "text": l.get("title"),
+                }.items() if v}
+                for l in links
+            ]
+        reqs.append(req)
+    return {
+        "uuid": v4(f"gcp:{slug}:ci:ism"),
+        "source": ISM_REF,
+        "description": (
+            "LLM-generated assessment against ACSC ISM controls this service bears "
+            "on. Machine opinion about documented capabilities, not a Google "
+            "attestation and not evidence that any deployment satisfies a control."
+        ),
+        "implemented-requirements": reqs,
+    }
+
+
+def notes_remarks(result: dict) -> str:
+    """The descriptive prompts, rendered as component remarks (D1: not controls)."""
+    blocks = []
+    for name, label in NOTES_TITLES.items():
+        summary = ((result.get("notes") or {}).get(name) or {}).get("summary", "").strip()
+        if summary:
+            blocks.append(f"{label}: {summary}")
+    if not blocks:
+        return ""
+    return "LLM-generated assessment notes (not control claims):\n\n" + "\n\n".join(blocks)
+
+
+def notes_links(result: dict, limit: int = 10) -> list[dict]:
+    """Vendor documentation links gathered from the descriptive notes."""
+    seen, out = set(), []
+    for note in (result.get("notes") or {}).values():
+        for link in note.get("links", []):
+            href = (link.get("href") or "").strip()
+            if not href.startswith("http") or href in seen:
+                continue
+            entry = {"href": href, "rel": "reference"}
+            if link.get("title"):
+                entry["text"] = link["title"]
+            out.append(entry)
+            seen.add(href)
+    out.sort(key=lambda l: l["href"])
+    return out[:limit]
+
+
 def v4(seed: str) -> str:
     h = bytearray(hashlib.sha256(seed.encode()).digest()[:16])
     h[6] = (h[6] & 0x0F) | 0x40
@@ -246,7 +358,7 @@ def v4(seed: str) -> str:
     return str(uuid.UUID(bytes=bytes(h)))
 
 
-def _components(names, descs, prowler, steampipe) -> list[dict]:
+def _components(names, descs, prowler, steampipe, assessments) -> list[dict]:
     out = []
     for slug in sorted(names):
         comp = {
@@ -267,28 +379,42 @@ def _components(names, descs, prowler, steampipe) -> list[dict]:
         ]
         if controls:
             cis.append(build_steampipe_ci(slug, controls))
+        result = assessments.get(slug)
+        if result and result.get("requirements"):
+            cis.append(build_ism_ci(slug, result))
+        if result:
+            remarks = notes_remarks(result)
+            if remarks:
+                comp["remarks"] = remarks
+            links = notes_links(result)
+            if links:
+                comp["links"] = links
         if cis:
             comp["control-implementations"] = cis
         out.append(comp)
     return out
 
 
-def build(names: dict[str, str], descs=None, prowler=None, steampipe=None) -> dict:
+def build(names: dict[str, str], descs=None, prowler=None, steampipe=None, assessments=None) -> dict:
     if descs is None:
         descs = descriptions()
     if prowler is None:
         prowler = prowler_by_service()
     if steampipe is None:
         steampipe = steampipe_by_service()
-    now = SNAPSHOT_DATE + "T00:00:00+00:00"
+    if assessments is None:
+        assessments = assessment_results()
+    # published / last-modified / version come from the committed sidecar so the
+    # build stays reproducible; the writer path moves them (document_metadata.py).
+    meta = document_metadata.load(META_PATH, SNAPSHOT_DATE, DEFAULT_VERSION)
     return {
         "component-definition": {
             "uuid": v4("gcp-cloud-services|0.1.0"),
             "metadata": {
                 "title": "GCP Cloud Services Component Definition (scaffold)",
-                "published": now,
-                "last-modified": now,
-                "version": "0.1.0",
+                "published": meta["published"],
+                "last-modified": meta["last-modified"],
+                "version": meta["version"],
                 "oscal-version": "1.2.3",
                 "remarks": (
                     "Scaffold enumerating Google Cloud services from the official "
@@ -305,7 +431,7 @@ def build(names: dict[str, str], descs=None, prowler=None, steampipe=None) -> di
                     "certification, or live-system state."
                 ),
             },
-            "components": _components(names, descs, prowler, steampipe),
+            "components": _components(names, descs, prowler, steampipe, assessments),
         }
     }
 
@@ -314,8 +440,11 @@ def main() -> int:
     names = service_titles("--refresh" in sys.argv)
     descs = descriptions()
     missing = sorted(set(names) - set(descs))
-    doc = build(names, descs)
-    OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
+    # stamp() writes the file and moves published/last-modified/version in the
+    # sidecar when the content changed (it does not change when it did not).
+    doc = document_metadata.stamp(
+        OUT_PATH, META_PATH, lambda: build(names, descs), SNAPSHOT_DATE, DEFAULT_VERSION
+    )
     print(f"components: {len(doc['component-definition']['components'])}")
     if missing:
         print(

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Assess AWS cloud services against the ACSC ISM using an LLM.
+"""Assess cloud services against the ACSC ISM using an LLM.
 
-For each service in the AWS component-definition, runs the assessment prompts in
-`data/aws/assessment-prompts.json` and writes one file per service to
-`data/aws/assessment-results/<slug>.json`.
+For each service in a provider's component-definition, runs the assessment
+prompts in `data/<provider>/assessment-prompts.json` and writes one file per
+service to `data/<provider>/assessment-results/<slug>.json`. Providers: aws,
+azure, gcp — each with its own prompts file, results directory and progress
+file, so two providers can be assessed concurrently.
 
 Each prompt is either:
 
@@ -46,11 +48,87 @@ from pathlib import Path
 from typing import Literal
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-OSCAL_FILE = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
-PROMPTS_PATH = REPO_ROOT / "data" / "aws" / "assessment-prompts.json"
 ISM_CONTROLS_PATH = REPO_ROOT / "data" / "ism" / "controls.json"
-RESULTS_DIR = REPO_ROOT / "data" / "aws" / "assessment-results"
-PROGRESS_FILE = REPO_ROOT / ".assessment-progress.json"
+
+# Per-provider layout. AWS deliberately keeps the file names it had before the
+# provider flag existed (`.assessment-progress.json`, `data/aws/...`), so a run
+# started by an older version of this script is resumable by a newer one and two
+# providers can be assessed concurrently without sharing a progress file.
+PROVIDERS = {
+    "aws": {
+        "oscal": "aws/aws-services.component-definition.oscal.json",
+        "prompts": "data/aws/assessment-prompts.json",
+        "results": "data/aws/assessment-results",
+        "progress": ".assessment-progress.json",
+        "regenerator": "regenerate_aws.py",
+        "scoped": "data/aws/database-services.json",
+    },
+    "azure": {
+        "oscal": "azure/azure-services.component-definition.oscal.json",
+        "prompts": "data/azure/assessment-prompts.json",
+        "results": "data/azure/assessment-results",
+        "progress": ".assessment-progress.azure.json",
+        "regenerator": "regenerate_azure.py",
+        "scoped": "data/azure/database-services.json",
+    },
+    "gcp": {
+        "oscal": "gcp/gcp-services.component-definition.oscal.json",
+        "prompts": "data/gcp/assessment-prompts.json",
+        "results": "data/gcp/assessment-results",
+        "progress": ".assessment-progress.gcp.json",
+        "regenerator": "regenerate_gcp.py",
+        "scoped": "data/gcp/database-services.json",
+    },
+}
+
+# Resolved in main() from --provider; the defaults keep module-level callers sane.
+PROVIDER = "aws"
+OSCAL_FILE = REPO_ROOT / PROVIDERS["aws"]["oscal"]
+PROMPTS_PATH = REPO_ROOT / PROVIDERS["aws"]["prompts"]
+RESULTS_DIR = REPO_ROOT / PROVIDERS["aws"]["results"]
+PROGRESS_FILE = REPO_ROOT / PROVIDERS["aws"]["progress"]
+
+# The only statuses a requirement may carry, using NIST OSCAL's own vocabulary:
+# `implementation-status.state` is defined in implementation-common with the values
+# implemented | partial | planned | alternative | not-applicable. Defined here in
+# contract.control as well, because an undefined vocabulary let the model treat
+# "touches this control somehow" as partial: 77% of requirements came back partial
+# and two equivalent key-management services scored identically on two providers.
+#
+# `not-supported` is a declared extension. OSCAL has no state for "in scope for this
+# kind of service, capability absent, no compensating measure", and the schema's
+# TokenDatatype permits a token outside the enum rather than rejecting it. The
+# alternative would be claiming `alternative` (a compensating control) or
+# `not-applicable` (out of scope), both of which would be untrue. See D6.
+STATUS_VOCABULARY = (
+    "implemented",
+    "partial",
+    "planned",
+    "alternative",
+    "not-applicable",
+    "not-supported",
+)
+
+# Statuses as models phrase them, mapped to the canonical value. Only aliases of a
+# value we already allow: anything else still fails validation, loudly.
+_STATUS_ALIASES = {
+    "supported": "implemented",
+    "fully-supported": "implemented",
+    "fully-implemented": "implemented",
+    "implemented": "implemented",
+    "partially-supported": "partial",
+    "partially-implemented": "partial",
+    "partly-supported": "partial",
+    "partial": "partial",
+    "not-implemented": "not-supported",
+    "not-supported": "not-supported",
+    "unsupported": "not-supported",
+    "not-applicable": "not-applicable",
+    "n-a": "not-applicable",
+    "inapplicable": "not-applicable",
+    "alternative": "alternative",
+    "planned": "planned",
+}
 
 MODEL = "deepseek-chat"
 TEMPERATURE = 0.05
@@ -72,10 +150,13 @@ def _models():
     global _MODELS
     if _MODELS is not None:
         return _MODELS
-    from pydantic import BaseModel, ConfigDict, Field
+    from pydantic import BaseModel, ConfigDict, Field, model_validator
 
     class Link(BaseModel):
-        model_config = ConfigDict(extra="forbid")
+        # Not `forbid`: a model that volunteers a helpful extra key should not cost
+        # a whole service its assessment. Unknown keys are dropped; the fields we
+        # need are still required, and the catalogue is built from known keys only.
+        model_config = ConfigDict(extra="ignore")
 
         href: str = Field(description="Vendor documentation URL.")
         title: str | None = Field(
@@ -85,18 +166,42 @@ def _models():
     class Finding(BaseModel):
         """One implemented-requirement, for one ISM control id."""
 
-        model_config = ConfigDict(extra="forbid", populate_by_name=True)
+        model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+        @model_validator(mode="before")
+        @classmethod
+        def _normalise_status(cls, data):
+            """Accept the phrasings a model reaches for; keep the enum strict.
+
+            A response is rejected rather than coerced when it says something the
+            vocabulary cannot express, but "Partially supported" is the same answer
+            as "partial" and losing a service over the space is not diligence.
+            """
+            if isinstance(data, dict):
+                raw = data.get("status")
+                if isinstance(raw, str):
+                    key = " ".join(raw.replace("_", "-").lower().split()).replace(" ", "-")
+                    data = {**data, "status": _STATUS_ALIASES.get(key, raw)}
+            return data
 
         control_id: str = Field(
             alias="control-id",
             description="The ISM control id, copied verbatim from the candidates supplied.",
         )
-        status: Literal["supported", "partial", "not-supported"] = Field(
+        status: Literal[
+            "implemented", "partial", "planned", "alternative", "not-applicable", "not-supported"
+        ] = Field(
             description=(
-                "supported: the service has a documented mechanism that satisfies the "
-                "control. partial: a mechanism exists but the control depends on "
-                "configuration or other services. not-supported: the service offers no "
-                "mechanism for this control."
+                "OSCAL implementation-status. Apply strictly. implemented: a documented "
+                "native mechanism satisfies the control once enabled, with nothing left to "
+                "another service. partial: the mechanism covers part of the control only, or "
+                "only with another service or a customer-built process. planned: the vendor "
+                "documents the capability as forthcoming and it does not work today. "
+                "alternative: the control is met, but by a different mechanism than the one "
+                "it names. not-applicable: the control's subject matter (database contents, "
+                "backups, sessions, operating systems) does not exist in this service — say "
+                "what is missing, never reach for an analogy. not-supported: in scope for "
+                "this kind of service, no mechanism and no compensating measure exists."
             )
         )
         statement: str = Field(
@@ -112,14 +217,14 @@ def _models():
         )
 
     class ControlResponse(BaseModel):
-        model_config = ConfigDict(extra="forbid")
+        model_config = ConfigDict(extra="ignore")
 
         findings: list[Finding] = Field(
             description="One finding per ISM control id you can speak to."
         )
 
     class NoteResponse(BaseModel):
-        model_config = ConfigDict(extra="forbid")
+        model_config = ConfigDict(extra="ignore")
 
         summary: str = Field(
             description="50-120 words answering the question. Own words, no markdown."
@@ -176,9 +281,10 @@ _SLUG_BY_UUID: dict[str, str] = {}
 
 
 def build_slug_index(names: dict[str, str]) -> None:
+    """uuid -> slug, using each regenerator's component seed (`<provider>:<slug>`)."""
     _SLUG_BY_UUID.clear()
     for slug in names:
-        _SLUG_BY_UUID[v4("aws:" + slug)] = slug
+        _SLUG_BY_UUID[v4(f"{PROVIDER}:{slug}")] = slug
 
 
 def has_vendor_controls(component: dict) -> bool:
@@ -195,6 +301,11 @@ def has_vendor_controls(component: dict) -> bool:
 
 
 def load_prompts() -> dict:
+    if not PROMPTS_PATH.exists():
+        sys.exit(
+            f"missing {PROMPTS_PATH.relative_to(REPO_ROOT)} — each provider needs its "
+            "own prompts file (control mapping is provider-specific)"
+        )
     doc = json.loads(PROMPTS_PATH.read_text())
     names = {p["name"] for p in doc["prompts"]}
     if len(names) != len(doc["prompts"]):
@@ -207,6 +318,17 @@ def load_prompts() -> dict:
         if p["kind"] == "descriptive" and p["control-ids"]:
             sys.exit(f"prompt {p['name']}: a descriptive prompt must not map control ids")
     return doc
+
+
+def load_scoped_slugs(path: Path) -> set[str]:
+    """Slugs a scoped prompt applies to — see data/<provider>/database-services.json.
+
+    A missing file means no service qualifies, which is the safe direction: the
+    scoped controls are then recorded for no service rather than for all of them.
+    """
+    if not path.exists():
+        return set()
+    return set(json.loads(path.read_text()).get("slugs", []))
 
 
 def load_ism_index() -> dict[str, dict]:
@@ -241,19 +363,43 @@ def clean_links(raw_links: list) -> list[dict]:
 # ---------------------------------------------------------------------- assessment
 
 def _invoke_structured(llm, schema, messages):
-    """Call the model with a schema, tolerating providers that lack json_schema.
+    """Call the model with a schema, retrying before falling back.
 
-    DeepSeek's documented route is tool calling; the schema-as-response-format
-    route is newer and not offered by every endpoint, so fall back rather than
-    losing an assessment over transport details.
+    Tool calling is DeepSeek's documented route and the one that works. It fails
+    occasionally — 3 times in 46 services on the first real batches — so it gets
+    a second attempt before anything else.
+
+    The JSON-mode fallback needs the word "json" somewhere in the conversation:
+    DeepSeek rejects `response_format: json_object` with HTTP 400 otherwise, and
+    these prompts deliberately do not ask for JSON (the schema does that), so the
+    fallback appends an instruction naming it. Without that, the fallback could
+    never succeed and its 400 masked the real first error.
     """
-    last_error = None
-    for method in ("function_calling", "json_mode"):
+    attempts: list[tuple[str, list[dict]]] = [
+        ("function_calling", messages),
+        ("function_calling", messages),
+        ("function_calling", messages),
+        # The fallback must carry the schema: JSON mode only guarantees a JSON
+        # object, and without the shape the model invents one of its own
+        # (service/requirement/controls/summary), which then fails to parse and
+        # buries the real error under a second, unrelated one.
+        ("json_mode", messages + [{"role": "user", "content":
+            "Return a single json object matching this schema exactly, with no "
+            f"additional keys: {json.dumps(schema.model_json_schema(), separators=(',', ':'))}"}]),
+    ]
+    errors: list[str] = []
+    for method, msgs in attempts:
         try:
-            return llm.with_structured_output(schema, method=method).invoke(messages)
+            result = llm.with_structured_output(schema, method=method).invoke(msgs)
+            # A tool-capable endpoint can answer with no tool call at all. That is
+            # a failed attempt, not a result: returning None here surfaced three
+            # services later as "'NoneType' object has no attribute 'findings'".
+            if result is not None:
+                return result
+            errors.append(f"{method}: empty structured response")
         except Exception as e:  # noqa: BLE001 - transport-capability probe
-            last_error = e
-    raise RuntimeError(f"structured output unavailable: {last_error}")
+            errors.append(f"{method}: {type(e).__name__}: {e}")
+    raise RuntimeError("structured output unavailable — " + " | ".join(errors))
 
 
 def control_prompt_text(prompt: dict, service: str, candidates: dict[str, dict]) -> str:
@@ -361,13 +507,23 @@ def assess_note(llm, prompt: dict, service: str, dry_run: bool) -> dict:
     }
 
 
-def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict, dry_run: bool) -> tuple[list, dict, int]:
-    """Run every prompt for one service. Returns (requirements, notes, calls)."""
+def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict, dry_run: bool,
+                   scoped_slugs: set[str] | None = None) -> tuple[list, dict, int]:
+    """Run every prompt for one service. Returns (requirements, notes, calls).
+
+    A prompt carrying `applies-to` runs only for the slugs listed for that scoped
+    set; for every other service the control is not asked, and no requirement is
+    recorded, because a requirement asserts that the service bears on the control.
+    """
     merged: dict[str, dict] = {}
     notes: dict[str, dict] = {}
     calls = 0
 
     for prompt in prompts["prompts"]:
+        scope = prompt.get("applies-to")
+        if scope and slug not in (scoped_slugs or set()):
+            print(f"  · {prompt['name']} (not asked: {scope})")
+            continue
         print(f"  · {prompt['name']}")
         if prompt["kind"] == "control":
             findings = assess_control(llm, prompt, service, candidates, dry_run)
@@ -377,7 +533,7 @@ def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict
                     cid,
                     {
                         "control-id": cid,
-                        "uuid": v4(f"aws:{slug}:req:ism:{cid}"),
+                        "uuid": v4(f"{PROVIDER}:{slug}:req:ism:{cid}"),
                         "status": finding["status"],
                         "statement": finding["statement"],
                         "links": finding["links"],
@@ -402,13 +558,29 @@ def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict
 
     requirements = list(merged.values())
     for r in requirements:
+        if r["status"] not in STATUS_VOCABULARY:
+            sys.exit(
+                f"{r['control-id']} came back with status {r['status']!r}, which is not one of "
+                f"{', '.join(STATUS_VOCABULARY)}. Fix the contract in the prompts file; do not "
+                "widen the vocabulary to fit one answer."
+            )
         r["from"] = sorted(set(r["from"]))
         r["links"].sort(key=lambda l: l["href"])
     requirements.sort(key=lambda r: r["control-id"])
     return requirements, notes, calls
 
 
-_STATUS_RANK = {"supported": 0, "partial": 1, "not-supported": 2}
+# Higher wins when two prompts map to one control. not-applicable ranks lowest so a
+# prompt that found the control out of scope can never override one that judged it;
+# not-supported ranks highest because a settled absence is the conservative answer.
+_STATUS_RANK = {
+    "not-applicable": 0,
+    "implemented": 1,
+    "partial": 2,
+    "alternative": 3,
+    "planned": 4,
+    "not-supported": 5,
+}
 
 
 # --------------------------------------------------------------------- persistence
@@ -460,7 +632,7 @@ def result_document(slug: str, component: dict, prompts: dict, requirements: lis
                 "url": prompts["ism"]["url"],
                 "licence": prompts["ism"]["licence"],
             },
-            "prompts-file": "data/aws/assessment-prompts.json",
+            "prompts-file": str(PROMPTS_PATH.relative_to(REPO_ROOT)),
             "statement": (
                 "LLM opinion about what the service's documented capabilities can support. "
                 "Not a vendor attestation, not an assessment of any live deployment, and "
@@ -493,9 +665,16 @@ def git_commit(paths: list[Path], message: str) -> bool:
 # ----------------------------------------------------------------------------- main
 
 def main() -> int:
-    global CONTEXT
+    global CONTEXT, PROVIDER, OSCAL_FILE, PROMPTS_PATH, RESULTS_DIR, PROGRESS_FILE
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--provider",
+        choices=sorted(PROVIDERS),
+        default="aws",
+        help="Catalogue to assess (default aws). Each provider has its own prompts "
+        "file, results directory and progress file.",
+    )
     parser.add_argument("--max-calls", type=int, default=LLM_CALL_BUDGET)
     parser.add_argument("--only-service", default=None, help="Substring of a service title")
     parser.add_argument("--dry-run", action="store_true", help="No model calls; placeholder output")
@@ -516,6 +695,13 @@ def main() -> int:
         "control-implementation",
     )
     args = parser.parse_args()
+
+    PROVIDER = args.provider
+    cfg = PROVIDERS[PROVIDER]
+    OSCAL_FILE = REPO_ROOT / cfg["oscal"]
+    PROMPTS_PATH = REPO_ROOT / cfg["prompts"]
+    RESULTS_DIR = REPO_ROOT / cfg["results"]
+    PROGRESS_FILE = REPO_ROOT / cfg["progress"]
 
     prompts = load_prompts()
     CONTEXT = prompts["context"]
@@ -550,7 +736,9 @@ def main() -> int:
     # slug resolution needs the committed title map (same source regenerate_aws uses)
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("regen_aws", REPO_ROOT / "scripts" / "regenerate_aws.py")
+    spec = importlib.util.spec_from_file_location(
+        cfg["regenerator"][:-3], REPO_ROOT / "scripts" / cfg["regenerator"]
+    )
     regen = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
     spec.loader.exec_module(regen)
@@ -559,13 +747,19 @@ def main() -> int:
     llm = initialize_llm(args.dry_run)
     progress = ProgressTracker(PROGRESS_FILE)
 
+    scoped_slugs = load_scoped_slugs(REPO_ROOT / cfg["scoped"])
     control_prompts = [p for p in prompts["prompts"] if p["kind"] == "control"]
     note_prompts = [p for p in prompts["prompts"] if p["kind"] == "descriptive"]
+    scoped_prompts = [p for p in control_prompts if p.get("applies-to")]
     print(
-        f"prompts: {len(control_prompts)} control, {len(note_prompts)} descriptive "
+        f"prompts: {len(control_prompts)} control ({len(scoped_prompts)} scoped to "
+        f"{len(scoped_slugs)} service(s)), {len(note_prompts)} descriptive "
         f"| {len({c for p in control_prompts for c in p['control-ids']})} distinct ISM controls"
     )
-    print(f"ISM {prompts['ism']['version']} | model {MODEL} | budget {args.max_calls} calls")
+    print(
+        f"provider {PROVIDER} | ISM {prompts['ism']['version']} | model {MODEL} "
+        f"| budget {args.max_calls} calls"
+    )
     scope = "vendor controls only" if args.require_vendor_controls else "whole catalogue"
     print(f"candidates: {len(selected)} of {len(components)} services ({scope})")
     if args.limit is not None:
@@ -593,7 +787,7 @@ def main() -> int:
         print(f"[{i}/{len(selected)}] {title} ({slug})")
         try:
             requirements, notes, calls = assess_service(
-                llm, slug, title, prompts, candidates, args.dry_run
+                llm, slug, title, prompts, candidates, args.dry_run, scoped_slugs
             )
         except KeyboardInterrupt:
             print("\n[INTERRUPTED] progress saved; rerun to resume")
@@ -618,7 +812,7 @@ def main() -> int:
     print(f"assessed {assessed}, skipped {skipped} already complete, calls {progress.call_count}/{args.max_calls}")
     if assessed:
         print(
-            "next: scripts/.venv/bin/python scripts/regenerate_aws.py && "
+            f"next: scripts/.venv/bin/python scripts/{cfg['regenerator']} && "
             "scripts/.venv/bin/python scripts/check_gate.py"
         )
     return 0

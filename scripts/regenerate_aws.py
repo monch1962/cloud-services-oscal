@@ -44,6 +44,16 @@ PROWLER_REF = "../data/aws/prowler-checks.json"
 ROLLUPS_PATH = REPO_ROOT / "data" / "aws" / "prowler-rollups.json"
 ASSESSMENTS_DIR = REPO_ROOT / "data" / "aws" / "assessment-results"
 ISM_REF = "../data/ism/ISM_catalog.json"
+
+# Labels for the descriptive assessment prompts, rendered into component remarks.
+# The same five across providers, so the remarks read identically everywhere.
+NOTES_TITLES = {
+    "service_overview": "Service overview",
+    "service_levels": "Service levels",
+    "cost_control": "Cost control",
+    "performance": "Performance",
+    "regulatory_controls": "Regulatory context",
+}
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
@@ -51,7 +61,11 @@ SDK_RAW = "https://raw.githubusercontent.com/aws/aws-sdk-go-v2/main/service/{slu
 
 # Snapshot date of the committed catalogue (matches data/<provider>/service-titles.json).
 # Fixed so regeneration is byte-identical on any machine/day (CI runs in UTC).
-SNAPSHOT_DATE = "2026-12-03"
+SNAPSHOT_DATE = "2026-12-03"          # seed only; the live values are in the sidecar
+DEFAULT_VERSION = "0.1.0"
+META_PATH = REPO_ROOT / "data" / "aws" / "document-metadata.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import document_metadata  # noqa: E402 - local helper, path set above
 
 # The shared SDK support package, not a cloud service; excluded from the list.
 _SKIP = {"internal"}
@@ -401,7 +415,7 @@ def build_ism_ci(slug: str, result: dict) -> dict:
             "description": r["statement"],
             "props": [
                 {"name": "source-id", "value": r["control-id"]},
-                {"name": "status", "value": r["status"]},
+                {"name": "implementation-status", "value": r["status"]},
                 {"name": "assessed-by", "value": "llm"},
             ],
         }
@@ -442,15 +456,8 @@ def notes_remarks(result: dict) -> str:
     regulatory context are attributes of using the service, so D1 keeps them out
     of the control model. Blank unless an assessment has been run.
     """
-    titles = {
-        "service_overview": "Service overview",
-        "service_levels": "Service levels",
-        "cost_control": "Cost control",
-        "performance": "Performance",
-        "regulatory_controls": "Regulatory context",
-    }
     blocks = []
-    for name, label in titles.items():
+    for name, label in NOTES_TITLES.items():
         note = (result.get("notes") or {}).get(name)
         summary = (note or {}).get("summary", "").strip()
         if summary:
@@ -532,15 +539,17 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=N
         prowler = prowler_by_service()
     if assessments is None:
         assessments = assessment_results()
-    now = SNAPSHOT_DATE + "T00:00:00+00:00"
+    # published / last-modified / version come from the committed sidecar so the
+    # build stays reproducible; the writer path moves them (document_metadata.py).
+    meta = document_metadata.load(META_PATH, SNAPSHOT_DATE, DEFAULT_VERSION)
     return {
         "component-definition": {
             "uuid": v4("aws-cloud-services|0.1.0"),
             "metadata": {
                 "title": "AWS Cloud Services Component Definition (scaffold)",
-                "published": now,
-                "last-modified": now,
-                "version": "0.1.0",
+                "published": meta["published"],
+                "last-modified": meta["last-modified"],
+                "version": meta["version"],
                 "oscal-version": "1.2.3",
                 "remarks": (
                     "Scaffold enumerating every AWS service in the AWS SDK for Go v2 "
@@ -574,8 +583,11 @@ def main() -> int:
     names = titles()
     descs = descriptions()
     missing = sorted(set(names) - set(descs))
-    doc = build(names, descs)
-    OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
+    # stamp() writes the file and moves published/last-modified/version in the
+    # sidecar when the content changed (it does not change when it did not).
+    doc = document_metadata.stamp(
+        OUT_PATH, META_PATH, lambda: build(names, descs), SNAPSHOT_DATE, DEFAULT_VERSION
+    )
     print(f"components: {len(doc['component-definition']['components'])}")
     if missing:
         print(

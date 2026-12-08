@@ -101,6 +101,13 @@ vendoring is permitted and the obligation is attribution, recorded in
 any ISM statement of 60 characters or more appears verbatim in a scaffold, and
 `ism-control-ids` fails if a cited id does not resolve in the vendored index.
 
+**The assessment statements themselves are ours.** The prose an LLM writes into a
+requirement is model output about a vendor's documented capability. It is not
+third-party licensed content, which is why it can live in an MIT repository — but
+it carries `assessed-by: llm` precisely so no reader mistakes it for vendor
+attestation, and the vendor documentation it rests on is cited as links rather
+than copied.
+
 **Not done, deliberately.** No ISM statement is paraphrased into a
 component-definition, and no ISM profile (classification or Essential Eight
 maturity) is claimed on behalf of a service. The catalogue is used as a set of

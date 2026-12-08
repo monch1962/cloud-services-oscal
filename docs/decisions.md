@@ -140,7 +140,7 @@ source's), and rolling a check across unrelated members of a *marketing* family
 
 ## D4 — LLM assessments cite the ACSC ISM; descriptive prompts are not controls
 
-**Status:** decided, implemented for AWS. **Date:** 2026-12-08.
+**Status:** decided, implemented for AWS, Azure and GCP. **Date:** 2026-12-08.
 
 **Decision.** The LLM security assessment (`scripts/assess-with-llm.py`) produces
 `implemented-requirement`s against **ACSC ISM control ids**, in the same shape as
@@ -157,6 +157,11 @@ own.
   and `check_gate.py` verifies every cited id resolves in the vendored catalogue.
 - Descriptive prompts (service overview, SLA, cost, performance, regulatory
   context) yield component `remarks` and `links`. They are **not** requirements.
+- The same 21 prompt identities and the same control mapping are used for every
+  provider; only the prompt text differs, since the mechanisms do (Private Link
+  on AWS, Private Endpoints and PIM on Azure, VPC Service Controls and org policy
+  on GCP). Cross-provider comparison therefore works control for control, and the
+  `prompt` prop means the same thing everywhere.
 
 **Why.** D1 established that a control must point `source` at a real catalogue,
 and rejected operational material as controls because no catalogue exists to
@@ -200,3 +205,147 @@ source: an LLM statement about a vendor control would sit inside a vendor
 reproduction and blur what the vendor actually published. (d) NIST SP 800-53
 rev5 as the reference set — licensed cleanly and already OSCAL 1.2.3, but not the
 baseline this repository's audience is assessed against.
+
+## D5 — The status vocabulary is defined, and out-of-scope controls are not asked
+
+**Status:** decided, implemented in the prompt contract, the runner and the gate.
+Re-assessment of existing results is outstanding. The status vocabulary here is
+superseded by D6; the scoping of out-of-scope controls stands. **Date:** 2026-12-08.
+
+**Decision.** `status` carries one of four declared values — `supported`,
+`partial`, `not-supported`, `not-applicable` — defined in `contract.control` in
+each `data/<provider>/assessment-prompts.json`. A control whose subject matter
+does not exist in a service is **not asked**: the three database controls
+(`ism-1255`, `ism-1268`, `ism-1273`) run only for the slugs listed in
+`data/<provider>/database-services.json`.
+
+**Why.** The contract previously named three statuses and defined none of them.
+The measured consequence, after 63 services and 3,087 requirements:
+
+- 77% of all requirements came back `partial`. A field that says the same thing
+  four times in five does not discriminate, and it was the only machine-readable
+  signal in the assessment.
+- Two equivalent key-management services scored identically on two different
+  providers (AWS KMS and GCP Cloud KMS: 2 supported, 35/40 partial, 12/7
+  not-supported). Provider-independence is the signature of a rubric problem, not
+  a service fact.
+- A controlled re-run of one prompt with only the definitions added moved 2 of 8
+  statuses, both *downward* to `not-supported`. The model's implicit boundary was
+  "does this service touch the control at all", which is the permissive end and
+  makes `partial` a catch-all.
+- Three database controls (`ism-1255`, `ism-1268`, `ism-1273`) were mapped inside
+  the provider-wide `field_level_security` and `data_isolation` prompts, so
+  **100% of services** carried requirements they could not possibly satisfy: a key
+  store answered "database servers for development, testing, staging and
+  production are segregated". That is where the visibly strange results came from.
+- Nothing enforced the vocabulary at any later stage: the regenerators copy the
+  value straight into a prop, so a hand-edited result file could publish
+  "Partially supported" and no check would notice.
+
+**`not-applicable` rather than omission.** Omitting the requirement loses the
+audit trail that the control was considered. Filing it as `not-supported` claims
+a gap the service does not have — a key store does not fail database segregation,
+it has no database. `not-applicable` records the mapping decision, is filterable,
+and reserves `not-supported` for the interesting case: in scope, mechanism absent.
+
+**Consequences.** (a) A service carries 46 requirements, or 49 if it is in
+`database-services.json`; the count varies by service and that is intended. (b)
+Result files written before this decision carry three statuses and are still
+valid for the gate — the enum is a superset — but they will under-report
+`not-applicable` and are not comparable with later runs, so the corpus is to be
+re-assessed in one pass rather than topped up. (c) `check_gate.py` now proves
+`status-vocab` on every catalogue. (d) Adding a status later is a contract change
+reviewed against this decision, not a widening of a validator.
+
+**Rejected.** (a) Leaving the vocabulary undefined and treating the distribution
+as a model quirk — it is stable across providers and re-runs, so it is a property
+of the instructions. (b) Dropping out-of-scope controls silently — loses the
+audit trail. (c) Recording them as `not-supported` — converts a mapping decision
+into a false capability gap. (d) Keeping the database controls provider-wide and
+hoping the model says `not-applicable` — it did not: it answered `partial` by
+analogy with keys instead of rows.
+
+## D6 — the status prop becomes OSCAL's `implementation-status`
+
+**Status:** decided, implemented. Supersedes the vocabulary in D5; D5's scoping of
+out-of-scope controls stands. **Date:** 2026-12-08.
+
+**Decision.** The per-requirement judgement is carried in a prop named
+`implementation-status`, using NIST OSCAL's own states — `implemented`, `partial`,
+`planned`, `alternative`, `not-applicable` — plus one declared extension,
+`not-supported`. The result-file keyword stays `status` (it is our source format,
+not OSCAL); `supported` migrates to `implemented` and nothing else renames.
+
+**Why.** Read from the official OSCAL 1.2.3 component schema
+(`data/oscal_component_schema.json`):
+
+- `implementation-status` is defined in the shared implementation-common
+  vocabulary with `state` enum `implemented | partial | planned | alternative |
+  not-applicable`.
+- **The component-definition schema never references it.** `implemented-requirement`
+  has no `implementation-status` member, and `by-components` does not occur in that
+  schema at all. In this document type, `props` is the only place a state can ride.
+- The schema's `state` is `anyOf [TokenDatatype, enum]`, so an out-of-enum token
+  validates rather than failing — which is exactly why nothing caught us inventing
+  `supported`, and why the gate had to enforce the values itself.
+
+So the vocabulary was simulatable but non-interoperable: an OSCAL consumer saw
+`status: supported` and had nothing to map it to. Two of the five OSCAL states were
+unreachable (`planned`, `alternative`), and one of ours had no counterpart.
+
+**`not-supported` is retained, deliberately.** OSCAL has no state for "in scope for
+this kind of service, capability absent, no compensating measure". Filing it as
+`alternative` would claim a compensating control that does not exist; filing it as
+`not-applicable` would conflate absence with scope — the exact error D5 was written
+to prevent. It stays as a documented extension until the judgement moves to
+`finding.target.status` (`satisfied` / `not-satisfied`), which is the construct
+that natively expresses it (G2 in the standards-fit review).
+
+**Consequences.** (a) `planned` and `alternative` are now available to the model;
+existing results contain neither, because they predate contract v3. (b) The gate
+enforces the six values on the `implementation-status` prop name. (c) Result files
+were migrated mechanically, `supported` -> `implemented`; no other value changed,
+so no judgement was silently altered. (d) The prompts' contract is version 3. (e)
+A consumer that reads props can now interpret the state without a bespoke mapping.
+
+**Rejected.** (a) Leaving `status`/`supported` and documenting it — the
+interoperability gap is the whole point of the document format. (b) `not-supported`
+-> `alternative` — asserts a control that does not exist. (c) `not-supported` ->
+`not-applicable` — conflates scope with absence. (d) Putting the vocabulary in a
+namespaced prop instead — correct if the intent were to declare a local extension,
+but it makes the value *explicitly* unshareable, which is worse for the same fact.
+
+**Reopen if** OSCAL adds a not-implemented state, or a consumer needs the state to
+live in the component-definition after the assessment moves to `assessment-results`.
+
+## D7 — document metadata moves with the content, from a committed sidecar
+
+**Status:** decided, implemented in all four regenerators. **Date:** 2026-12-08.
+
+**Decision.** `metadata.published`, `metadata.last-modified` and `metadata.version`
+are read from `data/<provider>/document-metadata.json`, a committed file, not from
+the clock. The regenerators bump the patch version and stamp both dates only when
+the built document differs from the committed one in something other than those
+three fields.
+
+**Why.** The three fields were pinned to the scaffold date (`2026-12-03`, version
+`0.1.0`), so every catalogue regenerated since then asserted a production date it
+had not had — a claim OSCAL expects to be true, and the one a consumer uses to
+decide whether a document is current. Reading the clock at build time is not an
+option either: `check_gate.py` proves freshness by rebuilding and comparing bytes,
+so a clock-derived value would make every rebuild differ and `fresh` could never
+pass. A sidecar gives both properties — the build stays reproducible, and the
+values still move when the content does.
+
+**Consequences.** (a) A no-op regeneration is byte-identical and moves nothing, so
+CI stays quiet; a content change is a patch bump with a fresh `last-modified`.
+(b) `fresh` now catches a document whose metadata disagrees with its sidecar, not
+only one whose content does. (c) The sidecar is the thing to edit if a date is
+wrong — editing the catalogue is drift. (d) `published` is set to the run time of
+each new revision, which is what "when this revision was produced" means.
+
+**Rejected.** (a) Leave the fields pinned — a false claim in every document. (b)
+Read the clock at build time — `fresh` becomes unprovable. (c) Derive the date from
+git history — not reproducible outside a clone, and wrong for an uncommitted rebuild.
+(d) Stamp only on release — the catalogue would still lie between releases, which is
+when it is read.

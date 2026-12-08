@@ -1,18 +1,26 @@
 # LLM-based security assessment against the ACSC ISM
 
-`scripts/assess-with-llm.py` asks an LLM how each AWS service bears on a set of
+`scripts/assess-with-llm.py` asks an LLM how each cloud service bears on a set of
 **ACSC Information security manual (ISM)** controls, and writes the answer as
-OSCAL-shaped requirements that `regenerate_aws.py` composes into the catalogue.
+OSCAL-shaped requirements that the provider's regenerator composes into its
+catalogue. It covers **AWS, Azure and GCP**; each provider has its own prompts
+file, results directory and progress file, so two can be assessed at once.
 
 It does not invent controls. Every requirement cites a real ISM control id from
 the vendored catalogue in `data/ism/`, which is the same rule every other source
 in this repository follows (see `docs/decisions.md` D1 and D4).
 
+Where this sits in the wider procedure — adding a vendor source, correcting a
+result by hand, retiring a source, and what each gate failure means — is
+[`docs/control-implementations.md`](docs/control-implementations.md). Read that
+before the first change you commit.
+
 ## Setup
 
 ```bash
 cd scripts
-python3.13 -m venv .venv          # any Python 3.10+; the macOS system python3 is 3.9
+python3 -V                        # must print 3.10 or newer; macOS system python3 is 3.9
+python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 export DEEPSEEK_API_KEY="..."
 ```
@@ -31,13 +39,13 @@ scripts/.venv/bin/python scripts/assess-with-llm.py --only-service "Amazon Simpl
 Then regenerate and gate:
 
 ```bash
-scripts/.venv/bin/python scripts/regenerate_aws.py
+scripts/.venv/bin/python scripts/regenerate_aws.py     # or regenerate_azure / _gcp
 scripts/.venv/bin/python scripts/check_gate.py
 ```
 
 A batch of 50 — the ~102 services that already carry vendor controls are the ones
 worth doing, because an ISM opinion sitting next to Security Hub or Prowler evidence
-can be checked against it. 21 calls each, so roughly 3.5 minutes per service:
+can be checked against it. 20–21 calls each, so roughly 3.5 minutes per service:
 
 ```bash
 scripts/.venv/bin/python scripts/assess-with-llm.py --require-vendor-controls --limit 50 --max-calls 2000
@@ -59,10 +67,25 @@ scripts/.venv/bin/python scripts/assess-with-llm.py --max-calls 10000
 `--limit` counts services attempted in this run; `--max-calls` counts calls
 cumulatively across runs, so a resumed run continues from the budget already spent.
 
+### Azure and GCP
+
+Add `--provider`. Everything else is unchanged, and each provider keeps its own
+progress file, so these can run alongside an AWS run (or each other):
+
+```bash
+scripts/.venv/bin/python scripts/assess-with-llm.py --provider azure --require-vendor-controls --dry-run --limit 1
+scripts/.venv/bin/python scripts/assess-with-llm.py --provider gcp   --require-vendor-controls --dry-run --limit 1
+```
+
+`--require-vendor-controls` also happens to enforce D2 on Azure: the ~38 partner
+services carry no PSRule, Prowler or Azure Policy content, so they are never
+selected and never attract an LLM opinion.
+
 Other flags:
 
 | flag | effect |
 |---|---|
+| `--provider {aws,azure,gcp}` | which catalogue to assess (default `aws`); selects that provider's prompts, results directory and progress file |
 | `--dry-run` | no model calls; writes placeholder output so the pipeline can be exercised offline |
 | `--force` | re-assess services already marked complete |
 | `--commit` | commit each service's result file as it completes |
@@ -82,17 +105,25 @@ JSON: review them, edit them, reject them.
    `kind: "control"` with a list of ISM control ids, or `kind: "descriptive"`
    with none.
 2. **Control prompts** are sent with their mapped ISM control statements as
-   context. The model returns, per control id, a `status`
-   (`supported` / `partial` / `not-supported`), a statement of how the service's
-   capabilities bear on the control, and vendor links. The id is copied from the
+   context. The model returns, per control id, a status, a statement of how the
+   service's capabilities bear on the control, and vendor links. The status uses
+   NIST OSCAL's `implementation-status` vocabulary, defined in `contract.control`
+   in the same file because leaving it undefined made `partial` a catch-all:
+   `implemented`, `partial`, `planned`, `alternative`, `not-applicable`, and a
+   documented `not-supported` extension for a settled absence. The distinction
+   matters — see `docs/decisions.md` D5 and D6.
+   A prompt may also carry `applies-to`, in which case it runs only for the slugs
+   listed in `data/<provider>/database-services.json`; every other service records
+   no requirement for those ids rather than claiming a gap. The id is copied from the
    supplied candidates; a finding citing any other id is discarded, as is a
    statement under 25 words.
 3. **Descriptive prompts** (service overview, SLA, cost, performance, regulatory
    context) return a summary and links. They become component `remarks` and
    `links` — attributes of using the service, not control claims.
 4. **Two prompts can map to one control.** Results are merged per control id: the
-   longer statement wins, the more conservative status wins, and every prompt
-   name is recorded in a `prompt` prop.
+   longer statement wins, the more conservative status wins (`not-applicable`
+   ranks lowest, so a prompt that found a control out of scope can never override
+   one that judged it), and every prompt name is recorded in a `prompt` prop.
 5. **Requirements get deterministic UUIDs**, `sha256("aws:<slug>:req:ism:<control-id>")`
    forced to v4. Re-assessing a service keeps its uuids while the prose may
    change, so the catalogue diffs cleanly and `guard_uuid_stability.py` stays
@@ -137,7 +168,7 @@ Security Hub and Prowler:
 { "control-id": "ism-1139",
   "description": "…",
   "props": [ { "name": "source-id", "value": "ism-1139" },
-             { "name": "status", "value": "supported" },
+             { "name": "implementation-status", "value": "implemented" },
              { "name": "assessed-by", "value": "llm" },
              { "name": "model", "value": "deepseek-chat" },
              { "name": "assessed", "value": "2026-12-08" },
@@ -152,12 +183,21 @@ Security Hub and Prowler:
 | `fresh` | the catalogue no longer regenerates byte-for-byte from committed sources |
 | `ism-control-ids` | a cited id that is not in the vendored ISM catalogue — an invented control |
 | `ism-prose-free` | an ISM control statement copied verbatim into a catalogue (the ISM is CC BY 4.0; only ids travel) |
+| `status-vocab` | an `implementation-status` value outside OSCAL's states — usually a hand-edited result file |
+| `requirement-shape` | an assessed service whose requirement count does not match its prompt set (46, or 49 for a data store) — it was assessed before a contract change |
 | `extract-fresh` | `data/ism/controls.json` no longer matches a fresh extraction from the vendored catalogue |
 
 ## The 21 prompts
 
-16 are control prompts, mapped to 49 distinct ISM controls; 5 are descriptive and
-produce remarks:
+16 are control prompts, mapped to 49 distinct ISM controls, and 5 are descriptive
+and produce remarks. One control prompt is scoped: `database_controls` runs only
+for the services listed in `data/<provider>/database-services.json`, so a service
+carries 46 requirements (20 calls), or all 49 (21 calls) if it is a data store.
+**Every provider uses the same 21 prompt names and the same control mapping** — only the prompt text differs, because the mechanisms do (VPC
+and Private Link on AWS, Private Endpoints and PIM on Azure, VPC Service Controls
+and org policy on GCP). Keeping the identities identical means the report, the
+`prompt` props and the catalogue read the same way across providers, and a
+provider can be compared against another control for control:
 
 | prompt | kind | ISM controls |
 |---|---|---|
@@ -173,7 +213,7 @@ produce remarks:
 | service_linked_roles | control | 2138, 2146, 2124 |
 | accidental_deletion | control | 2151, pro-10, 1707, 1511 |
 | data_exfiltration | control | pro-09, 0263, 1586 |
-| field_level_security | control | 1255, 1268 |
+| database_controls | control (scoped) | 1255, 1268, 1273 |
 | cost_control | descriptive | — |
 | performance | descriptive | — |
 | emergency_access | control | 1610, 1509, 2125 |
@@ -193,12 +233,18 @@ reviewed like code because it decides what the assessment asks.
   be read as evidence of compliance. Every requirement carries `assessed-by: llm`.
 - **Most ISM controls are obligations on the organisation**, so a managed service
   will legitimately come out `partial` and sometimes `not-supported`. A page of
-  `partial` results is a correct outcome, not a failure of the tool.
+  `partial` results is a correct outcome, not a failure of the tool — but a corpus
+  that is *almost entirely* `partial` is a rubric problem, which is what D5 fixed:
+  after defining the vocabulary, one key-management service moved from 2 supported
+  / 40 partial / 7 not-supported to 4 / 35 / 3 plus 4 not-applicable.
 - **Semantic deduplication is gone, deliberately.** With a fixed control set in
   its own namespace, a requirement cannot restate a Security Hub control — it is
   a different control. That also removed one LLM call per requirement.
-- **AWS only.** The prompts file is per-provider; Azure and GCP would need their
-  own mapping to be meaningful, since their obligations and control surfaces
-  differ.
-- **Cost.** One call per prompt per service — roughly 21 calls per fully assessed
-  service — and statement quality is a function of the model.
+- **One prompts file per provider.** They share 21 prompt names and one control
+  mapping, but the mechanisms differ enough that the text is authored per
+  provider rather than templated. Revising the mapping means editing three files.
+- **Coverage per provider differs sharply.** `--require-vendor-controls` selects
+  102 of 455 on AWS, 87 of 300 on Azure and only 19 of 186 on GCP — that last
+  number is the catalogue's own control coverage, not a limit of the tool.
+- **Cost.** One call per prompt per service — 20 calls, or 21 for a data store —
+  and statement quality is a function of the model.

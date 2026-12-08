@@ -1,0 +1,1152 @@
+{
+  "service": {
+    "slug": "batch",
+    "title": "AWS Batch",
+    "uuid": "9a1d2f16-8b4a-46f2-ac43-8d9753445074"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T11:23:53Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "3ef30a2f-beb2-4dcb-b66b-561ae9a70a2e",
+      "status": "partial",
+      "statement": "AWS Batch does not decrypt or inspect TLS traffic; it is a job scheduler and has no gateway or proxy function. Inspection has to be provided by a separate service placed in the job's egress path. Documented options: AWS Network Firewall with TLS inspection configured (a TLS inspection configuration attached to a firewall policy, with certificates held in ACM or imported into Network Firewall), or a third-party next-generation firewall in a transit or inspection VPC. Batch-side settings that make this workable are routing job subnets through the inspection VPC, and ensuring the job's trust store accepts the inspection certificate authority so that applications do not fail on the re-signed certificate. Two real gaps: traffic that is pinned or uses mutual TLS cannot be transparently inspected, and Batch jobs that reach AWS service endpoints directly over private networking bypass any internet-path inspection unless the endpoint policy is used instead. So the control is only met by combining Batch network placement with a TLS-inspecting firewall, and the customer must accept the residual gap for pinned and mTLS traffic.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/network-isolation.html",
+          "rel": "reference",
+          "title": "Network isolation for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/tls-inspection-configurations.html",
+          "rel": "reference",
+          "title": "TLS inspection configurations in AWS Network Firewall"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "1fa7153b-adf8-448c-bc9f-c5b38828488b",
+      "status": "partial",
+      "statement": "AWS Batch is a scheduler: it holds job definitions, queues, compute environments and job state, and it does not own the media underneath. Sanitisation of the storage that Batch jobs write to is a property of the services those jobs use (EBS volumes, S3 buckets, EFS, RDS, container image layers in ECR), each of which has its own documented deletion and lifecycle behaviour. Batch itself offers no sanitisation procedure, no sanitisation log and no per-job evidence that data was destroyed. What Batch does give you is a hook: job definition retry strategies, job state change events via EventBridge, and CloudTrail coverage of Batch API calls, so a customer-built process can trigger and record cleanup steps at job completion. The sanitisation process and its procedures therefore remain a customer responsibility, documented and implemented outside Batch, with Batch only supplying the scheduling and event plumbing.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch_cwe_events.html",
+          "rel": "reference",
+          "title": "AWS Batch events in EventBridge"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AWS Batch API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "8cb68eed-f3f2-460c-8dd2-302a09e54d60",
+      "status": "partial",
+      "statement": "AWS Batch has no environment concept of its own. Segregation is achieved through the surrounding AWS account and IAM structure: separate accounts per environment (the strongest option, giving distinct compute environments, job queues, job definitions, IAM roles, VPCs and CloudWatch log groups with no cross-account visibility by default), or, within one account, separate compute environments, job queues and job definitions per environment plus IAM policies and resource tags that scope who can submit jobs where. The limits matter: job queues and compute environments are not security boundaries, and a principal permitted to call SubmitJob against a production queue can run production workloads regardless of naming conventions. Batch also shares account-level quotas (for example concurrent vCPU limits per instance family) across all environments, so a test burst can starve production. Cross-account job submission is possible via shared job queues, which deliberately breaks the boundary. Only separate accounts, ideally under AWS Organizations with service control policies, give a boundary the service itself enforces.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-account-structure.html",
+          "rel": "reference",
+          "title": "AWS Batch account structure and components"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_queue_parameters.html",
+          "rel": "reference",
+          "title": "Job queue parameters and shared queues"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/service_limits.html",
+          "rel": "reference",
+          "title": "AWS Batch service quotas"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "62e52045-3a55-4a4b-bb32-838a96968f32",
+      "status": "partial",
+      "statement": "AWS Batch has no service-level switch that suspends all access at once. Access is governed by IAM: you can detach or delete the policies that grant batch:* permissions, remove principals from the roles Batch uses, or attach an explicit-deny policy to a permission set or role, and any of these takes effect immediately on the next API call. Re-enabling is a matter of restoring the policy or permission set, which is quick and reversible. However, Batch itself does not track whether a user still has a legitimate need for access, and it does not provide a per-user access review or expiry mechanism. Removing access for a departing user, and doing so the same day, depends on the organisation's joiner/mover/leaver process and on IAM Identity Center or federation group membership being updated. Batch also has no concept of a user account of its own, so the control is only partly addressable from within the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_identity-vs-resource.html",
+          "rel": "reference",
+          "title": "Identity-based and resource-based policies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/IAM_policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AWS Batch"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "262d78c4-40c5-4c18-a604-8f3a75af30cb",
+      "status": "not-applicable",
+      "statement": "AWS Batch does not define human user accounts or privileged user accounts. It is a managed batch compute orchestration service: customers submit jobs through the AWS APIs, and the identities that call those APIs are IAM principals the customer creates and governs, not accounts the service provisions. AWS Batch does define service roles and service-linked roles, but these are assumed by the service itself to launch and manage compute environments and job queues; they are machine identities, not privileged human accounts, and cannot be used interactively by a person. Because the service has no notion of a human privileged account, the requirement to give privileged human users a dedicated account for privileged duties has no subject matter here. The separation of human identities, and any dedicated privileged account for administrators of the customer's AWS account, is a matter for IAM and the customer's identity governance, not for AWS Batch.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-iam.html",
+          "rel": "reference",
+          "title": "AWS Batch identity and access management"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/service_IAM_role.html",
+          "rel": "reference",
+          "title": "AWS Batch service-linked role"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "b62a1ff8-854d-43a2-b94b-41e48e18e577",
+      "status": "not-supported",
+      "statement": "AWS Batch provides no network inspection capability. It schedules containers onto ECS or EKS compute and onto EC2 instances, and the network path is governed by VPC security groups, network ACLs, VPC endpoints and, where deployed, AWS Network Firewall or a third-party appliance. Batch cannot place an inspection point inside the outermost firewall, cannot generate alerts for traffic breaching firewall rules, and has no visibility into packet flows. Any NIDS/NIPS requirement must be met by deploying AWS Network Firewall or a gateway load balancer appliance in the VPC that hosts the compute environments, with logging to CloudWatch Logs, S3 or Firehose. Batch's own role is limited to ensuring compute environments are placed in the subnets whose traffic is routed through that inspection point.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating an AWS Batch compute environment"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "2bd65291-c821-428d-8f0a-4e1a9c7d944a",
+      "status": "partial",
+      "statement": "Connections to the AWS Batch API endpoints and the AWS Management Console are made over HTTPS, and AWS documents that its service endpoints accept TLS 1.2 and above; TLS 1.0 and 1.1 are not offered on Batch endpoints. AWS does not document a customer-selectable setting to restrict Batch endpoints to TLS 1.3 only, so the latest-version-only requirement cannot be enforced at the Batch service boundary. Where you need to pin the protocol version, you can front Batch access with your own TLS-terminating layer (for example an Application Load Balancer with a security policy limited to TLS 1.3, or a VPC endpoint policy combined with client-side enforcement), but that is a customer-built control. Traffic between Batch-managed compute instances and the Batch control plane is AWS-managed and not configurable by you.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-encryption.html",
+          "rel": "reference",
+          "title": "AWS Batch encryption in transit"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html",
+          "rel": "reference",
+          "title": "ALB TLS security policies"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "279fff8f-928b-4a4d-b342-bcc8d4f5d9fe",
+      "status": "partial",
+      "statement": "Batch does not authenticate users or classify them as privileged; it relies on IAM, so the restriction is expressed through IAM policy and network placement. Privileged identities that submit or administer Batch jobs can be denied the actions that constitute internet, email and web access, and can be constrained by conditions such as aws:SourceVpc or aws:SourceIp so they only work from approved networks. Where privileged staff use Batch to run jobs, placing compute environments in private subnets with no internet gateway route prevents those workloads from reaching the internet, and VPC endpoint policies can limit which services are reachable. The gap is that Batch provides no user-facing internet, email or web service to block, and no mechanism that identifies privileged accounts; enforcement lives entirely in IAM policies and VPC routing that you author and maintain, and a privileged user with broad IAM rights can remove those constraints.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html",
+          "rel": "reference",
+          "title": "IAM condition keys"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/IAM_policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AWS Batch"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "7fbc6270-6043-409c-8874-df52a8a1bf94",
+      "status": "not-applicable",
+      "statement": "AWS Batch does not host server applications that a person logs on to administer, and it does not create per-application privileged accounts. The service exposes job queues, compute environments and job definitions through AWS APIs; every administrative action is an IAM-authorized API call made by a principal the customer defines. The roles AWS Batch itself uses (the service role for compute environments and the service-linked role) are assumed by the service, not by administrators, and are not per-application human accounts. There is therefore no server application in this service for which a unique privileged account could be issued. Where a customer runs applications as batch jobs, the identity under which those jobs execute is the job's execution role or job role, which is a workload identity chosen by the customer, not a privileged human account for administering the application.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/execution-IAM-role.html",
+          "rel": "reference",
+          "title": "AWS Batch execution IAM role"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_roles.html",
+          "rel": "reference",
+          "title": "AWS Batch job roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "5965c2c5-d7d2-4002-b709-e5ab591c90df",
+      "status": "partial",
+      "statement": "AWS does not publish the cipher suites used on the AWS Batch control-plane endpoints, so you cannot verify from vendor documentation that AES-GCM is the negotiated suite for Batch API traffic; the choice is made by AWS and is not customer-configurable. For traffic you terminate yourself, AES-GCM suites are available: Application Load Balancer and CloudFront security policies include ECDHE-RSA-AES128-GCM-SHA256 and AES256-GCM variants, and you can select a policy that offers only GCM suites. Inside your VPC, the cipher suite for job traffic depends on the protocol and library your workload uses (for example TLS libraries in your container images), which you configure. Batch does not inspect or constrain the cipher suites your jobs negotiate. The control is therefore only partly addressable, and the Batch-managed portion cannot be evidenced.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html",
+          "rel": "reference",
+          "title": "ALB TLS security policies and cipher suites"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "14b35ef0-5b5f-48cf-9b82-fdc09c4ccfc0",
+      "status": "partial",
+      "statement": "Batch has no administrative plane of its own to segregate; administration happens through the AWS APIs, console and CLI, so segregation depends on how you reach those endpoints. Batch compute environments can be placed in dedicated private subnets with no internet route, and interface VPC endpoints for Batch, ECR, S3, CloudWatch Logs and STS let instances and job containers reach AWS services without traversing the internet. Access to the Batch control plane can be constrained with endpoint policies and security groups on the interface endpoints, and administrative access to unmanaged instances can be brokered through SSM Session Manager rather than inbound SSH. Batch does not itself separate administrative traffic from job traffic, and it offers no bastion or jump-host construct. Segregation of the administrative path is a VPC, endpoint and IAM design decision that Batch can be deployed into but does not implement.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/vpc-endpoints.html",
+          "rel": "reference",
+          "title": "AWS Batch and interface VPC endpoints"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "rel": "reference",
+          "title": "AWS Systems Manager Session Manager"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "400aa5ee-03e0-4e79-99c3-68fdccd6b3d2",
+      "status": "partial",
+      "statement": "Batch does not run a host-based software firewall and does not expose firewall settings of its own. For EC2-backed compute environments the operating system firewall is whatever the AMI you supply contains, so host-level filtering is your responsibility and Batch will not configure or verify it. For Fargate compute environments there is no host you can administer, so a host firewall cannot be implemented at all; the equivalent control is the security group attached to the compute environment, which filters traffic at the elastic network interface in both directions, combined with network ACLs on the subnet. Security groups are allow-list based and can restrict egress to specific destinations, which covers the intent for job containers, but they are enforced in the VPC fabric rather than on the server. Neither approach gives per-application allow-listing inside a container.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Compute environment network configuration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html",
+          "rel": "reference",
+          "title": "Security groups for your VPC"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "0277370e-6962-4e5e-8183-c7296a351cab",
+      "status": "partial",
+      "statement": "AWS Batch is a job scheduler, not an internet-facing endpoint, so the DoS conversation splits in two. For the service itself, AWS publishes the shared responsibility model and the AWS DDoS resilience whitepaper, and AWS Shield Standard is applied automatically to all AWS customers at no extra cost; Shield Advanced is an opt-in paid subscription that adds detection, automatic mitigation, cost protection for scaling charges during an attack, and access to the AWS DDoS Response Team. Batch itself has no per-service DoS notification thresholds, no documented mechanism to switch Batch off during an attack, and no Batch-specific pre-approved action list; those must be agreed through your account team and captured in a support plan or enterprise agreement. For the backend service Batch calls, throttling is the customer's configuration: compute environment maximum vCPU limits, job queue scheduling, job definitions with retry strategies and timeouts, and array job size caps bound how fast Batch fans out requests. AWS does not document upstream ISP traffic-blocking arrangements beyond Shield and CloudFront/Route 53 absorption.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Compute environment instance and vCPU limits"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/service_limits.html",
+          "rel": "reference",
+          "title": "AWS Batch service quotas"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html",
+          "rel": "reference",
+          "title": "AWS Shield overview"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/aws-best-practices-ddos-resiliency.html",
+          "rel": "reference",
+          "title": "AWS Best Practices for DDoS Resiliency"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "244b2a9b-a85f-49d5-b870-3d8ca61cbeb8",
+      "status": "partial",
+      "statement": "Batch can be segregated from more exposed services, but only through account and network design you build. Running Batch in a dedicated AWS account within AWS Organizations, with its own VPC, subnets and IAM boundaries, keeps job workloads away from internet-facing tiers. Batch compute environments can be placed in private subnets with no inbound path, and job containers reach backends through VPC endpoints or NAT rather than public routes. Batch has no built-in notion of a critical-versus-exposed service tier and does not itself enforce separation; the segregation is a property of the landing zone, security groups, route tables and SCPs you apply. Note also that Batch shares regional service quotas and, for managed compute environments, draws on the same EC2 capacity pool as other workloads, so capacity contention during an attack on another service is not isolated by Batch.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-supported-regions.html",
+          "rel": "reference",
+          "title": "AWS Batch endpoints and regions"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Compute environment networking configuration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_introduction.html",
+          "rel": "reference",
+          "title": "AWS Organizations account separation"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "995f05da-7898-462d-9015-d68fa501b2a4",
+      "status": "partial",
+      "statement": "Privileged Batch operations are the ones that change the compute fabric or job definitions: creating and deleting compute environments, registering and deregistering job definitions, creating job queues and scheduling policies, and terminating other users' jobs. These are ordinary IAM actions, so they can be confined to a small administrative role, protected with MFA conditions, and constrained by resource ARNs and tag conditions. Batch does not ship a built-in privileged role or an approval workflow for these actions, and it does not distinguish privileged from unprivileged callers itself. Restricting privileged access to only what duties require is achieved through customer-authored IAM policy, permission boundaries, and preferably a separate administrative account or role assumed only when needed. Batch's own contribution is granular action-level authorisation and resource-level scoping; the limitation design and review are the customer's.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-supported-iam-actions-resources.html",
+          "rel": "reference",
+          "title": "Supported IAM actions and resources for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbatch.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for AWS Batch"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "90e8a872-7ef3-4f6a-b8bf-b9fe8593e61a",
+      "status": "partial",
+      "statement": "Privileged actions against Batch are recorded by AWS CloudTrail as management events: CreateComputeEnvironment, UpdateComputeEnvironment, DeleteComputeEnvironment, CreateJobQueue, UpdateJobQueue, RegisterJobDefinition, SubmitJob, TerminateJob and related calls, with the calling identity, source address and request parameters. CloudTrail is a separate service, so centralisation depends on configuring an organisation trail delivering to a central account or log archive, and on protecting that trail. Two gaps matter. First, Batch job-level activity (which job ran, on which instance, with what container command) is not a CloudTrail management event; it appears only if the organisation enables CloudTrail data events for Batch, or relies on job logs in CloudWatch Logs and container insights. Second, actions taken by the Batch service itself using the service-linked role, and actions inside the compute environment's instances, are logged under different identities and need their own coverage. Nothing is logged unless the trail is enabled and delivered.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-an-organizational-trail.html",
+          "rel": "reference",
+          "title": "Creating a trail for an organization"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AWS Batch API calls using AWS CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "9b8beac6-07ef-4648-a78a-990b7ce0099f",
+      "status": "partial",
+      "statement": "Batch does not perform backups and has no retention settings. Retention must be defined in AWS Backup plans (schedule, lifecycle to cold storage, retention period) for the compute and data resources jobs depend on, and in S3 lifecycle rules for exported job definitions and launch templates. Business criticality mapping is a customer decision; Batch cannot express it. For the service configuration itself, the practical approach is to keep compute environments, job queues and job definitions in version control and redeploy them, with periodic exports of job definitions as a secondary copy. Batch does not retain deleted compute environments or job queues in any recoverable form, so once deleted they must be rebuilt from your stored definitions, which makes the export cadence the effective recovery point objective for the service configuration.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/creating-a-backup-plan.html",
+          "rel": "reference",
+          "title": "Creating a backup plan"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_definitions.html",
+          "rel": "reference",
+          "title": "AWS Batch job definitions"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "cb19df0f-6663-421f-8aad-4b6c26b6b777",
+      "status": "partial",
+      "statement": "AWS Batch job definitions, queues and compute environments are defined as API objects and can be exported and recreated in another account or region, which supports migration and decommissioning of the orchestration layer. Job payloads and results, however, live in the data stores the jobs use, and portable backup of those stores is a property of S3, EBS snapshots, EFS backup, RDS snapshots and ECR replication, not of Batch. Batch has no native export of job history beyond the CloudWatch Logs and EventBridge records you configure, and no contractual data-portability commitment specific to Batch. The AWS Customer Agreement and service terms cover data ownership and retrieval, and AWS Artifact provides compliance reports, but the ISM requirement for documented portability in contractual arrangements is satisfied, if at all, by the customer's own agreement review and by the portability features of the underlying storage services. Batch alone cannot evidence it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/APIReference/API_CreateJobDefinition.html",
+          "rel": "reference",
+          "title": "CreateJobDefinition API"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_definitions.html",
+          "rel": "reference",
+          "title": "Job definitions"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "04f86fc9-60f4-4fb3-ade4-eaf2a5dd6c51",
+      "status": "partial",
+      "statement": "Batch scales in two layers. Managed compute environments adjust instance count between minimum and maximum vCPUs using a target-tracking policy on a metric such as outstanding jobs, and job queues can be given a maximum vCPU limit so demand spills to lower-priority queues. Spot capacity adds elasticity but is subject to interruption and pool depletion, so a spike may not be met at the requested instance type. The service does not itself discuss or verify scaling with you; the provider documents the mechanisms and you must confirm in your own capacity planning that the maximum vCPU ceiling, instance types and queue priorities can absorb a genuine spike. Testing: run a load test that submits a burst of jobs, watch desired versus running vCPU and job queue depth, and confirm the environment reaches maximum capacity and that queued work drains within the agreed time.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_queue_parameters.html",
+          "rel": "reference",
+          "title": "Job queue parameters"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/managed_ce_parameters.html",
+          "rel": "reference",
+          "title": "Managed compute environment parameters"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "e1701e39-a785-4342-9cd8-3300667dda49",
+      "status": "partial",
+      "statement": "AWS Batch is a regional service: a compute environment is created in one region and its managed instances are spread across the subnets you nominate, so placing those subnets in different availability zones lets the scheduler launch jobs in whichever zone has capacity. For managed compute environments the service can also replace unhealthy instances and, with a spot allocation strategy, draw capacity from multiple zones. What Batch does not do is move a running job between zones: a job is tied to the instance it started on, and if that zone fails the job is lost and must be requeued. Automatic transition therefore depends on you designing multi-zone subnets, making jobs idempotent and retryable, and using a job queue with retries or a second queue in another zone. Cross-region failover is entirely customer-built. Testing: submit jobs with subnets spanning zones, terminate instances in one zone and observe requeue and relaunch behaviour.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating a compute environment"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_retries.html",
+          "rel": "reference",
+          "title": "Job retries"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "69041484-b924-40a2-b09a-103142ea5459",
+      "status": "partial",
+      "statement": "Batch publishes CloudWatch metrics for compute environments and job queues, including desired, pending, running and minimum vCPU counts, instance counts and job state transitions, and emits events to EventBridge for job and instance state changes. These give near real-time visibility of capacity headroom and queue backlog, and CloudWatch alarms can notify or trigger automation. Batch does not provide a monitoring console of its own, does not monitor the availability of your downstream dependencies, and does not assess whether observed capacity meets your service targets; the dashboards, alarm thresholds and on-call process are yours to build. Testing: verify alarms fire by draining a queue or forcing a compute environment to zero maximum vCPU, and confirm metric delivery latency and that notifications reach the intended recipients.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-cwe.html",
+          "rel": "reference",
+          "title": "AWS Batch CloudWatch metrics"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_queue_parameters.html",
+          "rel": "reference",
+          "title": "Job queue parameters"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "f1f0093d-a387-4403-81d5-dad2c3a62fe8",
+      "status": "not-supported",
+      "statement": "AWS Batch does not produce data transfer logs. It records job state changes and API activity, not the content or volume of data moving in or out of a job. There is no Batch setting that logs imports and exports. What can be assembled instead is indirect: VPC Flow Logs for connection metadata on the job subnets, AWS Network Firewall logs for allowed and denied flows, S3 server access logs or CloudTrail data events for object-level access to buckets the jobs read and write, and CloudTrail for control-plane API calls. None of these record what data was transferred, only that a connection or API call occurred. A customer needing a genuine record of data imports and exports must build it in the application or in a data-transfer gateway, and must accept that Batch contributes no native capability here.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html",
+          "rel": "reference",
+          "title": "S3 server access logging"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/logging.html",
+          "rel": "reference",
+          "title": "AWS Network Firewall logging"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+          "rel": "reference",
+          "title": "VPC Flow Logs"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "fc45749a-8c46-4e4c-b9f4-960fa0811440",
+      "status": "partial",
+      "statement": "Batch offers no built-in detection of malicious activity and no automatic suspension of a user. The documented options are to revoke the IAM permissions that allow Batch API calls, to remove the principal from the role or permission set, or to apply an explicit-deny statement, all of which take effect on the next request without waiting for propagation. Compute environments and job queues can also be disabled or deleted to stop new work being scheduled, and running jobs can be terminated, which limits the blast radius while an investigation proceeds. Detection itself must come from elsewhere, such as CloudTrail, GuardDuty or Security Hub findings, and the decision to suspend access is a manual or customer-automated step. Batch does not provide a documented mechanism that suspends a user as soon as malicious activity is detected, so the timeliness element relies on the organisation's incident response process.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/IAM_policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Service-linked roles for AWS Batch"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "04d81d50-a6bc-49b1-a7f9-1323d1154823",
+      "status": "partial",
+      "statement": "AWS Batch has no emergency-access mechanism of its own. Break-glass access to Batch is really break-glass access to the surrounding identity and compute layers: an IAM principal with elevated permissions (SubmitJob, TerminateJob, UpdateComputeEnvironment, UpdateJobQueue), and for compute environments the EC2 instance profile or EKS cluster access entry that lets Batch launch and manage instances. AWS documents root-user recovery and IAM emergency access patterns, and CloudTrail records the use of those principals. What Batch does not provide is any documented, testable emergency-access procedure for the service itself, nor any way to rehearse it. The organisation must write the procedure, decide which principals are held in reserve, and test it by actually submitting and terminating a job through the emergency path. Batch's own controls (job queues, compute environment state, job definitions) can be used to verify the test worked, but the documentation and the test cadence remain customer obligations.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_records.html",
+          "rel": "reference",
+          "title": "AWS account root user credentials and recovery"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/IAM_policies.html",
+          "rel": "reference",
+          "title": "AWS Batch IAM policies, roles and permissions"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "b103779b-2788-4015-be47-e5bc354157a3",
+      "status": "partial",
+      "statement": "Batch has no native just-in-time administration feature: there is no time-bound elevation, no approval gate and no session recording for Batch API calls. Just-in-time administration must be assembled from other services. IAM roles can be assumed with a short maximum session duration and an external ID or MFA condition, so administrative Batch rights exist only for the duration of an assumed session. AWS IAM Identity Center can broker temporary permission sets, and third-party or AWS Marketplace privileged access management tools can add approval and time-boxing in front of role assumption. CloudTrail records the AssumeRole and Batch API events for after-the-fact review. All of this is customer configuration layered on IAM; Batch itself neither requires nor provides time-limited administration, so the control is only partly supported by the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use.html",
+          "rel": "reference",
+          "title": "Using IAM roles and session duration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AWS Batch API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "a0997c68-a993-4736-b1d8-2e2b6b1e56ff",
+      "status": "not-applicable",
+      "statement": "AWS Batch has no operating environments that a person logs on to. Compute environments are managed or unmanaged pools of Amazon EC2 or AWS Fargate capacity that the service launches and scales; customers do not receive interactive logon sessions to them through AWS Batch, and the service provides no mechanism for a human account to authenticate to a compute resource. The only identities involved are the service role that AWS Batch assumes to manage capacity, the instance profile or execution role used by the container agent, and optional job roles assumed by job containers. These are all non-human workload identities with no interactive logon path, so the question of a privileged account being used to log on to an unprivileged operating environment does not arise within this service. Any interactive access to underlying EC2 instances would be arranged outside AWS Batch, for example through AWS Systems Manager Session Manager, and is governed there.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/compute_environments.html",
+          "rel": "reference",
+          "title": "AWS Batch compute environments"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-iam.html",
+          "rel": "reference",
+          "title": "AWS Batch identity and access management"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "3ed4a0a2-dd9a-4123-9ccb-383552c755da",
+      "status": "partial",
+      "statement": "Batch has no backup administrator role and no separation between backup operators and privileged users. The separation must be built in the surrounding services: AWS Backup vault access policies and vault lock in compliance mode prevent even principals with broad IAM rights from deleting recovery points, and S3 Object Lock compliance mode plus a bucket policy denying DeleteObjectVersion and PutBucketLifecycleConfiguration to all but a dedicated backup role achieves the same for exported definitions. Without those, any principal holding batch:DeleteComputeEnvironment, batch:DeleteJobQueue, batch:DeregisterJobDefinition or iam:PassRole on the Batch service role can dismantle the configuration, and IAM alone will not stop an account administrator. Batch offers no resource-level protection against this; the control is only met through locked storage and a separate backup account.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/access-control.html",
+          "rel": "reference",
+          "title": "AWS Backup access control"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbatch.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for AWS Batch"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "099fe2b3-134b-42d7-9b3f-cf3020072c74",
+      "status": "not-applicable",
+      "statement": "AWS Batch does not provision, own or dispose of physical media. It runs containers on compute resources that the customer supplies (EC2 instances, Fargate, EKS) or that AWS manages under the shared responsibility model, and it has no visibility of disk or host decommissioning. There is no Batch setting that destroys unsanitisable media, and no Batch artefact that records such destruction. Physical media destruction for the underlying compute and storage is handled by AWS under its own processes and is not exposed to the customer through Batch. For customer-managed EC2 compute environments, the instance store and EBS volumes attached to those instances are the customer's to destroy, and that is done through EC2, not Batch. This control's subject matter does not exist within Batch.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/what-is-batch.html",
+          "rel": "reference",
+          "title": "What is AWS Batch?"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "5f50e4c8-12d8-438b-87cd-9d7b6a310ce9",
+      "status": "partial",
+      "statement": "Batch control-plane traffic (API calls, job submission, status polling, CloudWatch Logs shipping) is carried over HTTPS and is encrypted by AWS. Compute environments launched in a VPC can be placed in private subnets with no internet route, and interface VPC endpoints for Batch, ECR, S3, CloudWatch Logs and Secrets Manager keep that traffic on the AWS network, which supports keeping job data off untrusted paths. What Batch does not do is encrypt the data your jobs exchange with each other or with on-premises systems: that is determined by the protocols and libraries in your container images and by the gateways and endpoints you configure. Batch also does not provide a mechanism to attest that all traffic is encrypted with ASD-approved algorithms. Coverage is therefore achievable but depends on VPC design, endpoint configuration and workload implementation rather than on a Batch setting.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "AWS Batch and interface VPC endpoints"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-encryption.html",
+          "rel": "reference",
+          "title": "AWS Batch encryption in transit"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "e3ac8eea-9832-4775-b456-170b31fa793a",
+      "status": "partial",
+      "statement": "For unprivileged users, such as scientists or analysts who only submit and monitor jobs, Batch supports narrow IAM policies granting just SubmitJob, DescribeJobs, ListJobs and TerminateJob on named job queues, with no rights over compute environments or job definitions. Job definitions can be registered by a platform team and referenced by ARN, so submitters need no rights to define images or commands. The job role attached to a job definition bounds what the container can do in AWS, which keeps a submitter's effective reach small even though they can run arbitrary code inside the job. Batch does not enforce per-user quotas or per-user job scoping natively; those depend on IAM conditions and on the customer's queue and job definition design. Least privilege for unprivileged users is therefore achievable but is a policy-authoring exercise, not a Batch feature.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/IAM_policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_role.html",
+          "rel": "reference",
+          "title": "IAM role for jobs in AWS Batch"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "0c8503e8-905d-4452-a3ff-6c6a0411c7b7",
+      "status": "partial",
+      "statement": "AWS operates the Batch control plane, so provider-side access to the service infrastructure is governed by the AWS shared responsibility model and the AWS access agreement, not by tenant-configurable network or time restrictions. What the organisation can control is the provider's access to its own data plane resources: Batch compute environments can be placed in private subnets with no internet route, security groups can restrict traffic to approved source addresses, and VPC endpoints for Batch, ECS, EC2 and S3 keep job traffic off the public internet. IAM policies and permission boundaries limit what the Batch service role and execution roles can reach. Batch does not offer a mechanism to constrain AWS operator access to a time window or an approved management address, and it does not provide a per-service approval workflow for provider access. Those aspects must be addressed contractually and through the organisation's own change and access-review processes.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-supported-regions.html",
+          "rel": "reference",
+          "title": "AWS Batch endpoints and quotas"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/service_IAM_role.html",
+          "rel": "reference",
+          "title": "Service-linked role for AWS Batch"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "a86b0143-d6a1-48f9-8123-c3eba2ad4f52",
+      "status": "partial",
+      "statement": "AWS acts as service provider for the Batch control plane, and its own access to the underlying infrastructure is not something Batch exposes to the customer. What the organisation can do is independently log the customer-side view: an organisation CloudTrail trail in a dedicated log-archive account, with S3 Object Lock in compliance mode and restricted write permissions, gives records that the operating account and ordinary administrators cannot alter or delete. Batch job logs in CloudWatch Logs can be exported to the same archive. Timely analysis requires the organisation to build detection on top: EventBridge or CloudTrail Lake queries, GuardDuty, and alerting on unusual Batch API patterns such as compute environment changes or job submissions from unexpected principals. Batch itself performs no anomaly detection and provides no provider-access audit feed, so the independent, tamper-evident record and the analysis pipeline are entirely customer-built. AWS's own privileged access is covered only by AWS's compliance reporting, not by anything Batch surfaces.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "Using S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-lake.html",
+          "rel": "reference",
+          "title": "AWS CloudTrail Lake"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "a90b6a5a-3155-4be5-9d21-826482e261f5",
+      "status": "not-applicable",
+      "statement": "AWS Batch does not present an OAuth consent model. There is no third-party application authorisation screen, no user-granted permission scopes, and no per-application consent record that could be reviewed or revoked on a six-monthly cycle. The identities that matter for Batch are IAM roles: the service-linked role AWSServiceRoleForBatch, the service role that Batch assumes to launch and manage compute environments, and the job execution role and job role that containers use. These are granted and withdrawn through IAM policy changes, not through OAuth consent, so the control's subject matter does not exist here. The nearest equivalent activity is periodic review of IAM roles and their attached policies, which is an IAM and account-governance concern rather than a Batch capability.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/execution-IAM-role.html",
+          "rel": "reference",
+          "title": "IAM role for job execution"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/service_IAM_role.html",
+          "rel": "reference",
+          "title": "Service-linked role for AWS Batch"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "1dd06c29-f2e7-481b-a6e9-92b6ca5a0483",
+      "status": "partial",
+      "statement": "AWS Batch jobs run under an IAM execution role attached to the compute environment and, optionally, a separate job role per job definition. These are distinct IAM principals, so credentials are not shared between job definitions by default and can be scoped per environment. However, the service does not enforce uniqueness: the same execution role or job role can be referenced by job definitions in development and production, and nothing in Batch prevents that. Uniqueness depends on account separation or on IAM governance and review. Where jobs run on EC2 or Fargate compute resources, the underlying instance profile or task role is also a shared credential for every job on that host unless per-job roles are used. Batch does not manage secrets; credentials for downstream systems must come from Secrets Manager or SSM Parameter Store referenced by the job, and the execution role's permissions determine what a job can reach. Achieving the control therefore requires separate accounts or roles per environment plus policy that forbids reuse.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/execution-IAM-role.html",
+          "rel": "reference",
+          "title": "IAM execution role for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_definition_parameters.html",
+          "rel": "reference",
+          "title": "Job definition parameters including jobRoleArn"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "3fb199f2-9803-46fd-b553-7326652d2093",
+      "status": "partial",
+      "statement": "Batch itself holds no long-lived static credentials for workloads. Job containers receive credentials only through the execution role or job role, which are assumed via the instance or task metadata endpoint and are short-lived, rotated automatically, and scoped by the role's trust and permission policies. Deleting the role, or removing the trust relationship, immediately ends the ability to obtain credentials. However, Batch does not detect or revoke static credentials that a customer bakes into a container image, passes as plaintext environment variables or parameters, or stores in a mounted secret. Those remain the customer's responsibility, and Batch will keep launching jobs that use them. Revocation of such credentials must be handled in the source system (for example the database or third-party API) and in the image build pipeline. Batch also does not report on unused roles or credentials, so identifying what is no longer required is a manual or external governance task.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/execution-IAM-role.html",
+          "rel": "reference",
+          "title": "IAM role for job execution"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_definition_parameters.html",
+          "rel": "reference",
+          "title": "Job definition parameters"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "1d6d803a-69bb-474e-bd0c-58fbe4ef226f",
+      "status": "not-applicable",
+      "statement": "AWS Batch does not issue or manage user credentials, sessions, refresh tokens or other authentication artefacts. It is an API and job-scheduling service that authenticates callers through AWS Signature Version 4 and authorises them through IAM; the credential and session lifecycle belongs to IAM, IAM Identity Center or the customer's identity provider. Batch therefore has no session store to revoke and no token to invalidate, and there is nothing in the service that could be reset or re-enrolled. Revocation of a compromised or non-compliant principal's credentials, and the resulting invalidation of their sessions, must be handled in those identity services, for example by disabling the IAM Identity Center user or revoking active sessions, or by deactivating the IAM user's access keys and attached console sessions. Batch will honour the resulting authorisation decision on the next call but does not itself perform the revocation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for AWS Batch"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "29268e16-e056-420a-be75-a3b426eb2cda",
+      "status": "partial",
+      "statement": "AWS Batch itself has no backup or immutability feature. Its configuration is held in the Batch service as compute environments, job queues and job definitions, and the durable artefacts you control are the job definitions and the infrastructure definitions you supply (launch templates, AMIs, IAM roles, VPC settings). Immutability has to come from the storage layer: S3 Object Lock in compliance mode on a versioned bucket gives a write-once retention period that even the account root cannot shorten, and AWS Backup vault lock does the same for recovery points. Batch does not enforce either; you must place job definition exports, launch template versions and AMI copies into locked storage yourself. Note that Batch job definitions are versioned but not immutable in the sense of being undeletable, and deregistering a job definition does not remove it from history, which helps recovery but is not a retention guarantee.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/vault-lock.html",
+          "rel": "reference",
+          "title": "AWS Backup Vault Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_definitions.html",
+          "rel": "reference",
+          "title": "AWS Batch job definitions"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "2b6eeee3-64f8-4342-a15d-2b3c64d52d2e",
+      "status": "partial",
+      "statement": "AWS Batch is a job scheduler: it emits its own control-plane events (job state transitions, job queue and compute environment changes, job definition revisions) to CloudTrail, and job and scheduler logs to CloudWatch Logs, which can be exported or subscribed to a central account or SIEM. Batch itself does not collect, protect or retain logs. Central collection, immutability and retention depend on the customer configuring CloudTrail organisation trails with log file validation and a write-once destination, CloudWatch Logs with a customer-managed KMS key and a retention period, and S3 Object Lock or equivalent. Container stdout/stderr from jobs is only captured if the job definition's log configuration points at a log driver; jobs that write nowhere leave no application log. Batch has no native tamper protection over those stores.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/cloudwatch_alarms.html",
+          "rel": "reference",
+          "title": "AWS Batch CloudWatch metrics and alarms"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_states.html",
+          "rel": "reference",
+          "title": "AWS Batch job states and events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "AWS Batch service-linked roles"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "c45e76eb-902c-46f8-9b34-586822d42e6e",
+      "status": "partial",
+      "statement": "AWS Batch itself performs no behavioural analysis. It emits job state transitions (SUBMITTED, PENDING, RUNNABLE, STARTING, RUNNING, SUCCEEDED, FAILED) and job status reason strings to CloudWatch Events/EventBridge, and job, queue and compute-environment metrics to CloudWatch. Anomalous behaviour must be inferred downstream: EventBridge rules can route job failures, array-job failures and queue backlog events to Lambda, SNS or a SIEM; CloudWatch alarms can fire on metrics such as jobs stuck in RUNNABLE, elevated failed-job counts, or compute-environment capacity shortfalls. Container-level and host-level telemetry (process execution, file access, network connections) is not produced by Batch; it depends on agents in the AMI or container, or on ECS/EKS and EC2 telemetry, plus GuardDuty and Security Hub for correlation. Timeliness is a function of the customer's rule and alarm design, not of Batch. Batch cannot detect anomalous behaviour in the workload itself.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch_cwe_events.html",
+          "rel": "reference",
+          "title": "AWS Batch events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring AWS Batch"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "956380d4-4e35-424f-889b-97db4d623365",
+      "status": "partial",
+      "statement": "Batch provides no native baselining of identity, credential or remote access activity. What it does provide is a stable, structured record set from which a baseline can be built: CloudTrail management events for SubmitJob, TerminateJob, CreateJobQueue, UpdateComputeEnvironment and related API calls, with the calling principal, source IP and user agent; EventBridge job-state events carrying job name, queue and job definition; and CloudWatch metrics for job volume and duration. Establishing and maintaining the baseline, and detecting drift from it, is entirely a customer exercise using CloudTrail Lake, CloudWatch Logs Insights, GuardDuty or a third-party analytics platform. Batch has no concept of interactive remote access to compare against, and no credential-access telemetry of its own; those baselines must come from IAM, IAM Identity Center and EC2/SSM session logging. Batch also cannot baseline the behaviour of the code running inside jobs.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch_cwe_events.html",
+          "rel": "reference",
+          "title": "AWS Batch events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AWS Batch API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "e9e72a8d-49c0-4b8a-a1f8-a5c75a61e07d",
+      "status": "partial",
+      "statement": "Batch offers no detection-tuning or threat-intelligence capability of its own. Effectiveness evaluation is possible only indirectly: the customer can replay or simulate job submissions and failures, compare alarm and rule outcomes against expected results, and review CloudTrail and EventBridge delivery for gaps. Threat intelligence consumption is not a Batch feature; it would sit in GuardDuty, Security Hub or a SIEM that ingests Batch events alongside other sources. Batch does not document any mechanism for refining detection logic, and its event schema is fixed, so detection improvements happen entirely in the downstream analytics layer. Treat Batch as a telemetry source whose detection quality is bounded by what the customer builds on top of it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch_cwe_events.html",
+          "rel": "reference",
+          "title": "AWS Batch events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging AWS Batch API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "70b001a3-38f2-4bf8-9078-0aa70a578222",
+      "status": "partial",
+      "statement": "AWS Batch is a job scheduler: it holds job definitions, queues, compute environments and job metadata, and it launches compute resources into a VPC you nominate. Data at rest in Batch's own control-plane stores is encrypted by AWS by default, and you can select a customer-managed KMS key for job definition and compute environment resources, giving you key custody, rotation and audit through CloudTrail and KMS grants. Job payloads and outputs, however, live in the services the jobs actually touch (S3, EFS, EBS, RDS, Secrets Manager), so their at-rest encryption is governed by those services, not Batch. In transit, all Batch API calls use HTTPS, and container image pulls and job traffic traverse your VPC where you control encryption. Batch itself does not encrypt or authenticate data inside your job containers, and it does not enforce a particular algorithm on your application traffic. Full coverage therefore depends on configuring the dependent services and your own job code.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-encryption.html",
+          "rel": "reference",
+          "title": "AWS Batch encryption at rest and in transit"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security.html",
+          "rel": "reference",
+          "title": "AWS Batch security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "b4de515f-bea4-4b91-92d1-bc648bc58305",
+      "status": "partial",
+      "statement": "AWS Batch itself has no cross-domain inspection capability. It runs jobs inside a customer VPC, so the boundary between security domains is drawn by the VPC design and the network controls around it. Documented options that support this: private subnets with no internet gateway route, VPC endpoints (interface endpoints for Batch, ECR, S3, CloudWatch Logs, Secrets Manager; gateway endpoints for S3 and DynamoDB) so job traffic stays on the AWS network, security groups and network ACLs restricting egress, and AWS Network Firewall or a third-party inspection appliance in an egress path for traffic that must leave. Batch compute environments can be configured with a launch template and subnets, and Fargate compute environments can be given a private subnet with no public IP. What Batch does not do is inspect or verify that traffic itself; the inspection and verification must be built from the surrounding network services and a customer-defined egress policy. Without that design, Batch will happily run jobs that reach the internet.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-supported-iam-actions-resources.html",
+          "rel": "reference",
+          "title": "AWS Batch IAM actions and resources"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating a compute environment (subnets, security groups, launch templates)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/network-isolation.html",
+          "rel": "reference",
+          "title": "Network isolation for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "rel": "reference",
+          "title": "AWS Network Firewall"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "158ac53b-bf9b-4a76-8ca2-44d7425a59b1",
+      "status": "partial",
+      "statement": "Batch is a scheduler, not a data store, so there is nothing inside it to back up in the usual sense. What must be protected is the definition set and the data the jobs touch. AWS Backup can protect the surrounding resources (EBS volumes, EFS file systems, RDS and DynamoDB that jobs read and write, and EC2 instances in the compute environment) on a schedule with retention rules, and restore testing can be run by restoring into a separate account or VPC. Batch configuration itself is recovered by re-creating compute environments, queues and job definitions from exported definitions, or by infrastructure-as-code redeployment. Batch provides no native export, no configuration history and no restore function, so the proven-restore element depends entirely on your own runbooks and periodic restore exercises. Batch does not validate restorability for you.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html",
+          "rel": "reference",
+          "title": "What is AWS Backup"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating a compute environment"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "5b9c70a6-14b9-49d2-ab4e-f2b3a7d9a114",
+      "status": "partial",
+      "statement": "AWS Batch has no user or role model of its own. Every Batch API action (SubmitJob, RegisterJobDefinition, CreateComputeEnvironment, TerminateJob, etc.) is authorised by IAM, so least privilege is expressed as IAM policies scoped to specific Batch actions and to specific resource ARNs (job queues, job definitions, compute environments, scheduling policies). Batch also supports resource tagging and tag-based conditions, and job definitions can carry a job role that limits what submitted containers can reach. What Batch does not do is decide who may submit which job to which queue on its own; that mapping, plus the separation of submitter, operator and administrator duties, must be designed and maintained by the customer in IAM, including permission boundaries and regular review. Batch alone therefore supports but does not satisfy the principle.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/IAM_policies.html",
+          "rel": "reference",
+          "title": "IAM policies for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/execution-IAM-role.html",
+          "rel": "reference",
+          "title": "Execution role and job role in AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbatch.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for AWS Batch"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "fff530db-540a-451d-be41-bb723f950ed0",
+      "status": "partial",
+      "statement": "AWS Batch itself has no network boundary: it is a scheduler that launches compute environment instances or pods into subnets you nominate. Segmentation is therefore achieved through the surrounding VPC design. Managed compute environments can be placed in private subnets with no route to an internet gateway, and job containers inherit that placement; Fargate compute environments require private subnets and can use VPC endpoints for ECR, S3, CloudWatch Logs and Batch so no NAT or internet path is needed. Security groups and network ACLs on those subnets control which ports are reachable, and VPC Flow Logs plus Batch job state changes give monitoring of traffic and job activity. The gap: Batch does not enforce zoning, does not validate that subnets are private, and does not monitor or restrict traffic itself. An unmanaged compute environment's instances are yours to harden. The control is only met by deliberate VPC, endpoint and logging configuration that Batch consumes but does not provide.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-support-for-fargate.html",
+          "rel": "reference",
+          "title": "AWS Batch support for Fargate"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating a compute environment"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html",
+          "rel": "reference",
+          "title": "VPC Flow Logs"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "For AWS Batch, the applicable controls come from the ACSC ISM (Australian Government). Relevant areas include: cryptographic protection of data in transit and at rest (ISM crypto guidelines), event logging and audit (Batch job logs to CloudWatch Logs, API calls via CloudTrail), access control and privileged access (IAM roles, job execution roles, least privilege), separation of duties, patching and vulnerability management of compute environments (ECS/EKS AMIs, managed vs self-managed), network access controls (VPC, security groups, private subnets, endpoints), and supply chain/third-party assessment. Batch itself is a job scheduler; it inherits controls from EC2, ECS, EKS, Fargate, S3, IAM and CloudWatch. Note that ISM control identifiers and wording should be confirmed against the current ISM release, and that service capability does not evidence a live deployment's compliance.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/what-is-batch.html",
+          "rel": "reference",
+          "title": "AWS Batch User Guide"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security.html",
+          "rel": "reference",
+          "title": "AWS Batch security"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "AWS Batch is a managed batch-computing orchestrator: you define job definitions (container image, vCPU/memory, retries, timeouts), queues with priority ordering, and compute environments that provision and scale ECS-on-EC2, EKS, Fargate or Spot capacity, then submit jobs that Batch schedules and retries. It is commonly paired with S3, ECR, CloudWatch Logs, IAM, VPC networking, EventBridge, Step Functions and Secrets Manager. Security rests on IAM roles for the service role and job roles, private-subnet compute with no public IPs, VPC endpoints for ECR/S3/Logs, image scanning and digest pinning, KMS encryption, and CloudTrail/GuardDuty monitoring. Batch itself provides no tenant isolation, host hardening or egress filtering — those depend on the underlying compute and network design.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/what-is-batch.html",
+          "rel": "reference",
+          "title": "What is AWS Batch?"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-iam.html",
+          "rel": "reference",
+          "title": "IAM for AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-security.html",
+          "rel": "reference",
+          "title": "Security in AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/security-vpc.html",
+          "rel": "reference",
+          "title": "VPC configuration for compute environments"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "AWS Batch is a managed orchestration service that schedules containerised jobs onto compute you own (EC2, Spot, Fargate). AWS publishes no service-specific SLA for Batch itself; the only relevant commitment is the AWS Compute SLA, which covers the underlying compute (EC2, Fargate, Lambda) and offers service credits, not compensation for Batch scheduling failures. Batch is regional and multi-AZ by design, but it holds no customer data beyond job definitions, queues and job state, so RTO/RPO for actual workload data rest on your own design: job state is transient and not a durable record, so you must persist results and checkpoints externally (S3, EFS, databases) and define your own RTO/RPO. AWS Backup does not cover Batch. Credits are financial remedies, not availability guarantees, and no SLA establishes an RTO or RPO.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/batch/sla/",
+          "rel": "reference",
+          "title": "AWS Batch service level agreement page"
+        },
+        {
+          "href": "https://aws.amazon.com/compute/sla/",
+          "rel": "reference",
+          "title": "AWS Compute Service Level Agreement"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/what-is-batch.html",
+          "rel": "reference",
+          "title": "What is AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/batch-dg.pdf",
+          "rel": "reference",
+          "title": "AWS Batch User Guide"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "AWS Batch cost controls are mostly indirect: you pay for the underlying compute (EC2, Spot, Fargate) and storage, so levers are compute environment sizing, Spot/on-demand mix, min/max vCPU limits, job queues and scheduling, and compute environment state (ENABLED/DISABLED) which stops new instances being launched but does not terminate running ones. Managed compute environments can scale to zero when idle; unmanaged ones leave instance lifecycle to you. Cost allocation tags, Budgets and Cost Explorer attribute spend. Security implications: disabling environments is a change-management action needing least-privilege IAM and audit logging; Spot interruption handling and job retry logic affect data integrity; tags and job definitions can leak sensitive metadata.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/compute_environments.html",
+          "rel": "reference",
+          "title": "AWS Batch compute environments"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating a compute environment (min/max vCPUs, state)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/spot.html",
+          "rel": "reference",
+          "title": "Spot instances in AWS Batch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/best-practices.html",
+          "rel": "reference",
+          "title": "AWS Batch best practices"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/budgets-managing-costs.html",
+          "rel": "reference",
+          "title": "AWS Budgets"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "AWS Batch throughput is tuned mainly through compute environment design: choosing managed vs unmanaged (EKS) environments, instance types and families, allocation strategies (BEST_FIT_PROGRESSIVE, SPOT_CAPACITY_OPTIMIZED), Spot vs On-Demand capacity, min/max vCPU limits, launch template overrides, and job queue priority with fair-share scheduling. Job-level tuning covers array jobs, retry strategies, resource requests, and job dependencies. Security implications: Spot and multi-tenant shared instances widen data-residency and tenancy exposure; launch templates and instance roles must be least-privilege; unmanaged EKS environments shift patching and node hardening to you; larger instance fleets and privileged container settings increase blast radius. ISM controls on tenancy, patching, logging and data location still need your own evidence.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/best-practices.html",
+          "rel": "reference",
+          "title": "AWS Batch best practices"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment.html",
+          "rel": "reference",
+          "title": "Creating a compute environment"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/job_queue_parameters.html",
+          "rel": "reference",
+          "title": "Job queue parameters and scheduling"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/batch/latest/userguide/spot.html",
+          "rel": "reference",
+          "title": "Using Spot capacity with AWS Batch"
+        }
+      ]
+    }
+  }
+}

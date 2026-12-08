@@ -1,0 +1,1047 @@
+{
+  "service": {
+    "slug": "datapipeline",
+    "title": "AWS Data Pipeline",
+    "uuid": "1426e655-1aa8-430d-991a-d363bbb4e705"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T11:51:10Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "0ff2b26e-3f3a-40be-973a-204ec54e5d91",
+      "status": "partial",
+      "statement": "AWS Data Pipeline does not itself act as a TLS-intercepting gateway and offers no decryption or inspection capability. Its own control-plane and data-plane API calls are TLS-protected, and pipeline activities that use the AWS SDK or JDBC over TLS will negotiate TLS, but the service provides no mechanism to terminate, decrypt and inspect that traffic. Inspection must be provided by adjacent services: AWS Network Firewall with TLS inspection configured on the egress path from the pipeline's VPC subnets, or a third-party inspection appliance in the traffic path. Note the practical constraint that TLS inspection requires the client to trust the inspection certificate, which for managed pipeline resources (for example EMR or EC2 instances launched by Data Pipeline) means distributing a custom CA to those instances, and that certificate-pinned endpoints cannot be inspected. Where pipeline traffic goes directly to AWS service endpoints over VPC endpoints, it is not routed through a gateway at all, so this control is not engaged for that path.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-security.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/tls-inspection-configurations.html",
+          "rel": "reference",
+          "title": "AWS Network Firewall TLS inspection configurations"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "3183b997-9735-412a-afcf-ed4c53e934ef",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is an orchestration service: it defines and schedules pipeline activities that run on Amazon EMR, Amazon EC2 or AWS Lambda, and it holds pipeline definitions, schedules and run history rather than the sensitive data itself. It has no native media sanitisation capability and no disposal log. What it can do is drive sanitisation as a pipeline activity: a ShellCommandActivity or EmrActivity can invoke deletion of data in S3, DynamoDB or other stores, and the pipeline's own execution history records that the activity ran, when, and with what status. That is an execution record, not a sanitisation record. A defensible disposal log requires the target service's own audit trail (for example S3 server access logs or CloudTrail data events for object deletion, CloudTrail management events for key or table deletion) plus a customer-defined procedure stating which media are sanitised, by what method, and who verifies it. Data Pipeline can schedule and evidence the invocation; it cannot attest that sanitisation succeeded.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts-pipeline-runs.html",
+          "rel": "reference",
+          "title": "Pipeline runs and execution history"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-using-shellcommands.html",
+          "rel": "reference",
+          "title": "Using ShellCommandActivity in AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "06148ea6-cc84-4e40-b3bd-305c7aaaf3f1",
+      "status": "partial",
+      "statement": "AWS Data Pipeline has no environment concept of its own: pipelines, pipeline definitions, and the resources they launch (EMR clusters, EC2 instances, DynamoDB tables, S3 paths) all live in a single AWS account and region, and the service offers no built-in dev/test/prod separation, no per-environment namespaces, and no environment-aware scheduling. Segregation therefore depends entirely on how the customer arranges the surrounding AWS account structure. The strongest documented option is one AWS account per environment, which gives a hard boundary for pipelines, IAM principals, data stores and billing; AWS Organizations with separate organisational units and service control policies can then constrain what each environment account may do. Within a single account, IAM policies scoped by resource tags or naming conventions, and separate IAM roles per environment, give only a soft boundary: Data Pipeline's own resource-level permissions are limited, and a principal permitted to create pipelines can generally reference any pipeline or data store in the account. VPC separation and separate KMS keys add defence in depth but do not by themselves prevent cross-environment data flow.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-resourcebased-access.html",
+          "rel": "reference",
+          "title": "Resource-level permissions for AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/organizing-your-aws-environment.html",
+          "rel": "reference",
+          "title": "Organizing your AWS environment using multiple accounts"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "e8019f97-590e-4704-8429-1f82ac68a53f",
+      "status": "partial",
+      "statement": "AWS Data Pipeline has no service-level switch that suspends access for a user or the whole account. Access is governed by IAM: you can detach or deny the policies that grant datapipeline actions, attach an explicit deny, or use a permissions boundary, and the change takes effect on the next API call, so access can be removed the same day and restored quickly by reattaching the policy. AWS Organizations service control policies can block Data Pipeline actions across an entire account or organisational unit, which is the closest thing to a bulk disable, and can be reverted by detaching the SCP. However, Data Pipeline pipelines run under IAM roles and the service itself continues to operate existing pipeline definitions; disabling user access does not stop running pipelines. Stopping those requires separate action on each pipeline. The mechanism is therefore real but only covers the human access path, not the service's own execution.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/controlling-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+          "rel": "reference",
+          "title": "Service control policies"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "bc299b95-73a4-40c5-8ff3-1f894619eb67",
+      "status": "not-applicable",
+      "statement": "AWS Data Pipeline is a managed orchestration service for scheduled data workflows; it does not provide human login accounts, so there is no privileged user account within the service to dedicate. The roles the provider defines for it are IAM service roles and managed policies (for example the DataPipelineDefaultRole and DataPipelineDefaultResourceRole used by the service to act on the customer's behalf, plus the AWSDataPipelineRole and AWSDataPipeline_FullAccess style policies for administrators), not human identities. Separation of privileged human access is therefore a property of the customer's IAM identity configuration, not of this service. The service does support the pattern indirectly: pipeline definitions can be run under a dedicated role with narrowly scoped permissions, and IAM policies can restrict who may create or activate pipelines, but the dedicated-account requirement itself is met or not met in IAM, outside this service's scope.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to pipelines"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "af4fe8ad-c689-435a-8234-7c8f772b5fcd",
+      "status": "not-supported",
+      "statement": "Data Pipeline has no network inspection capability. It does not sit in a network path, does not inspect packets, and offers no intrusion detection or prevention features, no signature or ruleset management, and no alerting on traffic that breaches firewall rules. The EC2 instances and EMR clusters it launches are ordinary customer-managed compute in a customer VPC; any NIDS/NIPS positioned inside the outermost firewall for those gateways would be a separate product (for example a Gateway Load Balancer endpoint fronting a third-party inspection appliance, or VPC traffic mirroring to an analysis fleet), deployed and tuned by the customer. Data Pipeline can only be configured to place resources in the chosen subnet and security group; it cannot generate or enforce the required network alerts.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-launch-emr-jobflow.html",
+          "rel": "reference",
+          "title": "Launching resources in a VPC with AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "f6f1dc3d-71cb-42fc-a629-cf145fa82cd6",
+      "status": "not-supported",
+      "statement": "AWS Data Pipeline exposes no customer-facing setting to pin the minimum TLS version for its API endpoints, console access, or for the connections its task runners make to AWS services. AWS states generally that its service endpoints negotiate modern TLS, but Data Pipeline publishes no per-service TLS policy, no configurable security policy comparable to CloudFront or Application Load Balancer settings, and no way to refuse TLS 1.0/1.1 clients. A customer therefore cannot demonstrate, from Data Pipeline's own documentation, that only the newest TLS version is accepted. Where pipelines launch EMR clusters or load balancers, TLS version control belongs to those services, not to Data Pipeline. The gap is the absence of any enforceable, documented TLS floor for this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-security.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "23092f9b-d80d-4645-9a1a-c71b6df74e15",
+      "status": "not-applicable",
+      "statement": "This control concerns privileged user accounts and their ability to reach the internet, email and web services. Data Pipeline does not issue or manage user accounts; identities are IAM principals, and whether a privileged human can browse the internet is determined by the organisation's network egress controls, proxy and endpoint configuration, not by Data Pipeline. The service does have a machine-identity dimension: pipeline execution relies on IAM roles, and the EC2 instances and EMR clusters a pipeline launches can be given an instance profile. Those roles can be scoped tightly, but they are service roles rather than privileged user accounts, and the service offers no mechanism to stop a human administrator from reaching the internet. There is no Data Pipeline capability that bears on this control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "24064916-0ea8-43ac-aa96-51051ba1d8e7",
+      "status": "not-applicable",
+      "statement": "The control concerns unique privileged accounts for administering individual server applications. AWS Data Pipeline is a fully managed service with no server application, operating system or local administrative account for the customer to administer; there is no per-instance administrative identity to make unique. The provider-defined roles associated with the service are IAM roles assumed by the service and by customer principals, and they are shared constructs rather than per-application privileged accounts. Customers can create distinct IAM roles per pipeline or per team to approximate separation of duties, and can scope each role's policy to specific resources, but that is an IAM design choice and not a capability the service enforces. Because the subject matter of the control does not exist in this service, no assessment of compliance is possible here.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "34c4ee64-9b2a-4f91-92f9-07bd9c98ef4e",
+      "status": "not-supported",
+      "statement": "Data Pipeline provides no mechanism to select or restrict cipher suites for its API endpoints or for traffic generated by its task runners. There is no configurable cipher policy, no equivalent of an ELB/CloudFront security policy, and no documented statement that AES-GCM in particular is used for the service's TLS sessions. AWS's general TLS documentation describes support for strong ciphers across its endpoints but does not commit Data Pipeline to AES-GCM specifically, and a customer cannot verify or enforce this from the service's configuration surface. Because the requirement is about the cipher used on TLS connections and Data Pipeline offers neither a control nor a documented guarantee, the control cannot be satisfied through this service; it would have to be addressed at the network layer or by the downstream services that terminate the connections.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-security.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "1fb3c0ee-268f-4018-a85c-b34601c3812e",
+      "status": "partial",
+      "statement": "Data Pipeline has no administrative plane that the customer can place in a segregated network zone; the service is administered through the AWS Management Console, CLI and API over public AWS endpoints, and there is no documented private-connectivity option for the Data Pipeline control plane. What can be segregated is the execution and data tier: pipeline activities can be directed to run on EC2 instances and EMR clusters launched into private subnets with no internet gateway route, and administrative access to those instances can be confined to a bastion or AWS Systems Manager Session Manager rather than inbound SSH. Access to the Data Pipeline API itself is controlled by IAM identity policy, not by network position, so the segregation requirement is met only for the resources the pipeline orchestrates, not for the orchestration service. Organisations needing network-level restriction of the control plane would have to rely on IAM and credential controls instead.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-working-with-ec2.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline and Amazon EC2"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "rel": "reference",
+          "title": "AWS Systems Manager Session Manager"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "1ff1c2a2-bb79-497b-bfd0-30296be44308",
+      "status": "not-applicable",
+      "statement": "A software firewall installed on workstations and servers is a host-level control on operating systems the organisation administers. Data Pipeline is a managed orchestration service with no customer-accessible operating system, no host firewall to configure, and no agent to install. The EC2 instances and EMR clusters that a pipeline launches do have operating systems, and those hosts can carry a host-based firewall, but that is a property of EC2 and EMR rather than of Data Pipeline. For the service itself the equivalent restriction is expressed through IAM policy on the Data Pipeline API and through security groups on the resources the pipeline creates; neither is a software firewall on a server.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "3c7d6bdc-1627-4a5e-93ad-9d47508b44aa",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is a control-plane orchestrator: it launches Amazon EMR clusters, runs Amazon EC2 instances and submits work to other compute services, so the throttling levers are the pipeline's own scheduling and the target service's limits. Documented options include setting a schedule or a maximum number of active instances per pipeline, using the pipeline's failure and retry behaviour, and relying on the target service's own quotas (for example EMR step concurrency or EC2 service quotas) to cap the load a pipeline can generate. AWS publishes a shared responsibility model, service-level agreements and a public status/health dashboard, and AWS Support can discuss DDoS resilience, cost exposure and escalation paths. However, AWS does not publish per-customer DoS capacity figures, cost estimates for DoS events, notification thresholds, service-shutdown thresholds, pre-approved response actions or upstream-provider traffic-blocking arrangements for Data Pipeline. Those points must be negotiated in the customer's agreement or support plan; the service itself offers no DoS-specific configuration.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/security/ddos-protection/",
+          "rel": "reference",
+          "title": "AWS DDoS protection overview"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts-schedules.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline scheduling and instance limits"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline"
+        },
+        {
+          "href": "https://health.aws.amazon.com/health/status",
+          "rel": "reference",
+          "title": "AWS Health Dashboard"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "0e978f75-2393-4017-9bc4-499f9a33d56c",
+      "status": "partial",
+      "statement": "Data Pipeline runs in AWS's shared, multi-tenant control plane, so the service endpoint itself cannot be placed in a segregated network zone by the customer. What can be segregated is the data plane the pipeline drives: pipelines can be scoped to dedicated resources such as a separate EMR cluster, dedicated EC2 instances or a separate VPC, and IAM policies and resource-level permissions can restrict which pipelines and roles can reach which targets. That keeps a pipeline that is more exposed to abuse (for example one triggered by an internet-facing application) from sharing compute and network paths with critical workloads. There is no Data Pipeline feature that isolates the service's own front end, and no documented option to place the orchestration endpoint behind a customer-controlled network boundary; the segregation is achieved through the resources the pipeline launches and the IAM boundaries around them, not through the service itself.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-resourcebased-access.html",
+          "rel": "reference",
+          "title": "Controlling access to pipelines with IAM"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-object-ec2resource.html",
+          "rel": "reference",
+          "title": "Ec2Resource object reference"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "96305fc0-2f3a-481b-bf2a-447ce68b9f11",
+      "status": "partial",
+      "statement": "Administrative capability over Data Pipeline is held by anyone granted the mutating actions: creating and activating pipelines, replacing pipeline definitions, setting object status, and deleting pipelines. IAM lets you confine these to named principals, require multi-factor authentication through the aws:MultiFactorAuthPresent condition, restrict source IP or VPC endpoint, and separate duties so that a pipeline author cannot also activate or delete it. The pipeline role and EMR instance role should be scoped to the specific S3 prefixes, DynamoDB tables and EMR clusters the pipeline touches rather than broad service access. Two gaps matter. First, Data Pipeline has no built-in administrative tier of its own, so the boundary is only as good as the IAM policies and the account's root and identity-centre configuration. Second, the service does not provide its own approval or break-glass workflow for privileged actions; that has to come from IAM, AWS CloudTrail monitoring and organisational process. Privileged access is therefore limitable but not enforced by the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-resourcebased-access.html",
+          "rel": "reference",
+          "title": "IAM policies for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "d07dec25-acff-40c1-9bd0-69613e37aa29",
+      "status": "partial",
+      "statement": "Data Pipeline does not keep its own privileged activity log. Privileged actions against the service (CreatePipeline, PutPipelineDefinition, ActivatePipeline, SetStatus, DeletePipeline, and role or resource changes) are recorded by AWS CloudTrail as management events, and CloudTrail is on by default for the account with a 90-day event history. Durable retention beyond that, centralisation into a log archive account, and delivery to CloudWatch Logs, S3 or a SIEM are configuration choices the organisation makes in CloudTrail, not features of Data Pipeline. Data-plane activity performed by the pipelines themselves, such as the work done by Ec2Resource or EmrActivity tasks, is not a CloudTrail management event; it appears only if the underlying services log it (for example S3 data events or EMR logs) and if the pipeline writes its own logs. So central logging of privileged access is achievable, but only by enabling and centralising CloudTrail outside this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html",
+          "rel": "reference",
+          "title": "How CloudTrail works"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "2dfd175e-6686-49bd-85de-5fdd66bc659e",
+      "status": "not-supported",
+      "statement": "AWS Data Pipeline performs no backup or retention of data, applications or settings. Pipeline definitions and run history are held by the service for the life of the pipeline and are not retained after deletion, and there is no configurable retention period, archival tier or lifecycle policy. The data a pipeline processes is held in the source and destination services (for example S3, RDS or DynamoDB), and retention for that data is a property of those services, not of Data Pipeline. Meeting this control requires the customer to define business criticality, export pipeline definitions on a schedule to durable storage with an appropriate retention period, and apply retention settings in the underlying data stores. None of that is provided natively, so the service cannot support the control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "64fc6145-deae-433c-bcfb-0ddd3b2b9237",
+      "status": "partial",
+      "statement": "Data Pipeline definitions are portable in a limited sense: pipeline definitions can be expressed as JSON and retrieved with the GetPipelineDefinition API or the get-pipeline-definition CLI command, so they can be exported, version-controlled and re-created in another account or region. Run history and archived objects are retained for a bounded period and are not a data export mechanism. The sensitive data itself lives in the stores the pipeline reads and writes, so backup, migration and decommissioning of that data depend on those services' export capabilities, not on Data Pipeline. Nothing in the service contractually documents portable storage of data; that must be negotiated in the AWS Customer Agreement, service terms and any applicable data processing addendum. Data Pipeline can support migration of the orchestration logic and can be used to run export jobs, but it does not itself provide a documented, lossless data portability guarantee.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/APIReference/API_GetPipelineDefinition.html",
+          "rel": "reference",
+          "title": "GetPipelineDefinition API"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-object-archival.html",
+          "rel": "reference",
+          "title": "Pipeline object archival"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "eeea62af-019e-44d6-850e-449cc5320de6",
+      "status": "partial",
+      "statement": "Data Pipeline does not autoscale in the sense of a demand-driven fleet. Capacity is expressed declaratively: each activity declares the instance type and, for EMR-backed work, the cluster size, and the service provisions that capacity when the activity runs and releases it afterwards. There is no documented mechanism that observes load and adds workers in response to a genuine spike; concurrency is bounded by what the pipeline definition allows and by service quotas. The provider does publish per-account quotas and a support process for raising them, and CloudWatch metrics on the pipeline and its resources give the evidence base for capacity planning. So the service can be part of a capacity discussion, but dynamic scaling in response to demand is not a capability it offers. Testing: run a load test that submits more concurrent activities than the definition permits and measure queueing and completion times; confirm quota headroom with the service quota APIs; compare observed throughput against the planned capacity figures.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudwatch-metrics.html",
+          "rel": "reference",
+          "title": "Monitoring pipelines with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-limits.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline quotas"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "6de5109c-ba89-4eeb-97b9-b7b380d354ff",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is a managed orchestration service: the control plane (pipeline definitions, scheduling, dependency tracking) is run by AWS across multiple availability zones and is not something the customer deploys into a chosen zone. The customer-facing availability-zone decision is where the work runs. Pipelines that use the service-managed compute (EC2 instances launched by the service, or EMR clusters) can be configured with a subnet in a specific availability zone, and the service will relaunch a failed task on a replacement resource, but the customer selects the zone and there is no documented automatic cross-zone failover of the pipeline's activity resources. For pipelines that call out to customer-managed resources (EMR, RDS, DynamoDB, S3), zone resilience depends entirely on those services. So the service can support a multi-zone design, but it does not itself transition activity execution between zones automatically. Testing: deliberately terminate an activity's EC2 instance or EMR cluster mid-run and observe whether the task is retried and where the replacement lands; review the subnet/AZ settings of each activity and the retry and failure-handling configuration.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-how-pipeline-activity.html",
+          "rel": "reference",
+          "title": "Pipeline activities and resources"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-object-ec2resource.html",
+          "rel": "reference",
+          "title": "Ec2Resource object reference"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "64c1625d-80ff-45ad-b919-dd5ce33cb62d",
+      "status": "partial",
+      "statement": "The service emits CloudWatch metrics for pipelines and their resources, including task and activity execution states, instance health and EMR cluster metrics, and it records pipeline events and API calls in CloudTrail. These are near-real-time signals, but the service does not itself provide continuous monitoring, alerting or dashboards; the customer must configure CloudWatch alarms, dashboards or a log/metric pipeline and define what constitutes loss of capacity or availability. There is no built-in availability SLA dashboard or health-check endpoint for an individual pipeline. Testing: inject a failure (revoke a resource's permissions, stop an instance, break a dependency) and confirm the alarm fires within the intended detection window; verify metric delivery latency and that alarms route to the on-call channel; periodically review alarm coverage against the pipeline inventory.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging Data Pipeline API calls with CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudwatch-metrics.html",
+          "rel": "reference",
+          "title": "Monitoring pipelines with CloudWatch"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "5d801270-d11d-4590-a6a2-7cf71c8f0685",
+      "status": "partial",
+      "statement": "AWS Data Pipeline records pipeline and activity execution history, including task runner logs and activity state transitions, which show what a pipeline did and when, but this is operational telemetry rather than a data-transfer audit trail of individual imports and exports. Data Pipeline does not emit per-object or per-record transfer logs. To record data movement you must rely on the logs of the endpoints involved: S3 server access logs and CloudTrail data events for S3 and DynamoDB, VPC Flow Logs for network-level transfer, and CloudTrail management events for pipeline API calls. These can be centralised in CloudWatch Logs or an S3 log-archive bucket with Object Lock and queried with Athena. Coverage is therefore achievable but assembled from multiple services, and gaps exist where a pipeline writes to a target that does not emit data events (for example some JDBC targets), so treat this as partial rather than implemented.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html",
+          "rel": "reference",
+          "title": "Logging requests using server access logging"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "431bfc60-74eb-4e85-b18f-8b37817cde27",
+      "status": "partial",
+      "statement": "For a suspected malicious insider or compromised principal, the documented options are IAM policy changes: attach an explicit deny for datapipeline actions to the user, role or group, remove the principal from the group that carries the permissions, or apply an SCP at account or OU level. These take effect immediately on the next request and are reversible, so access can be suspended as soon as practicable and restored once the investigation closes. AWS CloudTrail records Data Pipeline API activity, which supports the investigation. The gap is that Data Pipeline has no per-user session revocation or kill switch of its own, and suspending a principal's IAM permissions does not terminate pipelines already running under a role that principal assumed; those must be deactivated individually. Detection of the malicious activity itself is also outside the service and depends on CloudTrail, GuardDuty or similar.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/controlling-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "1ba599dc-3943-486a-9cb2-dd043002fd31",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is a managed orchestration service for scheduled data movement and transformation; it has no break-glass or emergency-access feature of its own. Emergency access to the pipelines themselves is achieved through the AWS account layer: IAM roles and policies, AWS Identity Center permission sets, and the root user credential recovery process. AWS documents root user recovery (email and phone verification, and the option to remove root access keys and MFA devices) and IAM policy changes that can restore access, but the organisation must document its own emergency procedure, decide who may invoke it, and test it. Data Pipeline contributes only indirectly: pipeline definitions, schedules and the resources they launch (EMR clusters, EC2 instances, S3 and DynamoDB targets) are all reachable through IAM, so a break-glass role can be scoped to them. Nothing in the service records that a test occurred, so evidence of testing must come from the organisation's own change and exercise records.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
+          "rel": "reference",
+          "title": "Managing access keys for IAM users"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/accounts/latest/reference/managing-root-user.html",
+          "rel": "reference",
+          "title": "Managing the AWS account root user"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline?"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "5da71508-d797-4986-9c16-abd1ff18a148",
+      "status": "not-supported",
+      "statement": "AWS Data Pipeline provides no just-in-time administration mechanism. There is no time-bound elevation, no request-and-approve workflow, no session recording and no automatic expiry of elevated rights within the service; a principal either holds a Data Pipeline permission or does not. The nearest available approach is outside the service: issue temporary credentials through AWS IAM Identity Center permission sets with a short session duration, or use AWS Security Token Service assume-role with a session duration and an MFA condition, so that administrative Data Pipeline rights are only held for the length of a session. That is time-limited access rather than true just-in-time approval, and it still requires the customer to build the request, approval and audit process around it. Because the service itself offers nothing here, this control cannot be met by Data Pipeline's native capabilities.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/singlesignon/latest/userguide/useraccess.html",
+          "rel": "reference",
+          "title": "Assign user access to AWS accounts with IAM Identity Center"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "2b598509-b52f-4986-9222-54fe393db524",
+      "status": "not-applicable",
+      "statement": "This control restricts where privileged accounts may be used, distinguishing privileged from unprivileged operating environments. AWS Data Pipeline exposes no operating environment to log on to: pipelines are defined declaratively and executed by the service, and any compute used by activities is EC2 or EMR infrastructure whose access control is governed by those services and by IAM, not by Data Pipeline. The service therefore has no privileged account that could be used to log on to an unprivileged environment, and no mechanism of its own to enforce such a restriction. Where pipelines launch EC2 instances, the relevant controls are the EC2 and IAM controls applying to those instances and to the roles attached to them; those are assessed under those services, not here.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "58be3ce3-12cc-47eb-9c70-7b339e0b4685",
+      "status": "not-supported",
+      "statement": "There are no backups in AWS Data Pipeline for privileged accounts to be kept away from, and the service offers no separation between backup administration and other administrative roles. Any principal holding datapipeline:DeletePipeline or datapipeline:PutPipelineDefinition can destroy or alter a pipeline definition, and the service has no mechanism to deny that to administrators while permitting a separate backup role. The only way to approximate the intent is to keep exported copies in another service with its own access model, for example an S3 bucket with Object Lock and a bucket policy that denies delete and overwrite even to administrators, or a backup vault with a vault lock and restricted vault-access policy. Those controls sit outside Data Pipeline, so this service does not meet the control by itself.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to pipelines"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "505475da-fc67-462d-ada4-e54e74223352",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. AWS Data Pipeline has no media of its own: it is a control-plane service that stores pipeline definitions and run metadata in AWS-managed infrastructure, and it neither issues nor accepts removable media. Destruction of failed storage devices in AWS data centres is handled under the provider's own media handling processes and is not something a Data Pipeline customer configures or evidences through this service. There is no Data Pipeline setting, activity type or log that bears on destroying unsanitisable media, so the control has no subject matter here. Organisations relying on the provider's destruction processes should obtain that assurance from the provider's compliance reports rather than from Data Pipeline configuration.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline?"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "ac2a3670-0d19-409c-acca-b53fbe6ca693",
+      "status": "partial",
+      "statement": "Control-plane traffic to Data Pipeline (console, CLI, SDK, and the service's own calls to AWS APIs) travels over HTTPS, and the service documentation states that data in transit between Data Pipeline and other AWS services is protected. However, Data Pipeline does not document the cryptographic details of those channels, does not let the customer set a minimum protocol version or cipher suite, and does not cover the data-plane traffic of the resources it launches. Pipelines that move data between EC2 instances, EMR nodes, on-premises hosts and S3 depend on the encryption settings of those components: EMR in-transit encryption must be enabled via a security configuration, S3 access should use HTTPS endpoints, and on-premises task runners must be configured to use TLS. ASD-approved cryptography is achievable end to end, but only by configuring each downstream service; Data Pipeline itself supplies no enforceable guarantee.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-security.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-data-encryption-options.html",
+          "rel": "reference",
+          "title": "Encrypt data in transit in Amazon EMR"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "5d74353a-af2d-48df-9e38-5f54bf8da4a8",
+      "status": "partial",
+      "statement": "Read-only and operational users can be given a narrow set of Data Pipeline permissions: DescribePipelines, ListPipelines, GetPipelineDefinition and QueryObjects for visibility, and ActivatePipeline or SetStatus only where a user genuinely needs to drive runs. These can be attached through IAM groups or permission sets and scoped to pipeline ARNs where the action supports resource-level permissions. The limitation is that Data Pipeline exposes no finer-grained read model: a user allowed to read a pipeline definition sees the whole definition, including the S3 paths, EMR cluster settings and role references embedded in it, and there is no way to mask individual fields. Some list operations are account-wide only. Unprivileged access is thus reducible to a sensible minimum, but the granularity stops at the pipeline object, and the customer must keep the policies current as pipelines are added.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsdatapipeline.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "4a508e46-8525-4776-96e4-7b8f859d82e5",
+      "status": "not-supported",
+      "statement": "Data Pipeline provides no mechanism to constrain provider-side access to a tenant's systems by approved remote management tools, source network addresses or time windows. AWS support and service engineering access is governed by AWS's own internal controls and agreements, not by anything configurable in Data Pipeline, and the service exposes no customer-facing setting for source-IP allowlisting, session time-boxing or approval workflows for provider access. What the customer can control is their own inbound access to the service: IAM policies with source IP conditions, VPC endpoint policies, and SCPs can restrict who in the organisation calls the Data Pipeline API and from where, but that governs the customer's users, not the provider. Organisations needing contractual or technical assurance over provider access must rely on AWS agreements and external assurance artefacts rather than on this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "48b17ef4-8949-4db7-a7ce-8e1db0ef04b9",
+      "status": "partial",
+      "statement": "AWS acts as the service provider for Data Pipeline, and its staff access to the underlying infrastructure is logged by AWS in CloudTrail and internal systems, but that logging is not independently controlled by the customer and cannot be read or verified by them. What the organisation can do independently is log its own use of the service: CloudTrail records every Data Pipeline API call made with the organisation's credentials, including calls made by AWS support personnel only if they act through a customer-authorised role, and those events can be delivered to an S3 bucket in a separate log archive account with its own key policy so that no principal in the workload account can alter or delete them. Detection of anomalous activity then depends on the organisation building analysis, for example CloudWatch alarms, GuardDuty or a SIEM, and on a timely review process. The gap is provider-side access: the organisation cannot independently log AWS personnel activity on the service's own control plane, and must rely on AWS's assurance reporting for that.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html",
+          "rel": "reference",
+          "title": "How CloudTrail works"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-a-trail.html",
+          "rel": "reference",
+          "title": "Creating and updating a trail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "e93ee412-0053-4420-893b-b4fcc2e1a669",
+      "status": "not-applicable",
+      "statement": "This control concerns OAuth application consent grants, and AWS Data Pipeline has no OAuth consent model. The service does not act as an OAuth authorisation server and does not issue consent grants to third-party applications. Access to Data Pipeline is instead governed by IAM policies, resource-based policies and, for cross-account use, IAM role trust relationships. There is therefore no consent register to review or revoke. The nearest equivalent governance activity is periodic review of IAM policies and role trust relationships that permit Data Pipeline actions, which is an IAM concern rather than a Data Pipeline capability. Note also that AWS Data Pipeline is a legacy service that AWS has documented as being on a path to end of support, so organisations should consider whether new reliance on it is appropriate.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline?"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "6a5c0bf1-17b1-495e-8918-35c264b790c3",
+      "status": "partial",
+      "statement": "Data Pipeline does not create or manage credentials for the applications it runs. Each pipeline is associated with an IAM role (the pipeline role) that the service assumes to act on the customer's behalf, and each activity runs under a resource role that the pipeline's resources use; both are customer-created IAM roles, so unique, non-shared credentials per workload and per environment are achievable by creating distinct roles in each environment account and granting each pipeline only the permissions it needs. The limits are that the service does not enforce this: nothing prevents the same role being reused across pipelines or across environments, and a pipeline role shared between environments would give every pipeline assuming it access to all of their data. Where environments share an account, roles are the only separation mechanism and a role trusted by pipelines in two environments is effectively a shared credential. The service also does not rotate or issue short-lived credentials itself beyond normal IAM role session behaviour, and any static keys or database passwords referenced by activities are the customer's responsibility to manage.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "1a4d2ae7-464d-4bee-b0ff-bcc10d87ffaa",
+      "status": "partial",
+      "statement": "Data Pipeline itself does not mint or store long-lived credentials for workloads; pipeline activities run under an IAM role (the pipeline role, and optionally a separate resource role) that the customer creates and supplies, so the credential lifecycle is IAM's. The service does support the control indirectly: because activities assume a role rather than embedding keys, customers can avoid static access keys in pipeline definitions, and revoking access is a matter of detaching or deleting the role or its policy. However, Data Pipeline does not enforce role-based authentication, does not detect or block static keys placed in pipeline definitions or in S3-staged scripts, and does not report on unused roles. Customers must audit pipeline definitions and IAM credential reports themselves. The service also cannot revoke credentials it does not own, such as keys used by on-premises resources registered with the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "01b64dca-e440-4d80-bfb2-09801114eba0",
+      "status": "not-supported",
+      "statement": "AWS Data Pipeline does not issue its own sessions, refresh tokens or authentication artefacts, and it exposes no mechanism to revoke them. Callers authenticate to the Data Pipeline API with AWS Signature Version 4 credentials managed by IAM and STS, so the artefacts that matter are IAM access keys, console sessions and temporary STS credentials. Revoking those is an IAM and STS function, not a Data Pipeline one: deactivating or deleting access keys, attaching an AWSRevokeOlderSessions inline policy to invalidate console and role sessions, and relying on short-lived role credentials. Data Pipeline itself cannot revoke anything, cannot force re-authentication, and has no notion of device compliance or sign-in risk. Any revocation capability in a deployment comes entirely from IAM, STS and IAM Identity Center, so this control cannot be satisfied by the service under assessment.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_getsessiontoken.html",
+          "rel": "reference",
+          "title": "IAM policy to revoke active sessions"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "76adc54e-4374-4f87-abd3-522e7961a9f3",
+      "status": "not-supported",
+      "statement": "AWS Data Pipeline has no immutability mechanism of its own. Pipeline definitions are mutable objects: anyone with the relevant IAM permissions can edit or delete a pipeline, and there is no retention lock, legal hold or write-once mode on pipeline definitions, run history or logs. The service also has no native backup or snapshot feature, so there is nothing for the service to make immutable. Immutability can only be achieved by exporting pipeline definitions and execution artefacts to a separate store that enforces it, such as an S3 bucket with Object Lock in compliance mode and a retention period set, or a backup vault with a vault lock. That is a compensating arrangement built on another service, not a Data Pipeline capability, so the control is not satisfied by this service alone.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/APIReference/API_DeletePipeline.html",
+          "rel": "reference",
+          "title": "DeletePipeline API"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "17c45e54-aa4e-45a3-b8f2-52165cf4d6c6",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is a managed orchestration service that launches work on EC2 instances (or EMR clusters) and records pipeline, run and task activity in CloudTrail as control-plane API calls. Data Pipeline itself has no log store, no log retention setting and no tamper protection: it emits events to CloudTrail and, for instance-level activity, to CloudWatch Logs only if the pipeline's resources are configured to send them. Central collection, immutability and retention must be built from other services - an organisation trail with log file validation delivered to a dedicated, restricted S3 bucket (optionally with Object Lock), CloudWatch Logs with a retention period, and cross-account aggregation. Data Pipeline's own run history is retained only for a limited period and is not a substitute for an audit trail. So the service can feed a compliant logging architecture but cannot itself satisfy collection, protection or retention.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-monitoring.html",
+          "rel": "reference",
+          "title": "Monitoring AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "a57a1839-3259-439e-b05f-91e198601a8b",
+      "status": "partial",
+      "statement": "Data Pipeline exposes operational metrics to CloudWatch (pipeline success/failure, task runs, instance health) and publishes state-change events to Amazon EventBridge, which can be matched by rules and routed to SNS, Lambda or a SIEM. CloudTrail events for pipeline definition changes, activation/deactivation and IAM-related calls can likewise be alarmed on. These are building blocks: the service does not perform behavioural baselining, anomaly scoring or correlation, and it does not itself analyse anything in a timely manner. Detection logic - metric alarms on failure rates, EventBridge rules for unexpected definition edits or off-hours activations, and analyst triage - must be designed and operated by the customer, typically in a central security account. Note also that Data Pipeline is a legacy service in maintenance mode, so new detection engineering effort may be better placed on the replacement workload.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudwatch-metrics.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline CloudWatch metrics"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-eventbridge.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline events in EventBridge"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline?"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "3464db9d-e0ba-4e0a-94d3-5d9215e53dca",
+      "status": "partial",
+      "statement": "Data Pipeline keeps no behavioural baseline of identity, credential or remote access activity. What it does provide is a stable, enumerable record of who changed or activated pipelines (CloudTrail management events with IAM principal identity) and of pipeline execution history, which a customer can use to build a baseline of expected pipeline authors, activation times and run cadence. Remote access baselines are not in scope for the service itself; they belong to the EC2 or EMR resources the pipeline launches, and must be baselined through those services' logging. Credential access activity is visible only insofar as it appears in CloudTrail or IAM Access Analyzer. Establishing and maintaining the baseline is a customer responsibility, and the service offers no automated profiling, drift detection or comparison against a learned norm.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-cloudtrail-logging.html",
+          "rel": "reference",
+          "title": "Logging AWS Data Pipeline API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-concepts.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline concepts"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "49cf5a17-e921-4585-bcca-f7269e3fca25",
+      "status": "partial",
+      "statement": "Data Pipeline offers no detection capability of its own to evaluate or refine, and no threat-intelligence integration. Effectiveness evaluation is therefore indirect: the customer can test whether pipeline-related events (definition changes, unexpected activations, task failures, IAM role assumption by task runners) are captured and alerted on, using CloudTrail log integrity and CloudWatch alarm testing, and can tune those detections over time. Sector and strategic threat intelligence would have to be applied by the customer to shape which pipeline behaviours are treated as suspicious. The service does not document any detection-tuning guidance, and its deprecation status means customers should not expect new detection features; the practical refinement path is to migrate orchestration to a supported service with richer native monitoring.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "rel": "reference",
+          "title": "Validating CloudTrail log file integrity"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline?"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "96d31de1-1685-412f-8329-98d7de1ac404",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is a legacy orchestration service that launches Amazon EMR clusters, EC2 instances and other resources on the customer's behalf. Encryption at rest is not a property of Data Pipeline itself: it has no data store of its own beyond pipeline definitions, and the encryption of the data the pipelines move depends entirely on the target services (S3 SSE-KMS, EBS volume encryption, RDS, Redshift, EMR security configurations). Data Pipeline does not offer a service-level at-rest encryption toggle for pipeline definitions. In transit, the AWS API endpoints are HTTPS-only and the console/CLI/SDK traffic is TLS-protected, but the service does not document a configurable minimum TLS version or cipher policy, and inter-node traffic within launched clusters is governed by those other services. ASD-approved algorithms are therefore achievable, but only by configuring the downstream services and by relying on AWS's undocumented endpoint TLS defaults, so the control is met in part.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-security.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline?"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "e8a6e114-37a1-4f14-9831-2422548afa74",
+      "status": "partial",
+      "statement": "AWS Data Pipeline moves data between AWS data stores and compute resources using pipeline definitions (activities, preconditions, resources) that you author, so the set of permitted source and destination endpoints is effectively whatever you define. There is no native egress allow-list or domain-boundary enforcement inside Data Pipeline itself: it will read from and write to any S3 bucket, DynamoDB table, RDS instance, EMR cluster or JDBC endpoint that the pipeline's IAM role and network path permit. Control therefore depends on layering other services: scoping the pipeline's IAM role to specific resource ARNs and conditions, running pipeline resources in private subnets with security groups and VPC endpoints, and using S3 bucket policies, VPC endpoint policies and AWS Network Firewall or a NAT gateway with egress filtering to constrain destinations. Inspection and verification of the data itself is not performed by Data Pipeline; you must add it via S3 Object Lambda, Macie, or a validation step in the pipeline. Treat this as partial: the service supports the architecture but does not enforce the boundary.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to pipelines"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "8bc6ced3-6cb8-4dd6-a849-4affa84859ef",
+      "status": "not-supported",
+      "statement": "AWS Data Pipeline does not back up anything. It is a scheduling and orchestration service: it stores pipeline definitions and run metadata, and it launches compute on your behalf, but it provides no snapshot, export, versioning or restore function for pipelines, and no documented restore procedure or restoration-testing capability. Deleting a pipeline removes its definition and its run history; the underlying data the pipeline moves lives in other services and is protected, if at all, by those services. Recovery depends entirely on the customer having separately captured pipeline definitions (for example via GetPipelineDefinition or the CLI) into version-controlled storage and having a tested process to recreate pipelines. That is a customer-built process, so the service cannot support this control on its own.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/APIReference/API_GetPipelineDefinition.html",
+          "rel": "reference",
+          "title": "GetPipelineDefinition API"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "What is AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "72c7fb4b-043e-495f-8a07-973721d2b2af",
+      "status": "partial",
+      "statement": "AWS Data Pipeline has no access model of its own: every API call is authorised by AWS Identity and Access Management, so least privilege is expressed as IAM policy on datapipeline actions (CreatePipeline, ActivatePipeline, PutPipelineDefinition, QueryObjects, SetStatus, DeletePipeline and so on) scoped to specific pipeline ARNs, plus the IAM actions the pipeline needs to act on your behalf. Pipelines run under an IAM role (the pipeline role) and, for Amazon EMR work, an EC2 instance role, so the permissions a pipeline holds can be narrowed separately from the permissions of the people who define it. Resource-level scoping is uneven: several Data Pipeline actions support pipeline ARNs, but some list and describe operations can only be allowed at account level, and the service does not offer per-object or per-field restrictions on pipeline definitions. Tag-based conditions on pipelines are limited, so attribute-based restriction is coarse. The result is a workable least-privilege design, but it depends on the customer writing and maintaining the policies and on IAM being the sole entry point; the service itself enforces nothing beyond what IAM grants.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to AWS Data Pipeline"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsdatapipeline.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for AWS Data Pipeline"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "5def82bf-26d7-4c63-a34e-73fbc2ddeea3",
+      "status": "partial",
+      "statement": "AWS Data Pipeline is a managed orchestration service: pipelines are defined as JSON objects and executed by AWS-operated task runners, so the customer does not own or zone the compute that runs activities. The customer's controllable surface is the resource topology the pipeline touches. Pipelines can be configured to launch Amazon EMR clusters and Amazon EC2 instances into a nominated subnet and security group, and to read/write data in Amazon S3, Amazon RDS, Amazon DynamoDB and Amazon Redshift endpoints. Segmentation is therefore achieved by placing those resources in private subnets with security groups that admit only the required sources, and by using VPC endpoints (S3 gateway endpoint, DynamoDB gateway endpoint, and interface endpoints for other services) so traffic stays inside the VPC. Note that Data Pipeline itself has no VPC-level network controls of its own, and the service's control-plane endpoints are public AWS endpoints; there is no documented option to restrict Data Pipeline API access to a private network path. Monitoring of flows relies on VPC Flow Logs and security group change auditing, not on Data Pipeline.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-working-with-ec2.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline and Amazon EC2"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-working-with-emr.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline and Amazon EMR"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html",
+          "rel": "reference",
+          "title": "VPC gateway endpoints"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "AWS Data Pipeline is a legacy, largely superseded orchestration service (AWS now steers customers to Step Functions, Glue and EventBridge). From an ACSC ISM perspective the relevant controls are those on data governance, cryptography, access control, logging/monitoring, outsourcing and service continuity. Note that Data Pipeline's own feature set is limited: it has no native encryption-at-rest option for pipeline definitions or logs, relies on IAM roles and S3/KMS for data protection, and its audit trail is CloudTrail plus task logs in S3. Several ISM controls therefore depend on surrounding services rather than Data Pipeline itself, and some cannot be met by the service alone.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline Developer Guide"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "AWS Data Pipeline is a managed orchestration service for scheduled, dependency-driven data movement and transformation workloads, running on EC2 or EMR with on-premises access via a task runner. Key features include pipeline definitions (JSON), activity and precondition objects, retry/failure handling, and IAM-based access control. It is commonly paired with S3, EMR, RDS, DynamoDB, Redshift, SNS and CloudWatch. Security relies on least-privilege IAM roles for the pipeline, resource and task-runner roles, KMS encryption of data at rest, TLS in transit, VPC placement, CloudTrail logging and SNS alerting. Note: AWS has announced end of support, so new ISM-aligned deployments should consider Step Functions or MWAA instead.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline Developer Guide"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-control-access.html",
+          "rel": "reference",
+          "title": "Controlling access to pipelines"
+        },
+        {
+          "href": "https://aws.amazon.com/blogs/big-data/aws-data-pipeline-is-now-end-of-support-what-you-need-to-know/",
+          "rel": "reference",
+          "title": "AWS Data Pipeline end of support"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "AWS Data Pipeline is a managed orchestration service, and the vendor SLA that applies is the AWS Service Level Agreement covering the service (historically the AWS Service Terms / SLA schedule for Data Pipeline). It commits to a monthly uptime percentage with service credits as the sole remedy; it does not commit to RTO or RPO. Availability of the control plane is covered, but pipeline execution depends on customer-owned resources (EC2, EMR, S3, RDS), each with their own SLAs. Data Pipeline is regional; cross-region DR requires customer-designed duplicate pipelines and data replication. The service offers no built-in RPO guarantee, and no vendor SLA substitutes for a tested DR plan.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/service-terms/",
+          "rel": "reference",
+          "title": "AWS Service Terms (including SLA schedules)"
+        },
+        {
+          "href": "https://aws.amazon.com/data-pipeline/faqs/",
+          "rel": "reference",
+          "title": "AWS Data Pipeline FAQs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline Developer Guide"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "AWS Data Pipeline is a legacy orchestration service billed per pipeline activation and per activity run, not per instance, so there is no \"suspend the instance\" lever. Cost levers are: deactivate pipelines (stops scheduling and activity charges, retains definition), delete pipelines, shorten schedules and use preconditions to avoid empty runs, and right-size the underlying compute (EMR/EC2) that activities launch. Security implications: deactivation leaves IAM roles, S3 data and logs in place, so access reviews and log retention still apply; deletion removes the pipeline but not the resources it created, so orphaned EMR clusters or EC2 instances may keep incurring cost and remain unmanaged. AWS has deprecated Data Pipeline for new customers, so migration to Step Functions or MWAA should be considered.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline Developer Guide"
+        },
+        {
+          "href": "https://aws.amazon.com/datapipeline/pricing/",
+          "rel": "reference",
+          "title": "AWS Data Pipeline pricing"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "AWS Data Pipeline is a legacy orchestration service (no longer open to new customers) that schedules work onto compute it does not own, so throughput is tuned indirectly. Options: choose larger or more EC2 instance types and set run-once/on-demand vs. scheduled execution; use multiple/precondition-gated activities and parallel work via EmrActivity or ShellCommandExecutor fan-out; tune retry, timeout and throttling fields; use DynamoDB or S3 as the data source with appropriate throughput; and shift heavy processing to EMR/Glue clusters sized independently. Security implications: larger instances widen the blast radius, IAM roles for resources should be least-privilege, and pipeline definitions and logs may hold sensitive data. The service itself offers no native performance controls beyond these; for new work, prefer Step Functions or Glue.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/what-is-datapipeline.html",
+          "rel": "reference",
+          "title": "AWS Data Pipeline Developer Guide"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/datapipeline/latest/DeveloperGuide/dp-iam-roles.html",
+          "rel": "reference",
+          "title": "IAM roles for AWS Data Pipeline"
+        }
+      ]
+    }
+  }
+}

@@ -28,6 +28,7 @@ inputs yield identical bytes, so the file diffs cleanly across revisions.
 """
 
 import hashlib
+import sys
 import json
 import uuid
 from pathlib import Path
@@ -37,7 +38,10 @@ DATA = REPO_ROOT / "data" / "kubernetes"
 OUT_PATH = REPO_ROOT / "kubernetes" / "kubernetes.component-definition.oscal.json"
 
 OSCAL_VERSION = "1.2.3"
-VERSION = "0.1.0"
+VERSION = "0.1.0"                     # seed only; live value is in the sidecar
+META_PATH = DATA / "document-metadata.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import document_metadata  # noqa: E402 - local helper, path set above
 
 # Primary source URI per domain: the document that owns the listed controls.
 CIS_BENCH = "https://www.cisecurity.org/benchmark/kubernetes/"
@@ -143,15 +147,15 @@ def build(data_dir: Path | None = None) -> dict:
     # sort components by title for determinism
     components.sort(key=lambda c: c["title"])
 
-    now = "2026-12-03T00:00:00+00:00"
+    meta = document_metadata.load(META_PATH, "2026-12-03", VERSION)
     return {
         "component-definition": {
             "uuid": v4("kubernetes-hardening|0.1.0"),
             "metadata": {
                 "title": "Kubernetes Hardening Component Definition",
-                "published": now,
-                "last-modified": now,
-                "version": VERSION,
+                "published": meta["published"],
+                "last-modified": meta["last-modified"],
+                "version": meta["version"],
                 "oscal-version": OSCAL_VERSION,
                 "remarks": (
                     "Hardening domains for Kubernetes, each carrying the controls it "
@@ -169,8 +173,9 @@ def build(data_dir: Path | None = None) -> dict:
 
 
 def main() -> int:
-    doc = build()
-    OUT_PATH.write_text(json.dumps(doc, indent=2) + "\n")
+    doc = document_metadata.stamp(
+        OUT_PATH, META_PATH, build, "2026-12-03", VERSION
+    )
     n = len(doc["component-definition"]["components"])
     total_reqs = sum(
         len(c.get("control-implementations", [{}])[0].get("implemented-requirements", []))

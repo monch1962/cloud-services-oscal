@@ -1,0 +1,1162 @@
+{
+  "service": {
+    "slug": "mq",
+    "title": "Amazon MQ",
+    "uuid": "2df2ce07-b8d2-495c-a1b5-a611ba10dbcb"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T12:58:05Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "ee133526-d921-4267-8985-7035e082879d",
+      "status": "not-supported",
+      "statement": "Amazon MQ terminates TLS at the broker listener; it does not offer a documented option to hand the decrypted stream to an inspection engine, and there is no native TLS interception, mirroring or content-inspection feature for broker traffic. Enabling TLS on the listener (and optionally requiring mutual TLS) protects the channel but does not inspect it. To inspect, the customer must break the connection at a controlled point: for example, terminate TLS on a customer-managed proxy or load balancer in front of the broker, or place an inspection appliance in the path, and re-encrypt to the broker. Note that Amazon MQ does not support placing an Application Load Balancer or Network Load Balancer directly in front of a broker endpoint for AMQP traffic, so this generally means a customer-operated proxy tier or a message-consuming validation service. Where inspection is required by policy, this is a genuine gap in the service and must be met by architecture outside Amazon MQ.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "bd462cca-f2c4-436a-b392-e470f3b29c50",
+      "status": "partial",
+      "statement": "Amazon MQ is a managed broker service (ActiveMQ and RabbitMQ engines) and does not expose the underlying storage media, so sanitisation of that media is entirely a provider responsibility and is not something the customer can perform or observe. What the customer can do natively is control the lifecycle of the data-bearing artefacts: message data lives on broker storage (EBS-backed, encrypted with a customer-managed KMS key if configured), and configuration and message data are captured in broker configuration revisions and, for RabbitMQ, in the optional CloudWatch Logs. Deletion of a broker destroys its storage, and KMS key deletion can be scheduled with a waiting period, but neither produces a customer-visible sanitisation record. To build a disposal log you must compose other services: CloudTrail records DeleteBroker, DeleteConfiguration and KMS ScheduleKeyDeletion/DisableKey events; AWS Config can track broker lifecycle; CloudWatch Logs and S3 with Object Lock can retain those records. The sanitisation procedure itself, and evidence that the provider sanitised the media, must come from the provider's compliance reporting rather than from Amazon MQ.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-monitoring-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging Amazon MQ API calls using AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/working-with-aws-managed-amq.html",
+          "rel": "reference",
+          "title": "Deleting a broker"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "22beef81-abea-42f6-ac18-add5370fd5e3",
+      "status": "partial",
+      "statement": "Amazon MQ (for both ActiveMQ and RabbitMQ brokers) has no environment concept of its own: a broker is just a resource inside an AWS account and region, and the service does not label, group or fence brokers by environment. Segregation therefore has to be built from AWS primitives around it. The strongest option is one AWS account per environment, which gives separate broker namespaces, separate IAM principals, separate KMS keys, separate CloudWatch logs and separate VPCs, and is the only option that keeps a misconfigured IAM policy in test from reaching production brokers. Within a single account, isolation rests on IAM policy scoping to broker ARNs, resource tags with tag-based conditions, separate VPC subnets and security groups, and separate KMS keys per environment for at-rest encryption. These are all policy-level controls: they are effective only if every policy is written correctly, and a principal with broad mq:* on * collapses the boundary. Note also that broker endpoints are reachable from any network path that can route to them, so network isolation must be deliberate. Amazon MQ itself does not enforce or verify segregation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-access-control.html",
+          "rel": "reference",
+          "title": "Access control and IAM for Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-tagging.html",
+          "rel": "reference",
+          "title": "Tagging Amazon MQ resources"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "734cb514-fb27-4260-b867-85dfaa134b5a",
+      "status": "partial",
+      "statement": "Amazon MQ has no service-level switch that suspends all access at once. Access is governed by AWS Identity and Access Management: you can detach or delete the IAM policies that grant mq:* permissions, remove principals from the broker's resource-based policy, or attach an explicit-deny policy to a group or role, and any of these takes effect on the next API call without a propagation delay. Re-enabling means restoring the previous policy document, which can be kept ready in version control or as a saved policy version. The gap is that this is a customer-built process rather than a documented Amazon MQ feature, and it only covers control-plane and management access. Broker endpoints for AMQP, MQTT, STOMP, OpenWire and the web console are reached with broker user credentials held inside the broker, not IAM, so disabling IAM access does not stop existing messaging clients from connecting. Stopping those requires broker-level action such as deactivating users, changing passwords, or restricting the security group or network path.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-setting-up.html",
+          "rel": "reference",
+          "title": "Amazon MQ identity and access management"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "af074c06-b61f-4afe-983b-21f2238286a4",
+      "status": "partial",
+      "statement": "Amazon MQ does not define any managed roles of its own. The roles that matter are AWS IAM identities: the service-linked role AWSServiceRoleForAmazonMQ, which the service creates to manage broker resources on the customer's behalf, and any customer-created IAM roles or users granted the AmazonMQFullAccess, AmazonMQReadOnlyAccess or AmazonMQApiFullAccess managed policies. Those policies are coarse: full access permits creating, rebooting and deleting brokers and editing configuration and user credentials, so anyone holding it is effectively a broker administrator. IAM supports the separation the control asks for - a dedicated principal used only for broker administration, with separate read-only principals for monitoring staff - but nothing in Amazon MQ enforces that separation. Whether privileged humans actually hold a dedicated account is a customer IAM design decision, so the service can support the control but does not implement it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-iam-awsmanpol.html",
+          "rel": "reference",
+          "title": "Amazon MQ managed policies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for Amazon MQ"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "d397a31c-bed5-4dbb-9cb9-1b0993a19daf",
+      "status": "not-supported",
+      "statement": "Amazon MQ is a managed message broker service, not a network inspection capability. It offers no network intrusion detection or prevention function, no signature or ruleset engine, and no ability to inspect or block traffic against firewall rules. Brokers are reachable over AMQP, MQTT, STOMP, OpenWire or the RabbitMQ protocols on endpoints the customer configures, and Amazon MQ does not generate alerts for traffic that violates a firewall ruleset. The gap must be closed with other services: AWS Network Firewall or a third-party NIDS/NIPS appliance in the VPC, VPC traffic mirroring to an inspection host, or security groups and network ACLs for enforcement. Those are separate services and their configuration is outside what Amazon MQ can support, so this control cannot be met by Amazon MQ alone.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network.html",
+          "rel": "reference",
+          "title": "Network security for Amazon MQ"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "aa3ad333-4664-492b-ab35-ef1e2db18017",
+      "status": "partial",
+      "statement": "Amazon MQ exposes a TLS security policy setting per broker endpoint. The available policies are documented as TLS 1.2 and TLS 1.3 variants; selecting the TLS 1.3 policy restricts the listener to TLS 1.3 only, which satisfies the intent of using only the newest TLS version. However, the default policy on existing and newly created brokers is a TLS 1.2 policy, so the control is only met if the customer explicitly changes the setting, and the service does not enforce TLS 1.3 as the only permitted option. There is also no mechanism to block a downgrade at the broker level beyond the policy selection, and older brokers may not offer the TLS 1.3 policy at all. The capability exists but requires deliberate configuration and verification per broker.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-connections.html",
+          "rel": "reference",
+          "title": "Amazon MQ TLS security policies"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "e25fdebf-e7e4-4ff7-b1f9-cd5aa1eeb077",
+      "status": "not-applicable",
+      "statement": "This control is about privileged user accounts and their ability to reach the internet, email and web services. Amazon MQ does not provide user accounts of that kind: broker users are messaging credentials used by applications and clients to authenticate to the broker, and they have no internet, email or web browsing capability. Administrative access to the service is through AWS identities, whose internet reach is governed by IAM, identity provider and network controls outside Amazon MQ. The service therefore has no mechanism to speak to for this control, and the requirement must be met for the organisation's privileged accounts through IAM policy, identity provider session controls and network egress restrictions on the environments those administrators use.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-auth.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker users and authentication"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "cfe82f64-0351-4663-be5d-1f37984e725a",
+      "status": "partial",
+      "statement": "Two distinct identity layers exist and neither is a managed role in the usual sense. At the AWS layer, IAM principals (users, roles, federated identities) are unique per person and can be scoped to Amazon MQ actions only, giving each administrator their own named identity for broker administration. At the broker layer, Amazon MQ for ActiveMQ maintains its own broker users with a username, password and one of two roles - producer/consumer or admin - and Amazon MQ for RabbitMQ uses RabbitMQ management users with tags such as administrator, monitoring and management. Broker users are not tied to IAM identities and are not required to be unique per person; shared broker credentials are common and the console does not enforce one account per administrator. The service therefore supports unique privileged accounts at the IAM layer and offers per-person broker accounts as an option, but does not enforce uniqueness at either layer.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-tutorial.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker users and roles"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-basic-tutorial.html",
+          "rel": "reference",
+          "title": "Amazon MQ for RabbitMQ users and tags"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "1dfb106a-e228-4634-b807-e1cf1cdc3d00",
+      "status": "not-supported",
+      "statement": "Amazon MQ does not document the cipher suites offered under each TLS security policy, and it provides no setting to require or restrict the use of AES-GCM for TLS connections. Cipher suite negotiation is handled by the managed broker endpoints and is not customer-configurable; you choose a policy name, not a suite list. Because the vendor does not publish the suite composition, an assessor cannot confirm from documentation that AES-GCM is the negotiated cipher, and there is no broker-side option to exclude non-GCM suites. This is a genuine gap for this control: the service cannot be configured to guarantee AES-GCM, and the only recourse is to test negotiated suites empirically against a deployed broker, which is outside what the service's documented options support.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-connections.html",
+          "rel": "reference",
+          "title": "Amazon MQ TLS security policies"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "5b9a7624-37be-4482-a9bd-ded825ee4544",
+      "status": "partial",
+      "statement": "Amazon MQ management is performed through the AWS console, CLI and API, which are internet-reachable AWS endpoints; the broker's own management interfaces are not exposed to customers. Segregation of administrative access is therefore achieved by AWS-level controls rather than by the broker: IAM policies and identity federation restrict who can create, modify or delete brokers and configuration, AWS CloudTrail records those actions, and VPC endpoints for the AWS APIs can keep management traffic off the internet where the service supports them. The broker's messaging endpoints can be kept private by disabling public accessibility and restricting security groups. The gap is that Amazon MQ does not provide its own administrative plane segregation or a dedicated management network; the organisation must build that from IAM, endpoint policies and network design, and must verify which AWS APIs for Amazon MQ are available over VPC endpoints.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/logging-monitoring-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging Amazon MQ API calls with CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon MQ"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "9b310c60-d889-4647-a0ca-5546b88561da",
+      "status": "not-applicable",
+      "statement": "This control concerns host-based firewalls on workstations and servers. Amazon MQ is a managed broker service: customers do not get operating system access to the broker hosts and cannot install or configure a host firewall on them. The equivalent network filtering that does exist is at the VPC layer, through security groups attached to the broker's elastic network interfaces and network ACLs on the subnets, which restrict which sources may reach the broker's listener ports. Those are network controls, not a software firewall on the server, and they do not cover the customer's own workstations or servers. Any host firewall requirement must be met on the customer-managed instances that connect to the broker, not through Amazon MQ.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network.html",
+          "rel": "reference",
+          "title": "Amazon MQ network security"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "6c7faccd-932b-46b9-a32e-456447ef7a55",
+      "status": "partial",
+      "statement": "Amazon MQ is a managed broker service (ActiveMQ and RabbitMQ engines) rather than a data-processing pipeline, so the 'backend service' it can overwhelm is whatever the broker's consumers, producers and integrations reach: Lambda functions, SQS queues, SNS topics, EventBridge, KMS, CloudWatch Logs, and any application endpoints behind broker network connectors or the RabbitMQ shovels/federation plugins. Throttling options are broker-side and customer-configured: per-user and per-destination limits in ActiveMQ (destination policies, per-broker connection and memory/store limits, producer flow control), RabbitMQ resource limits and per-vhost/per-user limits, plus queue depth and consumer prefetch tuning, and CloudWatch alarms on message counts and consumer utilisation. These are documented configuration options, not automatic protections. On the provider side, AWS publishes its DDoS resilience approach and the AWS Shield service, and Shield Advanced offers cost protection and a DDoS response team, but AWS does not document Amazon MQ-specific capacity figures, DoS cost estimates, notification thresholds, service-shutdown thresholds, pre-approved actions or upstream-provider blocking arrangements. Those points must be negotiated with AWS directly; the service itself does not supply them.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/activemq-best-practices.html",
+          "rel": "reference",
+          "title": "ActiveMQ best practices on Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-best-practices.html",
+          "rel": "reference",
+          "title": "Amazon MQ best practices"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-resource-limits.html",
+          "rel": "reference",
+          "title": "RabbitMQ resource limits on Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html",
+          "rel": "reference",
+          "title": "AWS Shield and DDoS protection overview"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/aws-best-practices-ddos-resiliency.html",
+          "rel": "reference",
+          "title": "AWS best practices for DDoS resiliency"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "45d08b87-0824-4da1-8ef1-6d88d71dac47",
+      "status": "partial",
+      "statement": "Amazon MQ brokers run in a customer-chosen VPC and subnet, so the customer can place brokers in a dedicated VPC or subnet separate from internet-facing workloads, and can restrict inbound access with security groups and private connectivity (VPC endpoints, AWS PrivateLink) so brokers are not directly reachable from the internet. Broker endpoints are not fronted by CloudFront or an internet-facing load balancer by default, which reduces direct exposure. However, segregation is a deployment decision the customer makes, not a property the service enforces: Amazon MQ does not provide built-in isolation tiers, dedicated tenancy, or automatic separation of brokers from other workloads, and the shared broker infrastructure behind the managed service is not something the customer can partition. Achieving the control therefore depends on the customer's VPC, subnet and security group design plus network segmentation controls outside Amazon MQ.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security and network controls"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-vpc-connectivity.html",
+          "rel": "reference",
+          "title": "Accessing Amazon MQ brokers over a VPC"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "6729d52e-8b5f-483b-bece-977f18d688d6",
+      "status": "partial",
+      "statement": "Privileged access to Amazon MQ is expressed through IAM: administrative actions such as CreateBroker, UpdateBroker, RebootBroker and DeleteBroker can be granted to specific principals and constrained to named broker ARNs, and condition keys such as aws:RequestedRegion, aws:SourceVpc and aws:MultiFactorAuthPresent can narrow when those actions are allowed. AWS managed policies such as AmazonMQFullAccess are broad and should be replaced with customer-managed policies for privileged roles. On the broker side, ActiveMQ supports granular authorisation plugins (simple authentication with per-destination read/write/admin permissions, or LDAP group mapping) so that an operator with administrative console access to the broker is not automatically able to administer every queue. RabbitMQ on Amazon MQ offers far less: only basic user management and no per-queue permission model, so privileged separation there is coarse. The service does not itself define privileged roles or enforce separation of duties; that design work sits with the customer.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/activemq-authentication-authorization.html",
+          "rel": "reference",
+          "title": "ActiveMQ authentication and authorisation on Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-authorization.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker authorisation"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "98f29b60-a0f8-4fea-b42d-f1ea9bc2a272",
+      "status": "partial",
+      "statement": "Amazon MQ emits control plane activity to AWS CloudTrail, including broker creation, configuration changes, reboots and deletion, and these events can be delivered to a central trail with an organisation-wide trail covering all accounts. For RabbitMQ, the broker's management API and console access can be logged, and broker logs can be published to CloudWatch Logs. However, privileged access inside the broker itself, such as a RabbitMQ administrator logging into the management console or an ActiveMQ Web Console user, is not captured as a structured privileged-access event by CloudTrail; it appears only to the extent the broker's own logs record it, and ActiveMQ's audit logging options are limited. Centralising those broker logs, retaining them, and alerting on privileged actions is customer configuration. So the control plane is well covered, the data plane and in-broker administrative actions are only partly covered and depend on engine and log shipping being enabled.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/logging-monitoring-amazon-mq.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-an-organizational-trail-by-using-the-console.html",
+          "rel": "reference",
+          "title": "Creating an organization trail with CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "0f6d83c6-9e35-48bd-9e9f-f81eddcc8eb4",
+      "status": "partial",
+      "statement": "Amazon MQ performs automated snapshots of broker state and configuration, and ActiveMQ brokers additionally retain configuration revisions that can be applied to a new broker. Retention is fixed by the service at roughly five days and cannot be extended, and there is no customer-facing backup plan, schedule, retention tier or lifecycle control. That fixed window will not satisfy business continuity requirements for most systems, and it does not cover application data held outside the broker. To align retention with business criticality you need to export configuration and any required data to Amazon S3 or AWS Backup, where you can set schedules, retention periods, lifecycle transitions and cross-region or cross-account copies. Amazon MQ therefore contributes the snapshot mechanism but not the retention governance the control requires.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-configuration.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker configuration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-rabbitmq-backups.html",
+          "rel": "reference",
+          "title": "Amazon MQ for RabbitMQ backups"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "8c0c1cc1-3e8f-4e92-9ee4-093eae3e4cf4",
+      "status": "partial",
+      "statement": "Amazon MQ itself provides no contractual text and no portable export mechanism for broker state. Message data is not stored in a customer-accessible, portable format: there is no native backup or snapshot export for brokers, and RabbitMQ definitions (exchanges, queues, bindings, policies) can be exported only through the RabbitMQ management API or management plugin, while ActiveMQ configuration is held in broker configuration revisions that can be downloaded but do not contain message data. Migration therefore depends on application-level draining of queues or on a client that consumes and re-publishes messages. For decommissioning, the practical path is to drain or export messages before deleting the broker, and to retain configuration revisions and exported definitions. The contractual element - that AWS commits to backup, migration and decommissioning without data loss - must be negotiated in the AWS Customer Agreement, service terms or an enterprise agreement; the service documentation describes capabilities, not guarantees. Document the customer-side export procedure and pair it with the contractual terms.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-configuration-parameters.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker configuration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-on-amazon-mq.html",
+          "rel": "reference",
+          "title": "RabbitMQ on Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/working-with-aws-managed-amq.html",
+          "rel": "reference",
+          "title": "Deleting a broker"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "dbba6492-d8b5-4be6-a098-fd2a89b5c12b",
+      "status": "partial",
+      "statement": "Amazon MQ does not autoscale broker capacity. Broker instance type, storage size and number of nodes are fixed at creation and can only be changed by a controlled reboot or a blue/green replacement, not dynamically in response to load. There is no queue-depth or consumer-driven scaling of brokers. What the service does provide is the raw material for capacity planning: CloudWatch metrics for broker-level indicators such as CPU utilisation, heap usage, memory, storage and connection counts, plus per-queue and per-topic metrics for message counts, enqueue/dequeue rates and consumer counts. These can feed CloudWatch alarms and Application Auto Scaling policies that scale the consumers or producers around the broker, but the broker itself remains a fixed-size component. Capacity planning therefore has to be done by the customer from observed metrics and load testing, and the provider's documented scaling guidance (instance type families, storage limits, network throughput per type) is the input. Dynamic scaling of the messaging tier itself is not supported.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-instance-types.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker instance types"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-monitoring-cloudwatch.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon MQ with CloudWatch"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "f6c4e791-a715-404f-b47e-f72f65d1b531",
+      "status": "partial",
+      "statement": "Amazon MQ offers two deployment modes. Single-instance brokers run in one availability zone with no automatic failover, so they cannot meet this control. Active/standby brokers (available for both ActiveMQ and RabbitMQ engines) place a standby in a second availability zone within the same region and fail over automatically when the active node or its zone is lost; the broker endpoint is a stable DNS name that clients reconnect to, so failover is largely transparent. This covers zone-level resilience only. Amazon MQ has no cross-region replication or automatic regional failover; a regional outage requires a customer-built strategy such as a second broker in another region with client-side or application-level failover, and message state is not replicated between regions. Failover is also not instantaneous: clients must support reconnection, and RabbitMQ quorum queues or ActiveMQ persistence settings determine whether in-flight messages survive. Treat this as partial: zone failover is native and documented, region failover is not.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/active-standby-broker-deployment.html",
+          "rel": "reference",
+          "title": "Amazon MQ active/standby broker deployment"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-architecture.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker architecture"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "861ebb12-28f9-4913-8072-9e268926bb0d",
+      "status": "partial",
+      "statement": "Amazon MQ publishes broker metrics to CloudWatch at one-minute granularity by default, covering availability-relevant signals (broker state, active/standby role, connection and channel counts) and capacity signals (CPU, heap, memory, storage, message counts and rates). CloudWatch alarms on these metrics can drive notification or automated response, and CloudTrail records control-plane changes. This gives near-real-time monitoring of the broker, but it is not continuous real-time in the strictest sense: metric resolution is one minute, and there is no built-in synthetic availability probe of the broker endpoint. Confirming that clients can actually connect and publish requires a customer-run health check (for example a canary that connects, sends and consumes a message) or an external monitoring tool. The service also does not monitor downstream consumers. So the monitoring primitives are native and documented, but a complete continuous availability-monitoring regime needs customer-built probes and alarm routing.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-monitoring-cloudwatch.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon MQ with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "cbb8a513-c573-4f14-8d8c-33be8f87bebe",
+      "status": "partial",
+      "statement": "Amazon MQ produces broker logs that can be published to CloudWatch Logs, and general and audit logs record connection, authentication and authorisation events, which give visibility of who connected and to which destinations. RabbitMQ can additionally emit audit events for management operations. These logs are event and connection records, not a record of every message imported or exported, and Amazon MQ has no native message-level transfer log or export ledger. To record data movement, the customer must add it: enable broker logging to CloudWatch Logs, then use CloudWatch Logs, CloudTrail (for control-plane and management API calls) and, where message-level accounting is required, an application-side audit that logs publish and consume activity with message identifiers, shipped to CloudWatch Logs or S3 with retention and integrity controls. Message payloads are not logged by the service, so the record is of activity, not content.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-configuring-cloudwatch-logs.html",
+          "rel": "reference",
+          "title": "Configuring Amazon MQ to publish logs to CloudWatch Logs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in Amazon MQ"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "35c52ad8-7904-4b64-b04b-ce6ca88b5fb5",
+      "status": "partial",
+      "statement": "For malicious activity traced to an AWS principal, the fastest documented lever is IAM: attach an explicit-deny policy or remove the principal's permissions, which applies to subsequent Amazon MQ API calls immediately. For activity from a broker user, Amazon MQ lets an administrator deactivate that user or change its password through the console, CLI or API, and the broker can be rebooted to drop current connections. Network-level containment is also available by tightening the broker's security group rules or removing routes. What Amazon MQ does not provide is a documented emergency lockout or kill switch for the whole service, and there is no built-in detection or automated response; identifying the malicious activity and triggering the response is the customer's job, typically via CloudTrail, CloudWatch and GuardDuty. Deactivating a broker user does not necessarily terminate sessions already established, so a reboot may be needed to be certain.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-tutorial.html",
+          "rel": "reference",
+          "title": "Managing Amazon MQ broker users"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "fb9bc99c-dbfc-4a47-977a-a8fc36abe765",
+      "status": "partial",
+      "statement": "Amazon MQ does not provide a dedicated break-glass or emergency access mechanism of its own. Emergency access to a broker is achieved through the ordinary control plane and data plane: IAM principals with the relevant permissions, and for RabbitMQ the management console or AMQP endpoints, with broker credentials held in AWS Secrets Manager. AWS does publish a documented emergency access process for AWS accounts generally (root user credential recovery, and IAM Identity Center break-glass users), which can be used to regain access to the account that administers the broker. What the service cannot do is enforce, time-bound or audit a break-glass path specific to the broker, and it cannot test that path for you. Documenting the procedure, deciding who holds the recovery credentials, and running the test at initial implementation and after fundamental changes (for example changing authentication to LDAP, enabling public accessibility, or moving to a different engine version) are customer activities. The service supports the test by allowing you to exercise it in a non-production broker.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/accounts/latest/reference/root-user.html",
+          "rel": "reference",
+          "title": "AWS account root user"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/singlesignon/latest/userguide/emergency-access.html",
+          "rel": "reference",
+          "title": "Emergency access to IAM Identity Center"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "cd63a590-5caa-4c1d-9c54-49c618dd1817",
+      "status": "not-supported",
+      "statement": "Amazon MQ provides no just-in-time administration mechanism. There is no time-bound elevation, no approval workflow and no session-scoped administrative role within the service; broker console access is granted by persistent broker user credentials, and AWS API access is granted by standing IAM permissions. Time-limited access can only be approximated outside the service, for example by issuing short-lived IAM role sessions through AWS STS, using IAM Identity Center permission sets with session duration limits, or automating credential rotation for broker users. Those are customer-built arrangements using other services, not a capability of Amazon MQ, and the broker's own user store has no expiry or approval concept at all.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-tutorial.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker user management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "f597c798-ad57-4737-8c58-b813f82a0e59",
+      "status": "not-applicable",
+      "statement": "Amazon MQ is a managed messaging service. Customers do not receive an operating environment to log on to: there is no broker host shell, no local administrator account and no unprivileged operating environment in the customer's control. Administrative access is through the AWS console, CLI or API, authenticated as an IAM principal, and through broker-level messaging users that can only reach the broker's management interface or messaging endpoints, not an operating system. Because the privileged-versus-unprivileged operating environment distinction does not exist here, the control has no subject matter to apply to. The nearest equivalent concern - keeping broker administration separate from application messaging credentials - is addressed through IAM policy scoping and broker user roles rather than through logon restrictions on hosts.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "14c909d9-4686-4b9b-94cf-97995a7e8773",
+      "status": "partial",
+      "statement": "Amazon MQ does not expose its automated broker snapshots as customer-managed objects, so there is no separate backup-administrator role that can be granted or withheld: any principal with mq:DeleteBroker or mq:RebootBroker permissions can destroy the broker and, with it, the snapshots the service holds. You can reduce this by scoping IAM policies so that only a designated break-glass role holds mq:DeleteBroker, and by using service control policies or permissions boundaries to deny deletion to other privileged roles. That is an access-control measure, not a separation of backup administration from general privileged access. To achieve genuine separation you must place copies of configuration and data in a store with its own access model, such as S3 with Object Lock and a bucket policy that denies s3:DeleteObjectVersion to all but a narrow role, or AWS Backup with Vault Lock and a vault access policy. Amazon MQ alone cannot prevent a privileged account from deleting the broker and its snapshots.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-authorization.html",
+          "rel": "reference",
+          "title": "Amazon MQ access control and authorization"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonmq.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for Amazon MQ"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "4448190c-7cb7-4ae0-af06-c7f8d623c3a4",
+      "status": "partial",
+      "statement": "Amazon MQ gives the customer no access to the physical media behind a broker, so the customer cannot attempt sanitisation, cannot determine that it failed, and cannot destroy the media. Destruction of media that cannot be sanitised is performed by AWS under its own media handling processes and is evidenced through AWS compliance artefacts (for example the AWS Report on Media Sanitization available to customers under NDA), not through Amazon MQ. Within the service, the closest customer-controlled action is deletion of the broker, which removes the associated storage, and scheduling deletion of the customer-managed KMS key so that residual ciphertext becomes unrecoverable. Both actions can be recorded via CloudTrail and retained in an immutable log archive, which supports the audit trail around disposal but does not constitute destruction of media. Any requirement to witness or certify physical destruction must be satisfied contractually with AWS.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/compliance/",
+          "rel": "reference",
+          "title": "AWS compliance reports"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html",
+          "rel": "reference",
+          "title": "Data protection in Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/working-with-aws-managed-amq.html",
+          "rel": "reference",
+          "title": "Deleting a broker"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "47aeb2ac-c3be-4f5b-922e-fdb696363b4a",
+      "status": "partial",
+      "statement": "Amazon MQ encrypts client connections to broker endpoints over TLS, and for RabbitMQ clusters inter-node traffic is encrypted using TLS as well, so data crossing the network between clients and brokers is protected. Brokers deployed into VPC subnets keep traffic on private addressing, and security groups restrict which sources can reach the listener ports. The limitation is that the service does not document the cryptographic algorithms behind these channels, so ASD approval of the cryptography cannot be established from vendor material alone, and there is no customer control over the cipher selection. Additionally, management and monitoring paths such as CloudWatch metrics and console access are outside the broker TLS policy. Encryption is on by default and cannot be disabled, which is a strong baseline, but the algorithm-level assurance is not something the service lets you verify or constrain.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html",
+          "rel": "reference",
+          "title": "Amazon MQ data protection"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network-isolation.html",
+          "rel": "reference",
+          "title": "Amazon MQ network isolation"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "f0dda679-4d30-4e61-a0bf-9eb58182e1fd",
+      "status": "partial",
+      "statement": "For unprivileged users the relevant boundary is the messaging plane rather than the AWS API. Amazon MQ for ActiveMQ supports simple authentication with per-user, per-destination permissions (read, write, admin) and wildcard destination patterns, and can delegate authentication and group lookup to an LDAP directory so that ordinary application users receive only the queues and topics they need. Amazon MQ for RabbitMQ supports user tags (administrator, monitoring, management, policymaker) and per-vhost permissions, but not per-queue permissions, so least privilege for application users is limited to vhost granularity. Neither engine provides row-level or message-level filtering by user. Access to the AWS management plane for non-privileged staff is controlled by IAM policies, which the customer must write; the service supplies no default deny beyond IAM's own default.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/activemq-authentication-authorization.html",
+          "rel": "reference",
+          "title": "ActiveMQ authentication and authorisation on Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-authentication-authorization.html",
+          "rel": "reference",
+          "title": "RabbitMQ authentication and authorisation on Amazon MQ"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "b4db2c54-f617-4f16-873f-3bde6e00a1b1",
+      "status": "partial",
+      "statement": "Amazon MQ is a managed service, so provider access to the broker infrastructure is inherent and not something the customer can restrict to approved tools, source addresses or time windows. What the service does offer is control over the customer-side paths: brokers can be placed in private subnets with no public accessibility, security groups restrict which source networks can reach broker endpoints, and IAM policies with source IP conditions restrict who can call the Amazon MQ control plane. AWS also documents that service personnel access to customer data requires the customer's authorisation through support cases and is logged. There is no customer-configurable allow-list of provider management addresses or maintenance windows for provider-initiated access, so the control is only partly addressable and the residual provider access must be handled contractually.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network-isolation.html",
+          "rel": "reference",
+          "title": "Amazon MQ network isolation"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "a94dacf1-3215-4f87-be84-0d199a86ab50",
+      "status": "partial",
+      "statement": "Amazon MQ is operated by AWS, and the organisation cannot see or log AWS personnel access to the underlying infrastructure. AWS states that its personnel access is logged and audited internally and that third-party audit reports (SOC 1/2/3, ISO 27001, IRAP where applicable) are available under NDA, but that evidence is produced by the provider, not independently by the organisation, so it does not meet the requirement as written. What the organisation can independently log is its own access to the service: CloudTrail management events for broker and configuration API calls, and broker logs shipped to CloudWatch Logs, which the organisation controls and AWS cannot alter. Analysis for anomalous activity is then the customer's responsibility, using CloudWatch alarms, GuardDuty or a SIEM fed from CloudTrail and CloudWatch Logs. The gap is provider-side access, which no Amazon MQ feature exposes to the customer.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/compliance/",
+          "rel": "reference",
+          "title": "AWS compliance reports"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/logging-monitoring-amazon-mq.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html",
+          "rel": "reference",
+          "title": "CloudTrail concepts"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "6237d62d-4ab2-474e-949d-6ca277956f1f",
+      "status": "not-applicable",
+      "statement": "Amazon MQ does not define an OAuth authorisation server, consent screen, or third-party application consent grants. The service-linked role it creates (AWSServiceRoleForAmazonMQ) is an IAM role assumed by the Amazon MQ service principal, not an OAuth client consent, and there is no user-facing consent record or granted-scope list to review. Because no OAuth application consents exist in this service, there is nothing for a six-monthly consent review to cover. Organisations that front Amazon MQ with an OAuth-based identity provider or API gateway should apply this control to that component instead; the review of the service-linked role itself is an IAM permissions review, not an OAuth consent review.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for Amazon MQ"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "abb1fac3-8852-4136-8008-22a6601fa1f0",
+      "status": "partial",
+      "statement": "Amazon MQ supports distinct credentials per broker and per environment, but it does not enforce uniqueness. Each broker has its own set of broker users (ActiveMQ) or management-created users and permissions (RabbitMQ), and these are independent of every other broker, so separate credentials per environment are straightforward to configure. What the service does not do is prevent an operator from reusing the same username and password across a test and a production broker, and there is no built-in credential inventory, rotation schedule or reuse detection. Brokers can be configured to use an AWS Secrets Manager secret for the broker user password, which supports rotation and keeps the secret out of console and API calls, but rotation is driven by Secrets Manager and the customer's process, not by Amazon MQ. Application-to-broker authentication is by broker username and password over TLS; there is no native per-application identity, so if several applications share one broker user the service cannot tell them apart. IAM controls who can manage the broker, not who can publish or consume. Uniqueness across environments is therefore a customer process backed by per-broker user configuration.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-troubleshooting.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker users"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "974737fc-fdfc-41a9-ad8d-985db0490275",
+      "status": "partial",
+      "statement": "Amazon MQ brokers authenticate clients with static username and password credentials stored in the broker, and the service does not expire or rotate them automatically. The documented options are: create and delete broker users through the Amazon MQ API or console, use the UpdateUser action to change a password, and rely on IAM authentication for control-plane access so that no long-lived API keys are needed. For ActiveMQ brokers, LDAP-backed authentication can move credential lifecycle to a directory the organisation controls. However, the service provides no built-in credential expiry, no usage telemetry per broker user, and no automated revocation when a workload is decommissioned; identifying unused credentials and revoking them is a customer process. The service therefore supports revocation but does not enforce it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/api-reference/users.html",
+          "rel": "reference",
+          "title": "Amazon MQ API - Users"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-authentication.html",
+          "rel": "reference",
+          "title": "Basic authentication for Amazon MQ"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "26cf9698-1c9f-4bda-b6c8-48e875fdce85",
+      "status": "not-supported",
+      "statement": "Amazon MQ does not issue refresh tokens or maintain a revocable session artefact of the kind this control describes. Broker authentication uses static username and password credentials stored on the broker; there is no token issuance, no session registry an administrator can invalidate, and no documented mechanism to revoke an established messaging session. Changing or deactivating a broker user's password prevents new connections with the old credential, but existing connections may persist until they close or the broker is rebooted, and rebooting is a disruptive action affecting all clients. For the AWS control plane, IAM credential revocation is handled by IAM, not by Amazon MQ: rotating access keys, revoking temporary credentials via IAM policy, or removing permissions takes effect for subsequent Amazon MQ API calls. Amazon MQ itself offers no equivalent for broker-level sessions, so the control cannot be met by this service alone.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-basic-tutorial.html",
+          "rel": "reference",
+          "title": "Managing Amazon MQ broker users"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security overview"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "3a0b0b8f-269b-4260-93be-fa1f31ac58b7",
+      "status": "partial",
+      "statement": "Amazon MQ for RabbitMQ and ActiveMQ brokers can be configured with automatic minor version upgrades and, more relevantly, with a scheduled maintenance window during which the service takes a broker snapshot; these snapshots are retained by AWS for a fixed period (five days) and cannot be extended, and the customer cannot pin or lock them. Amazon MQ does not offer a customer-controlled immutable backup vault. To get a technically enforced immutability mechanism you must export broker configuration and message data to another service: for example, copy broker configuration revisions and any application-level data into Amazon S3 with S3 Object Lock in compliance mode and a defined retention period, or into AWS Backup vaults with Vault Lock. Those mechanisms are enforced by the storage service, not by Amazon MQ, so the control is only partly met by Amazon MQ itself and depends on an additional service and a customer-built export process. Note also that Amazon MQ snapshots cover broker state and configuration, not arbitrary application message payloads that have already been consumed.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-rabbitmq-backups.html",
+          "rel": "reference",
+          "title": "Amazon MQ for RabbitMQ backups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-maintenance-window.html",
+          "rel": "reference",
+          "title": "Amazon MQ for RabbitMQ maintenance windows"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/vault-lock.html",
+          "rel": "reference",
+          "title": "AWS Backup Vault Lock"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "1e2847de-953c-499d-b947-6aef30916d4f",
+      "status": "partial",
+      "statement": "Amazon MQ brokers (ActiveMQ and RabbitMQ engines) emit broker logs to CloudWatch Logs, and audit logging can be turned on to record management and authentication events; general and audit logs can be delivered to CloudWatch Logs, Amazon S3 or Firehose. CloudTrail records the control-plane API calls that create, reconfigure or delete brokers, users and configurations. Protection against alteration and retention are not properties of Amazon MQ itself: they depend on the destination. CloudWatch Logs log groups and S3 buckets need their own retention settings, bucket policies, Object Lock or log-group deletion protection, and CloudTrail needs a trail with log file validation and a protected bucket. Amazon MQ does not provide a centralised collection point of its own, so aggregation across brokers and accounts is a customer-built pipeline. Broker logs also do not capture message payloads or per-message application activity.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/configure-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Configuring logging on Amazon MQ brokers"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring-cloudwatch.html",
+          "rel": "reference",
+          "title": "Logging Amazon MQ API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "d56fc1d8-c745-45ff-bcda-5b95adcf33c3",
+      "status": "partial",
+      "statement": "Amazon MQ exposes broker health and performance metrics to CloudWatch, including queue depth, message counts, consumer counts, CPU, memory, storage and connection statistics, and CloudWatch alarms can fire on thresholds for these. CloudTrail events can be alarmed on for unusual control-plane activity such as configuration changes or user creation. Amazon MQ itself performs no behavioural analysis and generates no anomaly detection: it does not baseline traffic, flag unexpected producers or consumers, or identify suspicious authentication patterns. Timely analysis requires the customer to build it, for example CloudWatch alarms routed to an incident workflow, or broker and CloudTrail logs exported to a SIEM or to a service such as Amazon GuardDuty or Security Hub for correlation. Detection of anomalous messaging behaviour is therefore a customer responsibility layered on top of the metrics and logs the service supplies.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-monitoring-cloudwatch-metrics.html",
+          "rel": "reference",
+          "title": "Amazon MQ CloudWatch metrics"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-monitoring-overview.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring-cloudwatch.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon MQ with Amazon CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "61dccfb0-2fce-48fa-95f6-a055dec4e643",
+      "status": "partial",
+      "statement": "Amazon MQ does not establish or maintain behavioural baselines of identity, credential or remote access activity. It records authentication and authorisation outcomes in broker audit logs (for example failed and successful connection attempts, and for RabbitMQ management API access), and exposes connection and channel counts as metrics, which can be used to derive a baseline. Establishing and maintaining that baseline, and detecting drift from it, is a customer responsibility using CloudWatch Anomaly Detection, metric filters, or a SIEM with its own baselining. Note also that Amazon MQ authentication is largely static: users are defined in broker configuration or via an external identity source, and there is no native per-user behavioural analytics, no credential-rotation telemetry, and no session-level remote access baseline. The control is therefore only partly supportable from the service's own data.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-rabbitmq-access-control.html",
+          "rel": "reference",
+          "title": "RabbitMQ access control in Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "764e4067-d0b5-4029-9b4b-26da1a524894",
+      "status": "partial",
+      "statement": "Amazon MQ offers no detection capability of its own to evaluate or refine, so effectiveness testing and continuous improvement apply to the customer's downstream detection stack (CloudWatch alarms, SIEM rules, GuardDuty, Security Hub) rather than to the broker. The service does support this indirectly: broker logs and metrics are available for replay and rule tuning, and Amazon MQ integrates with CloudTrail for control-plane API activity, which feeds AWS-native threat detection. There is no MQ-specific threat intelligence feed, no detection rule library, and no mechanism for the service to ingest sector threat intelligence. Any refinement loop, including use of current strategic and sector-specific intelligence, must be designed and operated by the customer; the service contributes telemetry only.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/logging-monitoring-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging Amazon MQ API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-logging-monitoring.html",
+          "rel": "reference",
+          "title": "Logging and monitoring Amazon MQ"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "ea3f9518-4c23-4efb-899e-1498fa601726",
+      "status": "partial",
+      "statement": "Amazon MQ brokers can be placed in customer-selected subnets of a VPC, with security groups and (for RabbitMQ) no public endpoint by default, so network isolation is achievable. At rest, brokers support AWS KMS customer managed keys for the broker storage volume, and RabbitMQ supports AWS Secrets Manager integration for credentials; ActiveMQ uses static broker users. In transit, all client and console connections use TLS, and inter-broker traffic within a cluster is encrypted. The gap is that the service does not let you choose the symmetric algorithm or key length used for the broker volume or for TLS; you select a KMS key and a TLS policy, not a cipher suite. Whether the resulting cryptography is ASD-approved must be assessed against the KMS key spec and the negotiated TLS suite, and the service offers no FIPS-validated mode toggle of its own.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html",
+          "rel": "reference",
+          "title": "Amazon MQ data protection"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network-isolation.html",
+          "rel": "reference",
+          "title": "Amazon MQ network isolation"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "b09d102f-907c-4827-a6dc-8c91fa7be667",
+      "status": "partial",
+      "statement": "Amazon MQ (both ActiveMQ and RabbitMQ engines) can be confined to a private VPC: brokers are created without public accessibility, security groups restrict which sources may reach the broker endpoints, and TLS listeners with mutual TLS authentication can require client certificates so only identified clients connect. RabbitMQ supports VPC endpoints (AWS PrivateLink) for the management API, and ActiveMQ supports network-of-brokers and network connectors, which are themselves a cross-domain path that must be explicitly designed and restricted. What the service does not provide is inspection of message content: there is no native deep packet inspection, content filtering or protocol-aware verification of what flows between domains. Inspection must be added by the customer, for example routing traffic through AWS Network Firewall or a third-party inspection appliance in a transit VPC, or by consuming messages with a separate application that validates and re-publishes them. The broker's own authorisation (simple or LDAP-backed) controls which destinations a principal may use, which limits but does not verify content.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-vpc-connectivity.html",
+          "rel": "reference",
+          "title": "Amazon MQ VPC connectivity"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "Amazon MQ for RabbitMQ VPC endpoints"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "0e68b499-72b4-46c6-a3db-e07913451213",
+      "status": "partial",
+      "statement": "Amazon MQ takes automated broker snapshots on a recurring basis (daily for ActiveMQ, and on a schedule tied to the maintenance window for RabbitMQ) and retains them for a fixed period of about five days. Restoration is supported: you can create a new broker from a snapshot, and for ActiveMQ you can also restore configuration revisions. However, the retention window is short and not customer-configurable, there is no built-in restore-testing or validation feature, and there is no cross-account or cross-region copy of snapshots. To meet a proven, regularly validated backup regime you would need to export configuration and data to Amazon S3 or AWS Backup on your own schedule, define retention there, and run periodic restore drills into a separate broker or account. Amazon MQ provides the mechanism for taking and restoring snapshots but not the retention policy, validation tooling or reporting that the control expects, so this is only partly supported natively.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-configuration.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker configuration"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-rabbitmq-backups.html",
+          "rel": "reference",
+          "title": "Amazon MQ for RabbitMQ backups"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "b0e82d2e-026c-4e43-8631-50fba964b5c9",
+      "status": "partial",
+      "statement": "Amazon MQ has no user directory or role model of its own for the console or API; who may create, reconfigure, reboot or delete brokers is decided entirely by AWS Identity and Access Management. Least privilege is therefore achievable only by combining services: IAM identity-based policies scoped to specific broker ARNs and specific mq actions, permission boundaries, and IAM Identity Center or federation for role assignment. Broker-level authentication (simple username/password or an LDAP-backed directory for ActiveMQ) governs who may connect to the broker and which destinations they can use, but it does not govern the management plane. The service itself does not enforce minimum access; it relies on the customer designing and maintaining those policies, so this is a shared responsibility rather than a native guarantee.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonmq.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for Amazon MQ"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "61b742f3-d7ab-48b3-ab5c-5a4f7548ea1d",
+      "status": "partial",
+      "statement": "Amazon MQ brokers are placed in customer-chosen subnets of a VPC, and the broker's security groups govern which sources may reach the broker endpoints. A private broker (no public accessibility) has no internet-facing endpoint, so inbound paths come only from within the VPC or connected networks. Reachability from on-premises or other VPCs is controlled through VPC routing, transit gateways, peering and network ACLs, and VPC Flow Logs plus CloudTrail give monitoring of connections and management actions. This supports zoning and controlled inbound paths for the broker itself. It does not by itself deliver the full control: zone design, outbound restrictions for broker egress, and monitoring of every path across the wider estate remain customer responsibilities, and the broker does not enforce application-level authorisation of clients beyond authentication and security group rules.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network.html",
+          "rel": "reference",
+          "title": "Amazon MQ network security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/using-amazon-mq-securely.html",
+          "rel": "reference",
+          "title": "Security best practices for Amazon MQ"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "For Amazon MQ (managed ActiveMQ/RabbitMQ brokers), the ACSC ISM controls that most directly bite are: cryptographic protection of data in transit and at rest (ISM-0459, ISM-0460, ISM-1080), with the caveat that Amazon MQ for ActiveMQ supports TLS listeners and RabbitMQ supports TLS, but encryption at rest is only available via AWS-managed or customer-managed KMS keys on the underlying EBS volumes — the service does not offer per-message or per-queue encryption. Access control (ISM-0445, ISM-1173) maps to IAM auth for ActiveMQ and RabbitMQ, plus broker-level user management; note that fine-grained authorisation is limited to broker ACLs, not IAM policy per destination. Logging and monitoring (ISM-0580, ISM-1225) can be supported through CloudWatch Logs export and CloudTrail management-event logging, but Amazon MQ does not natively emit message-level audit trails. Network segmentation (ISM-1181, ISM-1232) is supported via VPC deployment, security groups and private connectivity, with public access optional and disableable. Backup and availability (ISM-1511, ISM-1546) map to multi-AZ broker deployments and automated backups. Gaps to flag: no native FIPS 140-3 validated module claim for all broker endpoints, no customer-controlled key management inside the broker, and no ISM-specific configuration baseline — the organisation must assess and document these itself.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/data-protection.html",
+          "rel": "reference",
+          "title": "Amazon MQ data protection"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/logging-monitoring.html",
+          "rel": "reference",
+          "title": "Amazon MQ logging and monitoring"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security-network.html",
+          "rel": "reference",
+          "title": "Amazon MQ network security"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Amazon MQ is a managed message broker service for Apache ActiveMQ (Classic) and RabbitMQ, handling provisioning, patching, failover and backups so applications can exchange messages asynchronously using standard protocols (AMQP, MQTT, STOMP, OpenWire, JMS, and AMQP 0-9-1 for RabbitMQ). Key features include single-instance or active/standby HA brokers across AZs, broker engine version control, configurable storage and instance types, CloudWatch metrics and logs, and AWS-managed maintenance windows. It is commonly paired with Lambda, ECS/EKS, SQS/SNS, EventBridge, KMS, Secrets Manager, VPC networking and IAM. Security relies on private VPC placement, security groups, TLS-only endpoints, authentication (native broker users or LDAP), authorisation via broker ACLs, KMS encryption at rest, and CloudTrail/CloudWatch auditing. Note that Amazon MQ does not itself enforce ISM controls; it provides capabilities an organisation must configure and assess.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/welcome.html",
+          "rel": "reference",
+          "title": "Amazon MQ Developer Guide"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-security.html",
+          "rel": "reference",
+          "title": "Amazon MQ data protection and encryption"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-vpc-connectivity.html",
+          "rel": "reference",
+          "title": "Amazon MQ VPC connectivity"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-monitoring.html",
+          "rel": "reference",
+          "title": "Amazon MQ monitoring and logging"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-compliance-validation.html",
+          "rel": "reference",
+          "title": "Amazon MQ compliance validation"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Amazon MQ is covered by the AWS Service Level Agreement for Amazon MQ, which commits to a monthly uptime percentage for each broker (multi-AZ deployments carry a higher commitment than single-AZ). It is a service-credit remedy, not a guarantee of recovery: it addresses availability only. AWS's Business Support/Enterprise terms and the AWS Customer Agreement cover general obligations, and the AWS Shared Responsibility Model places resilience configuration on you. No vendor SLA states an RTO or RPO. Recovery time and recovery point objectives must be derived by you from broker deployment mode (active/standby multi-AZ versus single-instance), storage replication, backup schedules and cross-Region replication of configuration and messages. Treat the SLA as one input to your availability target, not evidence of DR capability.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/mq/sla/",
+          "rel": "reference",
+          "title": "AWS Service Level Agreement for Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-best-practices.html",
+          "rel": "reference",
+          "title": "Amazon MQ best practices"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-architecture.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker architecture (single-instance vs active/standby)"
+        },
+        {
+          "href": "https://aws.amazon.com/agreement/",
+          "rel": "reference",
+          "title": "AWS Customer Agreement"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Amazon MQ is billed per broker instance-hour plus storage and data transfer, so cost control centres on broker sizing, deployment mode, and lifecycle. Options: right-size instance types and use single-instance brokers for non-production; delete rather than stop brokers when idle (stopped brokers still incur storage charges and cannot be stopped indefinitely); use AWS Budgets, Cost Anomaly Detection and Cost Explorer to monitor; apply tags for cost allocation; and use Savings Plans or Reserved Instances where eligible. Security implications: deleting brokers destroys message data and configuration unless backed up, so retain final snapshots and audit logs; automation that terminates brokers needs tightly scoped IAM permissions and change control; and cost-driven downsizing can reduce resilience (single-AZ, lower throughput) and must not weaken encryption, authentication or network controls.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-billing.html",
+          "rel": "reference",
+          "title": "Amazon MQ billing and pricing"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-deleting-broker.html",
+          "rel": "reference",
+          "title": "Deleting an Amazon MQ broker"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-architecture.html",
+          "rel": "reference",
+          "title": "Broker deployment options"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Amazon MQ performance tuning centres on broker sizing and deployment topology. Options include: choosing larger broker instance types (m5/m7g families) to raise CPU, memory and network headroom; selecting RabbitMQ cluster deployment for horizontal scale versus ActiveMQ active/standby for failover only; enabling RabbitMQ quorum queues for throughput and durability; adjusting storage type (EBS gp3) and volume size, since throughput scales with volume; tuning broker-level settings such as prefetch, connection and channel limits, and RabbitMQ flow-control/credit settings; using network load balancer endpoints and keeping clients in-region; and monitoring via CloudWatch metrics to right-size. Security implications: larger instances widen the blast radius and cost; cluster mode multiplies endpoints and TLS certificate/security-group surface; quorum queues replicate data across nodes, so encryption at rest and inter-node TLS matter; public accessibility should stay disabled, with private subnets, restrictive security groups and IAM/Secrets Manager-managed credentials. Amazon MQ does not expose kernel or OS tuning, so low-level performance controls are unavailable.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/amazon-mq-broker-instance-types.html",
+          "rel": "reference",
+          "title": "Amazon MQ broker instance types"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-broker-sizing.html",
+          "rel": "reference",
+          "title": "Sizing RabbitMQ brokers"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/working-with-rabbitmq.html",
+          "rel": "reference",
+          "title": "Working with RabbitMQ on Amazon MQ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/security.html",
+          "rel": "reference",
+          "title": "Amazon MQ security"
+        }
+      ]
+    }
+  }
+}

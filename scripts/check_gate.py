@@ -183,6 +183,111 @@ def ism_prose_leak(doc: dict) -> tuple[bool, list[str]]:
     return (not errs, errs)
 
 
+def status_vocabulary(doc: dict) -> tuple[bool, list[str]]:
+    """Every `status` prop must be one of the four declared statuses.
+
+    The vocabulary is defined in contract.control, but nothing downstream enforced
+    it: regenerate_*.py copies the value straight into a prop, so a hand-edited
+    result file could publish "Partially supported" and no check would notice.
+
+    The prop is named `implementation-status` and carries NIST OSCAL's own
+    vocabulary (implemented | partial | planned | alternative | not-applicable).
+    `not-supported` is a declared extension for "in scope, capability absent, no
+    compensating measure" — documented in D6 — because OSCAL's enum has no state
+    for it and the alternatives would be untrue. Anything else is a defect.
+    """
+    allowed = {
+        "implemented",
+        "partial",
+        "planned",
+        "alternative",
+        "not-applicable",
+        "not-supported",
+    }
+    errs = []
+    for comp in doc["component-definition"]["components"]:
+        for ci in comp.get("control-implementations", []):
+            for req in ci.get("implemented-requirements", []):
+                for prop in req.get("props", []):
+                    if prop.get("name") == "implementation-status" and prop.get("value") not in allowed:
+                        errs.append(
+                            f"{comp['title']!r} {req.get('control-id')}: implementation-status "
+                            f"{prop.get('value')!r} is not one of {sorted(allowed)}"
+                        )
+    return (not errs, errs)
+
+
+def requirement_shape(provider: str, doc: dict, regen) -> tuple[bool, list[str]]:
+    """Every assessed service carries exactly the requirements its prompt set yields.
+
+    The expected count is derived from data/<provider>/assessment-prompts.json, not
+    pinned, so scoping or adding a prompt moves the expectation with it: 46 for an
+    ordinary service, 49 for one listed in data/<provider>/database-services.json
+    (the three database controls). Two prompts mapping to one control dedupe, which
+    is why this counts distinct ids rather than summing prompt lengths.
+
+    A service assessed before a contract change carries the old count and fails
+    here. That is the point: without this, a half-converted corpus is green — every
+    individual requirement is valid, the vocabulary is valid, and the only symptom
+    is that two services in the same catalogue answer different questions.
+    """
+    prompts_path = REPO_ROOT / "data" / provider / "assessment-prompts.json"
+    if not prompts_path.exists():
+        return (True, [])
+    prompts = json.loads(prompts_path.read_text())["prompts"]
+
+    scoped_cache: dict[str, set[str]] = {}
+
+    def slugs_for(scope: str) -> set[str]:
+        if scope not in scoped_cache:
+            path = REPO_ROOT / "data" / provider / f"{scope}.json"
+            scoped_cache[scope] = (
+                set(json.loads(path.read_text()).get("slugs", [])) if path.exists() else set()
+            )
+        return scoped_cache[scope]
+
+    expected_cache: dict[str, int] = {}
+
+    def expected(slug: str) -> int:
+        if slug not in expected_cache:
+            ids: set[str] = set()
+            for p in prompts:
+                if p.get("kind") != "control":
+                    continue
+                scope = p.get("applies-to")
+                if scope and slug not in slugs_for(scope):
+                    continue
+                ids |= set(p.get("control-ids", []))
+            expected_cache[slug] = len(ids)
+        return expected_cache[slug]
+
+    slug_by_title = {t: s for s, t in regen.titles().items()}
+    errs: list[str] = []
+    for comp in doc["component-definition"]["components"]:
+        ism = [
+            ci
+            for ci in comp.get("control-implementations", [])
+            if str(ci.get("source", "")).startswith("../data/ism/")
+        ]
+        if not ism:
+            continue
+        if len(ism) > 1:
+            errs.append(f"{comp['title']!r}: {len(ism)} ISM control-implementations, expected 1")
+            continue
+        slug = slug_by_title.get(comp["title"])
+        if slug is None:
+            errs.append(f"{comp['title']!r}: assessed but absent from the committed title map")
+            continue
+        found = len(ism[0].get("implemented-requirements", []))
+        want = expected(slug)
+        if found != want:
+            errs.append(
+                f"{comp['title']!r}: {found} requirements, expected {want} — re-assess this "
+                "service under the current prompt contract"
+            )
+    return (not errs, errs)
+
+
 def titles_are_names(provider: str) -> tuple[bool, list[str]]:
     """No committed display title may be its own slug.
 
@@ -240,6 +345,9 @@ def main() -> int:
     for provider, script, rel in PROVIDERS:
         scaffold = REPO_ROOT / rel
         print(f"[{provider}]")
+        # Loaded once: `fresh` re-loads it for the byte comparison, and the
+        # requirement-shape check needs the same slug<->title map the build used.
+        regen = _load_module(script)
 
         f = fresh(script, scaffold)
         print(f"  fresh          {'PASS' if f else 'FAIL'}")
@@ -272,6 +380,15 @@ def main() -> int:
         lv, lerrs = ism_prose_leak(doc)
         print(f"  ism-prose-free {'PASS' if lv else 'FAIL: ' + '; '.join(lerrs[:3])}")
         ok = ok and lv
+
+        sv, serrs = status_vocabulary(doc)
+        print(f"  status-vocab   {'PASS' if sv else 'FAIL: ' + '; '.join(serrs[:3])}")
+        ok = ok and sv
+
+        rs, rerrs = requirement_shape(provider, doc, regen)
+        shown = f"FAIL ({len(rerrs)}): " + "; ".join(rerrs[:3]) if rerrs else "PASS"
+        print(f"  requirement-shape {shown}")
+        ok = ok and rs
 
         dv, derrs = descriptions(provider, doc)
         if (REPO_ROOT / "data" / provider / "service-descriptions.json").exists():

@@ -1,0 +1,1215 @@
+{
+  "service": {
+    "slug": "docdb",
+    "title": "Amazon DocumentDB with MongoDB compatibility",
+    "uuid": "890d9e80-67af-46a3-8863-c678be0b171d"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T12:01:48Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "c02571f8-4897-45be-8977-374c601a6adb",
+      "status": "not-supported",
+      "statement": "DocumentDB has no gateway function and no capability to decrypt and inspect TLS traffic. It terminates TLS at the cluster endpoint for client connections, but that is the service's own listener, not an inspection point for traffic passing through to somewhere else. There is no documented option to hand the decrypted stream to an inspection engine, and no TLS interception or mirroring feature. To meet this control an organisation must place a separate inspection capability in the path, such as AWS Network Firewall with TLS inspection configured on the egress VPC, or a third-party proxy that terminates and re-originates TLS, and then point DocumentDB clients through it. That is a customer-built architecture; the database service contributes nothing to the decryption and inspection itself.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "Encrypting data in transit"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "09a39832-765a-43e5-b5bd-2c22dfae2bb9",
+      "status": "partial",
+      "statement": "DocumentDB does not expose a data-disposal log. What it does provide is a documented deletion lifecycle you can build procedures around: deleting a cluster removes its storage, and the provider states that deleted cluster storage is wiped using techniques designed to make recovery infeasible, with snapshots and automated backups retained only for the configured retention window before expiry. You can evidence disposal indirectly through AWS CloudTrail management events (DeleteDBCluster, DeleteDBClusterSnapshot, DeleteDBInstance, ModifyDBCluster with deletion protection changes), which record who deleted what and when, and through AWS Config rules that flag clusters lacking deletion protection or with long backup retention. Neither CloudTrail nor Config records the sanitisation act itself, and there is no per-record or per-collection deletion audit inside the engine. A robust disposal log therefore requires a customer-built process that correlates CloudTrail deletion events with snapshot expiry and retention settings, plus documented procedures for snapshot deletion and retention tuning. Treat this as partial: the service supports the procedure, not the logging mechanism.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "rel": "reference",
+          "title": "Validating CloudTrail log file integrity"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup_restore.html",
+          "rel": "reference",
+          "title": "Backing up and restoring in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-delete.html",
+          "rel": "reference",
+          "title": "Deleting an Amazon DocumentDB cluster"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "e6cc3399-fbb3-42a4-a046-6385f3024993",
+      "status": "partial",
+      "statement": "DocumentDB itself has no notion of environments; segregation is achieved through the AWS constructs around it. The strongest option is a separate AWS account per environment, with cross-account access only where explicitly granted; AWS Organizations service control policies can then block actions such as creating clusters or changing network settings in the wrong account. Within one account, separate VPCs, subnets, security groups and cluster-level resource tags give network and cost separation, and IAM policies scoped by resource ARN or tag condition can restrict who reaches which cluster. Limits: VPC and tag separation is administrative, not a hard boundary, because any principal with broad IAM rights in the shared account can reach every cluster; DocumentDB has no per-database or per-collection authorisation model, so all users of a cluster see all databases in it; and cluster snapshots can be shared across accounts, which can quietly reintroduce comingling unless sharing is deliberately controlled. Account-level separation is therefore the only option that gives a real blast-radius boundary.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup_restore-share-snapshot.html",
+          "rel": "reference",
+          "title": "Sharing cluster snapshots"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-vpc.html",
+          "rel": "reference",
+          "title": "Controlling access with Amazon VPC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB security"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "e15d33b0-6167-4ade-bf6e-87d94657be2d",
+      "status": "partial",
+      "statement": "DocumentDB has no user directory of its own; identities come from IAM (for control-plane actions) and from database users stored in the cluster (for connections). Access can be withdrawn the same day by detaching or deleting IAM policies, removing the user from the cluster's authentication store, or by disabling the cluster itself. The fastest reversible option is to stop the cluster: it can be stopped for up to seven days and restarted on demand, which cuts off all connections while preserving data and configuration. Security groups can also be edited to remove inbound rules, and a deny-all network ACL or subnet change achieves the same. None of this is automatic: there is no scheduled expiry or joiner/mover/leaver workflow in the service, so the organisation must drive revocation through its own process or an external identity governance tool. Note also that stopping is not instantaneous for in-flight work and that a stopped cluster restarts automatically after seven days.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-stop-start.html",
+          "rel": "reference",
+          "title": "Stopping and starting an Amazon DocumentDB cluster"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Infrastructure security in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "aa2a5063-9293-4a39-92ed-9ec27b238fc5",
+      "status": "partial",
+      "statement": "DocumentDB does not define a set of provider-managed roles in the sense of prebuilt job-function roles; what it offers is a small fixed set of cluster-level role grants (read-only, read-write, and db-admin) that can be attached to a user, plus the ability to create your own users and roles inside the cluster. Whether a person gets a separate, dedicated privileged identity is therefore a customer design decision, not something the service enforces. The service does support the practice: you can create distinct cluster users for privileged duties, keep them out of day-to-day accounts, and authenticate them with IAM or with cluster-native credentials. It does not prevent a privileged user from also holding an unprivileged account, does not enforce separation of duties, and does not provide a built-in break-glass or just-in-time elevation workflow. Audit of who used which account depends on exporting the cluster's audit logs to CloudWatch Logs, which must be turned on explicitly.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/role_based_access_control.html",
+          "rel": "reference",
+          "title": "Role-based access control in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "459f48f3-e7be-4fc5-bd60-ee06d1cceaa3",
+      "status": "not-supported",
+      "statement": "DocumentDB is a managed database service and does not include a network intrusion detection or prevention capability. It offers no inspection of traffic for firewall ruleset violations, no signature or protocol anomaly engine, and no alerting on traffic that contravenes a security group or NACL rule. Security groups and network ACLs filter traffic but do not log or alert on denied flows in a way that satisfies this control. The gap must be closed outside the service: deploy a third-party or AWS Network Firewall-based NIDS/NIPS in the VPC, or use VPC Traffic Mirroring to copy DocumentDB instance traffic to an inspection appliance, and enable VPC Flow Logs for flow-level visibility. Those are separate services and separate configuration; nothing in DocumentDB itself meets this requirement.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Network security for Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "Encrypting data in transit"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "ca99ca9e-2715-41c5-a110-9655cd18ec7b",
+      "status": "partial",
+      "statement": "DocumentDB supports TLS 1.2 and TLS 1.3 for client connections, and the minimum accepted version is controlled by the tls parameter in a custom cluster parameter group. Setting that parameter to require TLS 1.2 or later, or to TLS 1.3 only, prevents older protocol versions from being negotiated. The service does not offer a mechanism to disable TLS 1.2 where TLS 1.3 is available for all clients, and the parameter applies at cluster level rather than per-user, so a client that cannot do TLS 1.3 will still connect at 1.2 unless you set the strictest value and accept that breakage. Whether the latest version is genuinely in use depends on the client driver and on the parameter value you choose; the service provides the lever but does not enforce the newest version by default.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "Encrypting connections using TLS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "406ea489-39a5-4c39-bcc7-cd7677f9b734",
+      "status": "not-applicable",
+      "statement": "DocumentDB does not provide user accounts that browse the internet, send email or use web services. Its users are database users authenticated against the cluster, and they have no network egress path of their own; the only network identity the service exposes is the cluster endpoint inside the VPC. Preventing privileged humans from reaching the internet is a property of the workstation, VPC routing and egress controls they use, not of the database. The service can contribute indirectly by having no public endpoint and by being reachable only from an administrative zone, but it cannot itself restrict a person's internet access.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Infrastructure security in DocumentDB"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1255",
+      "uuid": "9c70f77d-3dfe-473f-9027-cdfb6fd69662",
+      "status": "partial",
+      "statement": "DocumentDB restricts data access through cluster-level roles rather than per-table grants. Users are created inside the cluster and assigned built-in roles (read, readWrite, dbAdmin, clusterAdmin and similar), and IAM database authentication can tie cluster logins to IAM identities with short-lived tokens, so access can follow job function at the cluster level. What is absent is table-level or attribute-level authorisation: DocumentDB does not support MongoDB's collection-level or field-level privilege grants, and IAM policies cannot express conditions on individual collections or document attributes. Read-only views exist but are not a security boundary, since a user with readWrite on the underlying collection can still write directly. Duty separation therefore has to be achieved by splitting data across clusters or databases and granting per-cluster roles, or by enforcing finer restrictions in the application layer. Note also that IAM authentication is a login control; it does not by itself limit which collections a role can modify.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/role_based_access_control.html",
+          "rel": "reference",
+          "title": "Role-based access control in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.authorization.html",
+          "rel": "reference",
+          "title": "Authorization in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "IAM database authentication for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "d35211fa-e27d-4933-8988-1499f46a3449",
+      "status": "partial",
+      "statement": "DocumentDB has no notion of a per-application server account in the operating-system sense, because the provider runs the cluster hosts. The closest equivalent is a distinct cluster user per application, each granted only the role it needs (read-only, read-write, or db-admin) on the relevant databases, with credentials held in Secrets Manager and rotated. The service supports this pattern but does not require or automate it: nothing stops several applications sharing one user, and the built-in role set is coarse, so fine-grained per-application separation relies on customer-created roles and grants. Administrative actions on the cluster itself (parameter groups, snapshots, failover) are performed through IAM principals, so unique IAM roles per application or team are the practical way to keep administrative identities distinct. There is no provider-defined mapping of applications to accounts.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/role_based_access_control.html",
+          "rel": "reference",
+          "title": "Role-based access control in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1268",
+      "uuid": "ea7c6ac8-3ac0-4a34-9806-af5e050337d3",
+      "status": "partial",
+      "statement": "Minimum privilege is supported only at cluster and database scope: roles such as read or readWrite can be granted on a specific database, and custom roles can combine individual actions, which lets an organisation avoid handing out clusterAdmin or readWrite everywhere. DocumentDB does not provide collection-level or field-level privileges, so need-to-know within a collection cannot be enforced by the database engine. Views can present a reduced projection of a collection, but they are a query convenience, not an access control: a user who holds write privileges on the source collection retains them, and views cannot be used to hide fields from a user who can read the collection directly. There is no native column or field masking, no row-level security, and no tokenisation feature in the service; tokenisation would have to be performed by the application before data is written. Practical enforcement of need-to-know relies on separating sensitive data into distinct clusters or databases with distinct credentials, plus application-side controls.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/role_based_access_control.html",
+          "rel": "reference",
+          "title": "Role-based access control in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.authorization.html",
+          "rel": "reference",
+          "title": "Authorization in Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1273",
+      "uuid": "8b9a9239-6b3a-4b90-b28e-fff868b6218d",
+      "status": "not-supported",
+      "statement": "DocumentDB has no built-in environment concept: there is no notion of a development, test, staging or production tier inside the service, and no feature that prevents a cluster being used for more than one environment. Segregation is achievable only by the customer building it from general-purpose primitives: separate clusters per environment, separate AWS accounts under AWS Organizations, separate VPCs and subnets with security groups that do not permit cross-environment traffic, distinct KMS customer managed keys per environment so that snapshots and storage are cryptographically separated, and distinct credentials or IAM principals per environment. The service documents and supports each of these building blocks, but it does not enforce or verify the separation, and nothing in DocumentDB stops an administrator from attaching a production cluster to a development application or reusing a key across environments. Treat this as a design obligation on the organisation rather than a service capability.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "Encryption at rest in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Security in Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "55518af7-2b9f-47b0-a447-430bdb858877",
+      "status": "partial",
+      "statement": "The TLS cipher suites offered by DocumentDB endpoints are determined by the engine and the TLS version negotiated; the customer cannot select or restrict the cipher suite list through cluster configuration, parameter groups or security groups. In practice the negotiated suites for TLS 1.2 and 1.3 include AES-GCM variants, but the service provides no documented control that guarantees only AES-GCM suites are used, and no way to exclude non-AES-GCM suites. A customer can only observe what is negotiated from the client side and choose a driver and TLS version that prefer AES-GCM. This is a genuine gap against a requirement to mandate AES-GCM: the capability to enforce the suite is not exposed.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "Encrypting connections using TLS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "b801a7a5-7c46-4525-b238-68e2726bb768",
+      "status": "partial",
+      "statement": "DocumentDB offers no separate administrative plane reachable over the internet. Cluster management happens through the AWS control plane APIs, and database administration is performed by connecting to the cluster endpoint from inside the VPC. If the cluster sits in dedicated private subnets with security groups that admit only a defined administrative subnet or bastion, and the control plane is reached through a private path such as VPC endpoints rather than the public AWS endpoints, administrative access is segregated from the internet. The service does not supply the administrative network itself: the bastion, jump host, session manager setup, private endpoint policies and their logging are separate services and customer configuration. Note also that the cluster's master credentials are managed by the customer, so credential handling for administrators is outside the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Infrastructure security in DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/vpc-security-groups.html",
+          "rel": "reference",
+          "title": "Controlling access with security groups"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "e9e7bdb3-f114-4ccd-8814-5dfe55eba6c5",
+      "status": "not-applicable",
+      "statement": "DocumentDB is a managed database service. Customers do not get an operating system, do not install agents, and cannot run host-based firewalls on the underlying instances; the instances are managed by AWS. The nearest equivalent is the security group attached to the cluster, which acts as a stateful packet filter limiting which sources may reach the database port, and network ACLs on the subnets. Those are network-level controls, not a software firewall on a workstation or server, and they do not restrict outbound connections made by an application. Workstation and server firewalls for the client tier remain the customer's responsibility and are outside this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/vpc-security-groups.html",
+          "rel": "reference",
+          "title": "Controlling access with security groups"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "9b451574-ea05-46a3-8cc5-f572a8af40d8",
+      "status": "partial",
+      "statement": "DocumentDB is a managed database, not an internet-facing front door, so most of this control is a conversation with AWS rather than a configuration. What the service itself documents: cluster instances sit in your VPC subnets, security groups and network ACLs control who can reach the cluster port, and TLS is enforced by default, so exposure is largely a function of your own network design. AWS publishes an overall DDoS posture through its DDoS Response Team, Shield Standard (automatic, no cost) and Shield Advanced (paid, with cost protection for scaling charges during an attack), plus Service Quotas that cap connections and instance counts. For throttling a backend that DocumentDB calls out to, the service offers little: there is no native egress rate limiter. You would have to constrain downstream load indirectly, for example by sizing instance classes, limiting client concurrency, or routing through a proxy you control. Capacity, cost, notification thresholds, shutdown thresholds, pre-approved actions and upstream blocking arrangements are all items to be agreed contractually with AWS; the documentation describes the mechanisms but does not commit to your thresholds.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB quotas and limits"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-advanced-summary.html",
+          "rel": "reference",
+          "title": "AWS Shield Advanced"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html",
+          "rel": "reference",
+          "title": "AWS DDoS protection overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "9ff18d41-3313-4008-8fb6-91c421b1ca86",
+      "status": "partial",
+      "statement": "DocumentDB gives you the building blocks for segregation but does not enforce it. Each cluster lives in a VPC you choose, in subnets you choose, with its own security groups and subnet groups, so a critical cluster can be placed in a dedicated VPC or dedicated subnet tier with no shared network path to internet-facing workloads. Endpoints are private by default; public accessibility is an opt-in setting per instance and should be left off. Cross-cluster access is controlled by security group references, so you can permit only the specific application tiers that need it. What the service does not do is decide the boundary for you: there is no built-in notion of a critical versus non-critical tier, no automatic isolation, and no DDoS-aware traffic steering. Segregation is achieved only if you design separate VPCs, accounts or subnets and restrict the security group rules accordingly. AWS account-level separation and Shield Advanced protections applied to specific resources are the practical complements.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network-isolation.html",
+          "rel": "reference",
+          "title": "Infrastructure security and network isolation"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/vpc-security.html",
+          "rel": "reference",
+          "title": "Controlling access with security groups"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "35e5d1b4-cc31-48db-b709-4f2a7340f801",
+      "status": "partial",
+      "statement": "Privileged access to the control plane can be tightly scoped: IAM identity-based policies can be written against specific DocumentDB actions and resource ARNs, permissions boundaries can cap the maximum rights an administrator can delegate, and service control policies in AWS Organizations can deny sensitive actions such as deleting a cluster or disabling deletion protection across accounts. DocumentDB supports deletion protection, and changes to cluster configuration can be captured in CloudTrail for review. The gap is inside the data plane: every administrative connection authenticates as the cluster master user, which by design has unrestricted rights across all databases, and DocumentDB offers no mechanism to create additional database users with narrower privileges or to grant read-only administrative roles. So privileged database access cannot be limited below 'full cluster' by the service itself; customers must compensate with separate clusters per workload, network isolation, and audited access paths.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-delete.html",
+          "rel": "reference",
+          "title": "Deleting an Amazon DocumentDB cluster and deletion protection"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "36a2d213-c7af-453f-ab40-bb1a975dc1ff",
+      "status": "partial",
+      "statement": "DocumentDB can emit audit logs of authentication and authorisation activity, including privileged operations, when the audit log export option is enabled on the cluster; these are delivered to CloudWatch Logs. Control-plane actions such as modifying cluster parameters, resetting the master password or changing the audit configuration are recorded in CloudWatch Logs only if CloudTrail is configured, and CloudTrail is a separate service. DocumentDB does not itself centralise logs; it exports them to a destination the customer chooses. Security implications: audit logging is off by default and must be turned on per cluster; log delivery depends on IAM permissions and CloudWatch Logs availability; a principal able to disable audit logging or delete log groups can interrupt the record. Address by enabling audit export at creation, protecting the log destination with restrictive IAM and retention policies, and forwarding to a central account or SIEM.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/logging.html",
+          "rel": "reference",
+          "title": "Logging Amazon DocumentDB API calls with AWS CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "58f6ad39-0a64-4b0a-82f7-67d0f4116dfe",
+      "status": "partial",
+      "statement": "DocumentDB lets you set the automated snapshot retention window between 1 and 35 days and take manual snapshots that persist indefinitely, and AWS Backup can apply backup plans with schedules, retention and lifecycle rules to DocumentDB clusters. These options let retention be aligned to business continuity requirements. What the service does not do is determine the right retention period or enforce that it matches your business criticality classification; that is a governance decision expressed through configuration. A practical pattern is a backup plan with a schedule and retention that reflects criticality, copies into a vault with Vault Lock for the long-retention tier, and periodic restore testing. Deletion protection on the cluster is also worth enabling so that accidental cluster removal does not become the event you are recovering from.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awsbackup/latest/devguide/creating-a-backup-plan.html",
+          "rel": "reference",
+          "title": "Creating an AWS Backup plan"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-delete.html",
+          "rel": "reference",
+          "title": "Deleting an Amazon DocumentDB cluster and deletion protection"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "c96eeaf9-e6db-410d-93ff-a8bbf553751d",
+      "status": "partial",
+      "statement": "DocumentDB supports portable data movement in several documented ways: native logical export to JSON via the mongoexport-compatible tooling, snapshot export to Amazon S3 as JSON, and snapshot sharing or copying to another account or region. These give a route to migrate or decommission without losing data, and the AWS Customer Agreement and service terms cover data ownership and return. However, the contractual documentation is generic to AWS services rather than a DocumentDB-specific clause guaranteeing lossless export at decommissioning, and the export mechanisms are operational features you must invoke and verify yourself. There is no built-in contractual commitment that a specific export format will remain available or that the provider will hand back data on termination. Organisations needing an explicit portability clause should negotiate it through their AWS agreement or a supporting partner arrangement. The service capability is present; the contractual assurance is only partially met by standard terms.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/agreement/",
+          "rel": "reference",
+          "title": "AWS Customer Agreement"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup_restore-export.html",
+          "rel": "reference",
+          "title": "Exporting Amazon DocumentDB snapshot data to Amazon S3"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/mongo-apis.html",
+          "rel": "reference",
+          "title": "Supported MongoDB APIs, operations and data types"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "3cbcbe4b-5947-41b8-888e-a2b2281d3fe4",
+      "status": "partial",
+      "statement": "DocumentDB supports changing instance class and adding or removing replicas, and storage grows automatically as data is written, so capacity can be increased in response to demand. What it does not provide is automatic horizontal or vertical autoscaling driven by load: there is no documented policy engine that adds replicas or resizes instances when CPU, connections or IOPS rise. Scaling is a deliberate API/console action, and instance class changes trigger a failover-style event. Capacity signals are available through CloudWatch metrics (CPU, connections, buffer cache hit ratio, disk queue depth, IOPS, freeable memory) and can drive alarms, but the response is customer-built automation. The provider's own elastic scaling behaviour is therefore discussed and observable, but verification of dynamic scaling in response to genuine spikes rests on the customer's own load tests and automation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/cloud_watch.html",
+          "rel": "reference",
+          "title": "Monitoring DocumentDB with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/instance-classes.html",
+          "rel": "reference",
+          "title": "DocumentDB instance classes and scaling"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "e4f4894a-541b-472b-b590-b6d42c80a652",
+      "status": "partial",
+      "statement": "DocumentDB clusters are built from a primary instance plus up to 15 replicas, and each instance can be placed in a chosen availability zone (or left to the service to distribute). A cluster with instances spread across zones can be configured so that a primary failure promotes a replica in another zone without operator action; the endpoint follows the new primary. However, the service does not itself guarantee zone separation: if all instances are placed in one zone, or the cluster has a single instance, there is no cross-zone transition. Multi-region is a separate capability (global clusters) and is not automatic failover of the same kind. So the mechanism exists and is documented, but achieving the control depends on the customer deliberately distributing instances across zones and testing failover; the service alone does not enforce it.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/regions-and-azs.html",
+          "rel": "reference",
+          "title": "DocumentDB regions and availability zones"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/replication.html",
+          "rel": "reference",
+          "title": "DocumentDB replication and failover"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "d1d0327c-4e2b-47c9-b423-33808a60dc06",
+      "status": "implemented",
+      "statement": "DocumentDB publishes cluster and instance metrics to CloudWatch at one-minute granularity by default, covering CPU utilisation, database connections, freeable memory, disk queue depth, read/write IOPS, throughput, replica lag and transaction logs disk usage. CloudWatch alarms can be configured on any of these, with actions such as SNS notification or automated remediation, and the service also emits events for failover, instance restarts and maintenance. Availability can be observed through cluster status, replica lag and event streams. This gives continuous, near-real-time capacity and availability telemetry natively; the customer still has to configure the alarms, dashboards and notification targets, but no additional service is required to collect the metrics.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/cloud_watch.html",
+          "rel": "reference",
+          "title": "Monitoring DocumentDB with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-notifications.html",
+          "rel": "reference",
+          "title": "DocumentDB event notifications"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "b650acbb-822f-4ee7-b6ed-d9d365e8573a",
+      "status": "partial",
+      "statement": "DocumentDB does not produce a native record of data imports and exports. What it does provide is an audit trail of activity: when the audit_logs cluster parameter is enabled, the service writes connection, authorisation, DDL and, with the relevant audit event settings, CRUD and read events to CloudWatch Logs. Bulk movement in and out of the cluster is normally done with mongodump, mongorestore or mongoexport against the cluster endpoint, and those operations appear as ordinary authenticated connections and commands rather than as a distinct export event. To get a usable transfer record, organisations must enable audit logging, ship the logs to CloudWatch Logs or S3 with retention, and combine them with VPC Flow Logs for volume and destination context and with CloudTrail for control-plane actions such as snapshot copies and exports to S3. Correlating those sources into an import/export record is a customer process, not a service feature.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/cloudwatch-integration.html",
+          "rel": "reference",
+          "title": "Monitoring with CloudWatch Logs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "dfcb36e3-af60-4e69-b71b-bc654ffc8b31",
+      "status": "partial",
+      "statement": "When malicious activity is detected, access can be cut quickly through several documented levers: stop the cluster (reversible, data retained), remove or tighten the security group rules that permit client connections, apply a network ACL deny, or revoke the IAM permissions that let a principal manage or connect to the cluster. For database-level users, the credentials can be rotated or the user dropped. DocumentDB itself does not detect malicious behaviour and does not automatically suspend an account; detection must come from CloudTrail, GuardDuty, or the customer's own monitoring, and the response must be triggered by the customer (for example via EventBridge and a runbook). There is no per-session kill facility exposed to customers, so an established connection is only severed when the cluster is stopped or the network path is closed.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-stop-start.html",
+          "rel": "reference",
+          "title": "Stopping and starting an Amazon DocumentDB cluster"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/logging-with-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging Amazon DocumentDB API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Infrastructure security in Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "987372d9-40dc-4149-8566-29dfc20f27f4",
+      "status": "partial",
+      "statement": "DocumentDB offers no dedicated break-glass identity of its own. Emergency access is built from documented AWS primitives: IAM identities with elevated permissions, IAM Identity Center or federation for human operators, and the cluster master user (which can be reset via the management API by a sufficiently privileged principal). AWS documents these mechanisms, but the ISM requirement to write down the emergency procedure and exercise it at the start and after significant infrastructure change is a customer governance activity that no AWS feature performs. Security implications: standing high-privilege IAM principals are a persistent target; master user credentials are long-lived and shared by nature; a reset path depends on the management plane being reachable. Address by scoping emergency roles narrowly, requiring MFA, keeping credentials in a controlled vault, alerting on use, and scheduling a documented test with the results recorded. Note that DocumentDB's own authentication and authorisation model is limited compared with IAM, so emergency access design should be tested against real cluster operations.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam-authentication-authorization.html",
+          "rel": "reference",
+          "title": "Authentication and authorization on Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "4404d722-d891-4703-b6a0-ca897c9b788c",
+      "status": "not-supported",
+      "statement": "DocumentDB has no just-in-time privilege elevation feature. There is no mechanism to grant a time-bound database role, no session-scoped privilege model, and no native approval workflow for administrative access; the master user credential is permanent until rotated. Just-in-time patterns must be built outside the service: IAM Identity Center or federation with short-lived role sessions, IAM roles assumed on demand with session duration limits, and approval-gated pipelines that temporarily attach a scoped policy and remove it afterwards. Those mechanisms govern control-plane actions and credential retrieval, not database privileges, because the engine cannot vary a user's rights by session. Customers should also rotate the master password through Secrets Manager and avoid distributing it. The service itself does not support the control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/manage-connect.html",
+          "rel": "reference",
+          "title": "Managing Amazon DocumentDB cluster credentials"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "d74bfb5a-7646-4ba1-8ee3-de8235b3e644",
+      "status": "not-applicable",
+      "statement": "This control concerns privileged accounts being barred from logging on to unprivileged operating environments. DocumentDB is a managed database service: customers are not given operating-system accounts or logon access to the hosts running the cluster, so there is no unprivileged operating environment within the service for a privileged account to reach. The provider manages host-level access. The nearest customer-facing surface is the cluster's database users and the IAM principals that administer the cluster, and those are governed by authentication and authorisation controls rather than by operating-system logon restrictions. No mechanism in DocumentDB addresses this control because its subject matter does not exist here.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html",
+          "rel": "reference",
+          "title": "What is Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "7b1b8d3c-355f-44cc-9d58-85e3a6376215",
+      "status": "partial",
+      "statement": "DocumentDB does not offer a backup-administrator role distinct from other privileged roles, and its snapshots can be deleted by any principal holding the relevant delete permissions. Separation is achieved through IAM policy design: deny snapshot deletion to operational and administrative roles, and grant it only to a narrowly scoped backup role. That is a customer-built control, not a service-enforced one. The stronger mechanism is AWS Backup Vault Lock in compliance mode, which prevents deletion of recovery points by any principal, including the account root, for the locked retention period. Combining a restricted IAM backup role with a locked vault gives a defensible separation, but the service itself does not enforce that privileged users are excluded from backup deletion.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awsbackup/latest/devguide/manage-backup-vault-lock.html",
+          "rel": "reference",
+          "title": "AWS Backup Vault Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "fdef86ca-7bc2-449d-94f0-fbb1738eeda7",
+      "status": "partial",
+      "statement": "DocumentDB storage is managed by the provider on its own infrastructure; customers have no access to the underlying media and cannot perform sanitisation or physical destruction themselves. The provider documents that storage released when a cluster is deleted is overwritten using techniques intended to prevent recovery, and that snapshots and automated backups are removed at the end of their retention period. There is no customer-visible certificate or per-volume destruction record, and no option to request physical destruction of specific media. Where an organisation's policy requires destruction of media that cannot be sanitised, the only lever available is to ensure all copies are deleted: remove manual snapshots, shorten the automated backup retention window, and confirm deletion through CloudTrail events. That is a compensating procedural measure, not a destruction capability. The control is therefore only partly addressable, and the residual assurance must come from the provider's compliance attestations rather than from anything the service lets you do.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup_retention.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB backup retention period"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-delete.html",
+          "rel": "reference",
+          "title": "Deleting an Amazon DocumentDB cluster"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "21357161-c5e8-4d7f-be5a-40a85491fe85",
+      "status": "partial",
+      "statement": "DocumentDB runs only inside a customer VPC with no public endpoint of its own; all client traffic arrives over the VPC network or through a VPN, Direct Connect or a peered network, and TLS can be enforced cluster-wide so that data in transit between application and database is encrypted. Replication between cluster instances and traffic to KMS and to S3 for snapshot export use AWS-managed network paths. The limitation is that the service does not let you set the cipher suite or pin the protocol version beyond the tls parameter, so you cannot demonstrate that every path uses an ASD-approved algorithm set from the service configuration alone. Traffic between the cluster and KMS is opaque to the customer. Encryption of all customer-visible communication is achievable; proving ASD-approved cryptography on every internal path requires reliance on AWS assertions rather than customer-verifiable configuration.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/encryption.in.transit.html",
+          "rel": "reference",
+          "title": "Encrypting data in transit in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB security overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "33e52718-609c-4eb4-8a19-9e973520281f",
+      "status": "partial",
+      "statement": "For unprivileged users, DocumentDB provides no native per-user database accounts, so read-only or narrowly scoped data access cannot be expressed in the engine. What can be done is to keep unprivileged staff away from the master credentials entirely and give them access only through an application tier that holds the credentials and applies its own authorisation logic, with the application's IAM role scoped to the minimum DocumentDB actions it needs. Security groups and subnet placement restrict which compute can reach the cluster at all, and IAM policies can prevent non-administrators from calling control-plane actions such as creating snapshots or modifying parameter groups. Secrets Manager rotation reduces credential sprawl. The residual gap is that any holder of the master credential has full data access, so the control depends on customer-built application authorisation rather than on DocumentDB capabilities.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Infrastructure security in Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "3f9d1dbf-0489-43ec-b3fe-3c316512a00c",
+      "status": "partial",
+      "statement": "DocumentDB is a managed service, and AWS support and operational access to the underlying infrastructure is governed by AWS's own controls rather than by tenant-configurable remote-management restrictions. The tenant cannot constrain provider access to specific source addresses or approved time windows. What the tenant can do is limit the paths by which anyone, including provider personnel acting under an approved support case, reaches the data: clusters sit in a customer VPC, security groups restrict source CIDR ranges and ports, and public accessibility is off by default. AWS also documents support-access controls such as support plans, case-based access, and the ability to require explicit authorisation before support engineers can access resources. Those mechanisms give the organisation approval and network-scoping levers, but they are not a per-session time-window or source-address allowlist enforced by the service itself, so the control is only partly met by service capability.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awssupport/latest/user/access-control-support.html",
+          "rel": "reference",
+          "title": "AWS Support access control"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Network security for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "2a6065e1-3d77-4c09-b1b4-6ebadcd09ec2",
+      "status": "partial",
+      "statement": "AWS does not access customer DocumentDB data or clusters for its own purposes, and any AWS support or operational access requires customer-granted permissions. Independent logging of provider access is therefore largely a matter of logging the customer's own administrative activity: CloudTrail records management-plane API calls, and DocumentDB audit logs record data-plane privileged activity, both delivered to customer-controlled destinations. Neither is enabled by default, and neither is immutable within the same account, since a principal with sufficient rights could alter trails or log groups. Security implications: a compromised or over-privileged principal could suppress evidence. Address by creating an organisation trail with log file validation, delivering to a separate, restricted account or to S3 Object Lock, and analysing with a monitored detection service. DocumentDB itself provides no independent, tamper-proof record of provider access.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/logging.html",
+          "rel": "reference",
+          "title": "Logging Amazon DocumentDB API calls with AWS CloudTrail"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "6b9531bb-c83b-4ef3-b14c-ac66c33be771",
+      "status": "not-applicable",
+      "statement": "Amazon DocumentDB does not present an OAuth consent framework. There is no third-party application authorisation flow, no consent screen, and no per-application granted-permission set that a tenant could review on a six-monthly cycle. Access to clusters is granted through AWS Identity and Access Management principals and, optionally, IAM identity centre, not through user-consented OAuth scopes. The nearest analogue is IAM policy review, which is a separate control area and is not what this control describes. Because the subject matter of the control does not exist in this service, there is nothing here to review or revoke; organisations should apply this control to their own OAuth-integrated applications and to any AWS-side identity provider integrations they build around the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "647164b4-e2e2-4a16-a2ad-831cde4e2f46",
+      "status": "partial",
+      "statement": "DocumentDB supports multiple cluster users with role-based privileges (read, readWrite, dbAdmin, dbOwner and similar) and stores credentials in the cluster, so distinct application users per workload are possible and should be used instead of a single shared master user. IAM-based authentication can be enabled so applications present short-lived IAM credentials rather than static database passwords, and IAM policies can be conditioned on the cluster ARN to keep one workload's identity away from another environment's cluster. Limits: DocumentDB has no native credential rotation, expiry or password policy enforcement, so rotation must be built by the customer; the master user is a standing privileged account that cannot be removed; privileges are granted per database, not per collection, so two workloads sharing a cluster cannot be fully separated; and nothing in the service prevents the same credential being reused across environments. Genuine per-environment uniqueness depends on separate clusters in separate accounts plus customer process discipline.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "Identity and access management in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.roles-managing.html",
+          "rel": "reference",
+          "title": "Managing users and roles"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.roles.html",
+          "rel": "reference",
+          "title": "Role-based access control"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "4dc807ee-8129-49de-8cbd-dd7a3aa745ae",
+      "status": "partial",
+      "statement": "DocumentDB supports IAM database authentication, which lets applications present short-lived IAM-generated tokens instead of a stored database password, so workloads can avoid static credentials entirely. Where password authentication is used, the cluster administrator password is set at creation and can be rotated by modifying the cluster, and users are managed through the service's own user administration rather than an external directory. What the service does not do is detect or revoke credentials that are no longer required: there is no expiry, no unused-credential reporting, and no automatic revocation of IAM access keys or of database users that stop being used. Revocation is a customer action performed through IAM key deletion, cluster password change, or user removal. The service provides the mechanisms that make static credentials avoidable and revocable, but the lifecycle decision and the revocation act remain with the organisation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "IAM database authentication"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/user-management.html",
+          "rel": "reference",
+          "title": "Managing Amazon DocumentDB users"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "df8fff7a-99c7-488b-af1d-f431aa661f44",
+      "status": "not-supported",
+      "statement": "DocumentDB does not issue refresh tokens or session artefacts of the kind this control describes, and it exposes no mechanism to enumerate and revoke active database sessions. Authentication is either IAM-based (short-lived SigV4 tokens generated per connection, which cannot be individually revoked but expire quickly) or password-based against users held in the cluster. Resetting a password or re-enrolling a user does not terminate connections already established with the old credential; the only way to force all sessions to end is to stop the cluster or remove the network path, which is disruptive and not selective. There is no device compliance or risk-signal integration. The organisation would need to rely on short IAM credential lifetimes, prompt password rotation, and cluster stop/restart as a blunt instrument, and should treat selective session revocation as a gap.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-cluster-stop-start.html",
+          "rel": "reference",
+          "title": "Stopping and starting an Amazon DocumentDB cluster"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "f75d2d80-e254-4946-8247-2bb8cd05b3c8",
+      "status": "partial",
+      "statement": "DocumentDB's own automated and manual cluster snapshots are not immutable: they are ordinary snapshots that a sufficiently privileged principal can delete, and the retention window is a setting rather than a lock. Immutability has to come from outside the service. AWS Backup can copy DocumentDB snapshots into a vault with Vault Lock in compliance mode, which enforces a write-once retention period that even the account root cannot shorten or remove before it expires. The gap is that the native snapshot mechanism alone does not satisfy the control, and Vault Lock only protects copies made through AWS Backup, so the configuration must route backups into a locked vault rather than relying on DocumentDB snapshots. Note also that Vault Lock compliance mode is irreversible once locked, so the retention period must be settled before locking.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/awsbackup/latest/devguide/manage-backup-vault-lock.html",
+          "rel": "reference",
+          "title": "AWS Backup Vault Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awsbackup/latest/devguide/whatisbackup.html",
+          "rel": "reference",
+          "title": "What is AWS Backup?"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "1f40ea6f-155b-4e73-860f-99e77176cec9",
+      "status": "partial",
+      "statement": "DocumentDB emits control-plane activity to CloudTrail (cluster, instance, parameter group, snapshot and user/role changes) and data-plane events such as connection, authentication and slow-query records to CloudWatch Logs when audit logging and profiler logging are enabled on the cluster parameter group. These streams can be routed to a central account or log archive via CloudWatch Logs subscription filters, Kinesis Firehose or EventBridge, and CloudTrail can deliver to a central S3 bucket with Object Lock and KMS encryption. Protection against tampering is therefore achievable through those downstream services, not by DocumentDB itself: the database engine has no native write-once log store, and audit logs are only produced if the customer turns them on. Retention is governed by the CloudWatch Logs retention setting or the S3 lifecycle policy the customer configures. DocumentDB does not log every statement or every configuration read, so completeness depends on parameter choices and on the customer building the centralisation pipeline.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/logging-into-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging DocumentDB API calls with CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/profiling.html",
+          "rel": "reference",
+          "title": "Profiling Amazon DocumentDB operations"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "6fc7580b-74f1-42fc-86e7-37d66fa228e6",
+      "status": "partial",
+      "statement": "DocumentDB itself does not analyse behaviour; it emits signals that a customer's monitoring stack must analyse. The service can stream audit records of connections, authorisation failures, DDL, user and role changes, and cluster configuration changes to CloudWatch Logs, and publishes operational metrics (CPU, memory, connections, IOPS, replica lag, cursor counts) to CloudWatch. CloudWatch alarms, metric filters, Logs Insights queries and EventBridge rules can turn these into notifications, and GuardDuty's RDS protection covers login anomalies for DocumentDB. What is missing is any built-in correlation or verdict: nothing in the service decides that a sequence of events is a cyber security event, and audit logging is off by default and must be enabled per cluster. Timeliness therefore depends entirely on how quickly the customer's pipeline ingests, correlates and escalates, and on whether audit logs are enabled at all. Without a customer-built detection layer, anomalous activity is recorded but not analysed.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/cloudwatch-metrics.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon DocumentDB with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/cloudwatch_alarms.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon DocumentDB with CloudWatch alarms"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "ba0162bb-b012-4cad-abba-29a3bec02e2c",
+      "status": "partial",
+      "statement": "The service supplies the raw material for baselines but does not establish or maintain them. Audit records capture authentication attempts and outcomes, user and role creation, modification and deletion, and privileged operations such as DDL and cluster configuration changes; CloudWatch metrics capture connection counts, cursor counts and resource use over time. Customers can build baselines from these using CloudWatch anomaly detection bands, Logs Insights aggregations, or their own analytics, and GuardDuty RDS protection learns normal login patterns per database user. Gaps: there is no native baseline artefact, no drift tracking, and no per-identity access profile. Data-plane activity (which collections and documents a user reads or writes) is not captured by audit logging, so baselining of data access is not possible from the service alone. Remote access baselining is limited to what the audit log records about connection sources; network-level session detail must come from VPC Flow Logs or equivalent.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/cloudwatch-metrics.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon DocumentDB with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/guardduty/latest/ug/rds-protection.html",
+          "rel": "reference",
+          "title": "GuardDuty RDS protection"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "4573cad5-31c6-4203-9f65-ded7009d82ef",
+      "status": "partial",
+      "statement": "DocumentDB provides no detection-tuning or evaluation capability of its own; it is a data store that emits logs and metrics. Effectiveness testing and refinement are customer activities: replaying or injecting test activity and confirming that audit records, metric filters and alarms fire as intended, then adjusting thresholds and filters. Threat intelligence cannot be applied inside the service. The one place current threat intelligence is built in is GuardDuty, whose RDS protection models are maintained by AWS and updated without customer action, and which can be supplemented with customer-supplied IP and domain threat lists. Beyond that, sector-specific intelligence must be mapped by the customer onto the log fields and metrics DocumentDB exposes. Note also that audit logging must be enabled and its retention configured before any evaluation is meaningful, and that the service offers no feedback loop or coverage reporting to show which behaviours are or are not detectable.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/event-auditing.html",
+          "rel": "reference",
+          "title": "Auditing Amazon DocumentDB events"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_upload-lists.html",
+          "rel": "reference",
+          "title": "GuardDuty threat intelligence lists"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/guardduty/latest/ug/rds-protection.html",
+          "rel": "reference",
+          "title": "GuardDuty RDS protection"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "b2afe6c7-9ff2-49e6-9e6a-adfda64a5620",
+      "status": "partial",
+      "statement": "DocumentDB clusters are created inside a customer VPC, with security groups and subnet groups controlling reachability, and storage encryption is enabled at cluster creation using AWS KMS keys — either AWS-managed keys or customer-managed keys, with the option of a customer-managed key per cluster and automatic rotation. Connections can require TLS, and the cluster parameter group can enforce TLS so unencrypted sessions are refused. Snapshots inherit encryption, and cross-account or public snapshot sharing can be blocked. The gap is that the service does not let you choose the cipher suite or key algorithm for storage encryption, and the TLS floor is set by the engine rather than by an ASD-approved algorithm list; you can only select from the TLS versions the engine offers. Authentication of clients is by database username and password stored in Secrets Manager or managed by the customer, so credential strength and rotation remain customer responsibilities. Encryption is therefore supported and configurable, but conformance to an ASD-approved algorithm suite must be assessed against what the engine actually negotiates.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/encryption-at-rest.html",
+          "rel": "reference",
+          "title": "Encrypting data at rest in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/encryption.in.transit.html",
+          "rel": "reference",
+          "title": "Encrypting data in transit in Amazon DocumentDB"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "64008bae-0231-40f1-92b5-80aa0273190d",
+      "status": "partial",
+      "statement": "DocumentDB itself only governs the boundary of its own cluster: it enforces TLS on connections when the cluster parameter group sets tls enabled, supports TLS 1.2/1.3 minimum versions, and can require IAM authentication so callers are identified. It does not inspect or verify traffic crossing between security domains. That has to be built from other services: VPC security groups and network ACLs to constrain which subnets and clients can reach the cluster, AWS Network Firewall or a third-party inspection appliance in the egress path, and VPC endpoints or PrivateLink so access does not traverse the public internet. Cross-account or cross-VPC access via shared subnets and peering is possible but the inspection and verification of that traffic is entirely a customer design responsibility. DocumentDB offers no native content inspection, protocol filtering or domain-level verification of the data flowing in and out.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Network security in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "Encrypting data in transit"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "7044010e-2655-4dc2-aa2b-72f887866856",
+      "status": "partial",
+      "statement": "DocumentDB provides automated daily snapshots with a configurable retention period of 1 to 35 days, manual snapshots that persist until deleted, and point-in-time recovery to any second within the retention window. These are documented capabilities that support regular backup of cluster data. Restoration validation, however, is not something the service performs or proves for you: DocumentDB does not run automated restore tests or report on restore success. Proving restorability requires the customer to periodically restore into a separate cluster and verify the data, ideally as a scheduled, scripted exercise. The service also backs up cluster data only, not application code or configuration held outside the cluster, so those need separate treatment.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup_restore.html",
+          "rel": "reference",
+          "title": "Backing up and restoring Amazon DocumentDB clusters"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "79807cac-94f8-44e3-865a-d221d339dae6",
+      "status": "partial",
+      "statement": "DocumentDB itself has no user-level authorisation model of its own: the only database-level credential is the cluster master user, which holds full rights over all databases in the cluster, and there is no native way to create restricted database users or per-collection roles. Least privilege therefore has to be assembled from surrounding services. IAM policies and resource-level conditions on the DocumentDB API (cluster, instance, snapshot, parameter group and subnet group ARNs) can limit who may create, modify, snapshot, restore or delete resources, and IAM Access Analyzer helps find over-broad policies. Network placement in private subnets with restrictive security groups limits reachability. Application-level authorisation must be built by the customer, typically by brokering access through a service that enforces per-user rules before issuing queries. Because the database engine cannot enforce per-user data access, the control is only partly satisfiable.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-iam.html",
+          "rel": "reference",
+          "title": "Identity and access management for Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security_iam_service-with-iam.html",
+          "rel": "reference",
+          "title": "How Amazon DocumentDB works with IAM"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "4af5b62c-6fbc-41a3-a55c-5d3166df8d95",
+      "status": "partial",
+      "statement": "DocumentDB clusters are created inside a VPC and have no public endpoint option at all: there is no setting that gives a cluster an internet-facing address. Reachability is governed by the subnet group the cluster is placed in, the security groups attached to it, and the network ACLs on those subnets. A cluster in private subnets with security groups that only reference other security groups or private CIDR ranges, and no route to an internet gateway, cannot receive internet inbound traffic. What the service does not do is decide zones for you or monitor flows: zone design, subnet layout, route tables, NACL rules and any flow logging (for example VPC Flow Logs) are configuration you build around the cluster. The cluster's own audit and profiler logs record database activity, not network connections, so connection monitoring must come from the VPC layer.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "DocumentDB security"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/vpc-security-groups.html",
+          "rel": "reference",
+          "title": "Controlling access with security groups"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "For Amazon DocumentDB (MongoDB-compatible), the ACSC ISM controls that most directly bite are: cryptographic protection of data at rest and in transit (ISM crypto guidelines), TLS enforcement on cluster endpoints, key management via KMS and customer-managed keys, authentication and privileged access (IAM, SCRAM, MFA at the identity layer), audit logging and event monitoring, network segmentation and boundary protection, backup and restoration, and vulnerability/patch management. DocumentDB supports these through its own features and documented options, but the ISM also places obligations on the consumer (governance, IR, personnel, physical) that the service cannot satisfy alone. A live deployment's compliance must be assessed separately.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC ISM"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/encryption-at-rest.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB encryption at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB security"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Amazon DocumentDB is AWS's managed document database, offering a MongoDB-compatible API for JSON-like documents. It handles provisioning, patching, backups, and multi-AZ replication, with cluster and instance endpoints, read replicas, point-in-time recovery, and change streams. It is commonly paired with Lambda, EC2/ECS/EKS application tiers, Secrets Manager, KMS, CloudWatch, and VPC networking. Security relies on VPC isolation and security groups, TLS in transit, encryption at rest via KMS, IAM-based cluster authentication, Secrets Manager credential rotation, audit logging, and CloudTrail. Note it is not MongoDB itself: some server-side features and drivers differ, and ISM controls still require organisational configuration and evidence.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html",
+          "rel": "reference",
+          "title": "What is Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.html",
+          "rel": "reference",
+          "title": "Security in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.html",
+          "rel": "reference",
+          "title": "Encryption at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.encryption.ssl.html",
+          "rel": "reference",
+          "title": "TLS connections"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security.iam.html",
+          "rel": "reference",
+          "title": "IAM authentication"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/auditing.html",
+          "rel": "reference",
+          "title": "Auditing and logging"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/security-network.html",
+          "rel": "reference",
+          "title": "Network isolation and security groups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/compatibility.html",
+          "rel": "reference",
+          "title": "MongoDB compatibility differences"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Amazon DocumentDB (with MongoDB compatibility) is covered by the AWS Service Terms and the AWS Customer Agreement, plus the Amazon DocumentDB Service Level Commitment, which provides a monthly uptime percentage target for multi-AZ clusters (single-AZ clusters are excluded from the SLA). That commitment addresses availability only; it is not a DR, RTO or RPO guarantee. Recovery objectives come from architecture choices: multi-AZ failover, cross-region snapshot copy, point-in-time restore (typically to the second within the retention window) and cluster snapshot retention. AWS does not warrant any RTO or RPO, so you must derive and test them yourself. Note the SLA credits are the sole remedy.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/documentdb/sla/",
+          "rel": "reference",
+          "title": "Amazon DocumentDB Service Level Commitment"
+        },
+        {
+          "href": "https://aws.amazon.com/service-terms/",
+          "rel": "reference",
+          "title": "AWS Service Terms"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup_restore.html",
+          "rel": "reference",
+          "title": "DocumentDB backup and restore"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/replication.html",
+          "rel": "reference",
+          "title": "DocumentDB replication and multi-AZ"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "DocumentDB cost levers: instance class and count (including stopping instances, which halts compute billing but retains storage and backups), storage autoscaling and volume size, I/O-Optimized vs standard storage, read replicas and Multi-AZ topology, backup retention and snapshot copies, deletion protection, and Reserved Instances for steady workloads. Stopping is only available for instances in a cluster with no replicas; a cluster cannot be fully \"paused\" like some serverless services. Security implications: stopped instances retain data and snapshots, so encryption, key policy and snapshot sharing controls must persist; stopping does not remove network exposure configuration, and restarting restores prior security group and parameter group state. Cost tooling (Cost Explorer, budgets, tagging) needs IAM scoping to avoid exposing billing data.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB Developer Guide"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/db-instance-stop.html",
+          "rel": "reference",
+          "title": "Stopping an Amazon DocumentDB instance"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/backup-restore.html",
+          "rel": "reference",
+          "title": "Backing up and restoring Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/encryption-at-rest.html",
+          "rel": "reference",
+          "title": "Encryption at rest in Amazon DocumentDB"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/budgets-managing-costs.html",
+          "rel": "reference",
+          "title": "Managing costs with AWS Budgets"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "DocumentDB performance tuning options include: instance class and instance count (scale up/out, add read replicas); cluster storage volume auto-grows in 10 GiB increments, so no manual storage tuning; parameter groups (e.g. cursor limits, connection limits, ttl monitor, profiler settings); query tuning via indexes and explain plans; connection pooling and driver-side settings; and Elastic Clusters for sharding. Security implications: enabling the profiler and audit logs captures query text and user data, so protect and restrict log access; parameter changes can weaken controls (e.g. disabling TLS-required parameters or loosening auth); read replicas widen the attack surface and need the same security groups, IAM and encryption; scaling changes do not alter encryption at rest or in transit, which must be configured separately.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/best_practices.html",
+          "rel": "reference",
+          "title": "Amazon DocumentDB best practices"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/documentdb/latest/developerguide/functional-differences.html",
+          "rel": "reference",
+          "title": "Functional differences: DocumentDB vs MongoDB"
+        }
+      ]
+    }
+  }
+}

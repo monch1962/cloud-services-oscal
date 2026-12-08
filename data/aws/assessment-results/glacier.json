@@ -1,0 +1,1122 @@
+{
+  "service": {
+    "slug": "glacier",
+    "title": "Amazon Glacier",
+    "uuid": "5aa32ffe-4e33-453a-b391-5c848bb7187f"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T12:33:06Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "4e9c545f-79ea-4c8e-a914-973028c6bcb7",
+      "status": "not-supported",
+      "statement": "Glacier does not decrypt or inspect TLS traffic passing through a gateway, and no Glacier configuration option provides that. The service terminates TLS at its own endpoints and has no inline inspection capability, no proxy mode, and no way to hand plaintext to a checking function. Inspection of TLS to Glacier must be done outside the service: an AWS Network Firewall or third-party TLS-intercepting proxy in the egress path, with the client trusting the inspection CA, or a forward proxy that terminates and re-originates the connection. Because Glacier clients (CLI, SDKs, lifecycle transitions from S3) validate the AWS certificate chain, interception requires distributing a custom trust store to every client, which is operationally significant. Where interception is not feasible, the compensating approach is to block direct internet egress to Glacier endpoints and force traffic through VPC endpoints with restrictive endpoint policies, so that the set of destinations is controlled even though content is not inspected.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/security-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "Using Amazon Glacier with VPC endpoints"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-with-s3-actions.html",
+          "rel": "reference",
+          "title": "Amazon Glacier data transfer over HTTPS"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "7c46ab1a-3589-4e94-8c0e-6333d38e1ab7",
+      "status": "partial",
+      "statement": "Glacier itself has no media sanitisation process or procedure: customers never see or control the underlying media, and AWS does not expose per-vault or per-archive sanitisation records. What the service does document is that AWS decommissions storage media using its own sanitisation processes, and that deleting an archive or vault removes the customer's data from the service. The customer-side procedure therefore has to be built around Glacier's deletion APIs (DeleteArchive, DeleteVault) plus the audit trail those calls generate: CloudTrail data events for Glacier record archive and vault deletions, and can be delivered to a locked-down S3 bucket or CloudWatch Logs for retention and review. Note that CloudTrail data events for Glacier must be explicitly enabled per trail and incur additional cost, and that Glacier does not emit a per-archive deletion receipt beyond the API event. The organisation's own sanitisation procedure, approval workflow and review cadence remain customer responsibilities.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-archive-delete.html",
+          "rel": "reference",
+          "title": "Delete Archive (Amazon Glacier API)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-vault-delete.html",
+          "rel": "reference",
+          "title": "Delete Vault (Amazon Glacier API)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/logging-data-events-with-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging data events with CloudTrail"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "8bb36836-06db-478b-97e4-8262fd81c9d4",
+      "status": "partial",
+      "statement": "Glacier is a storage service, not an environment platform, so it provides no environment construct of its own. Segregation has to be built from AWS primitives: separate AWS accounts per environment is the strongest option, giving distinct vault namespaces, IAM principals, KMS keys, S3 Glacier data access policies and billing boundaries, with cross-account access only where explicitly granted. Within one account, vault-level separation is possible using distinct vaults per environment plus vault access policies and resource tags, but vault names are account-unique and the account remains a shared blast radius: a principal with broad vault permissions or account-level administrative rights can reach every environment's vaults. Separate credentials per environment are achievable through distinct IAM users or roles, but nothing in Glacier enforces that separation. There is no project or subscription hierarchy equivalent to a resource-group model; AWS Organizations OUs and service control boundaries are the closest analogue and are account-scoped. The service cannot itself attest that environments are segregated.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/working-with-vaults.html",
+          "rel": "reference",
+          "title": "Working with vaults in Amazon Glacier"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "88df6335-8e4b-4d9a-9138-95b4f9ebf0ee",
+      "status": "partial",
+      "statement": "Glacier is not a standalone identity system: authentication and authorisation are handled by AWS Identity and Access Management (and, for console users, IAM Identity Center or federated identity). Access can be withdrawn the same day by removing or deactivating the principal's credentials, detaching or denying the relevant IAM policies, or by using an explicit deny in a permissions boundary, service control policy or resource-based vault policy. Vault access policies and IAM policy conditions can also be used to block all access to specific vaults quickly. Re-enablement is equally quick because policies and credentials can be restored or reattached. However, Glacier itself provides no user lifecycle, joiner/mover/leaver or access-review capability, and no scheduling of expiry; the timeliness of removal depends entirely on the organisation's IAM governance and processes. Note also that data-plane access granted through vault access policies must be reviewed separately from IAM, since a vault policy can continue to permit access after an IAM principal is disabled.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "1a1e56f1-0875-4511-a929-1c8a0ca55bf2",
+      "status": "not-applicable",
+      "statement": "Amazon Glacier is a storage service, not an identity provider. It defines no managed roles of its own; access is granted through AWS Identity and Access Management (IAM) identities and policies, and through vault access policies. Whether a human is given a dedicated privileged account is a property of the customer's IAM design, not of Glacier. Glacier does expose privileged capabilities that such an account would hold - for example the ability to delete vaults, abort multipart uploads, or change vault access policies - but the service itself neither creates nor enforces separation of those duties. The control's subject matter (account provisioning for human users) sits outside the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "d59cafb5-8367-48ad-b4a3-2d51edfd813d",
+      "status": "not-applicable",
+      "statement": "Amazon Glacier is an object archive storage service, not a network gateway. It exposes no customer-managed network segment, firewall, or traffic path on which a network intrusion detection or prevention system could be placed, and it offers no NIDS/NIPS capability of its own. Traffic to Glacier endpoints is TLS-protected HTTPS handled by AWS, and customers have no visibility into or control over that inspection layer. Network-level intrusion detection for an organisation's gateways must be provided by separate tooling (for example AWS Network Firewall, a third-party NIDS/NIPS appliance, or on-premises sensors) placed in the customer's own network architecture. This control's subject matter does not exist within Glacier.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-https.html",
+          "rel": "reference",
+          "title": "Amazon Glacier and HTTPS"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "d81d3012-d86e-4c32-a3d8-11f6bc915783",
+      "status": "partial",
+      "statement": "Glacier's HTTPS endpoints support TLS 1.2 and TLS 1.3, and AWS has documented that TLS 1.0 and 1.1 are no longer supported on its API endpoints. However, Glacier exposes no vault-level or account-level policy that forces a minimum TLS version for requests to the service; the version used is negotiated between the client and the endpoint. A customer can only ensure the latest version is used by configuring their own clients, SDKs and proxies to require it, and by monitoring with AWS CloudTrail and network inspection. So the service supports the outcome but does not itself enforce it, which is why this is partial rather than implemented.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html",
+          "rel": "reference",
+          "title": "AWS documentation on supported TLS protocols"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-https.html",
+          "rel": "reference",
+          "title": "Amazon Glacier and HTTPS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "1a422ffe-a1ab-4a33-89bc-4534f362ac6d",
+      "status": "not-supported",
+      "statement": "Amazon Glacier has no mechanism to restrict what a privileged user account can reach on the internet, in email or on the web. Glacier is an API-only storage service: it authenticates callers with IAM credentials and authorises vault operations, but it has no visibility into, or control over, the network egress of the identity making the call. An IAM administrator who holds Glacier permissions can still browse the web from their own workstation. Preventing privileged accounts from reaching internet, email and web services must be enforced elsewhere, for example with AWS IAM Identity Center session controls, an egress-restricted VPC with AWS Network Firewall or a secure web gateway, and organisational policy for human users. Glacier cannot support this control and no configuration of it will change that.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-iam-policies.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control with IAM"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "597ef915-a5b8-4086-9916-150a900786ce",
+      "status": "not-applicable",
+      "statement": "Glacier does not administer server applications and has no notion of an application-specific privileged account. It is a data archive service reached through API calls; there is no application administration console, no per-application administrator role, and no managed role catalogue published by the service. Customers can create separate IAM principals per workload and scope them to individual vaults via identity-based policies or vault access policies, but that is a customer design choice using IAM, not a Glacier-defined role. The control's subject matter does not exist in this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "de0003ca-b704-4c7b-a128-d035f19af737",
+      "status": "partial",
+      "statement": "AWS's HTTPS endpoints for Glacier negotiate modern cipher suites that include AES-GCM variants, and TLS 1.3, where it is used, only permits AEAD ciphers of which AES-GCM is one. What Glacier does not provide is any customer-facing control to require AES-GCM or to exclude other suites: there is no vault policy, endpoint setting or console option for cipher suite selection. The suite actually used is determined by the client's TLS stack and the endpoint's preference order. An organisation needing to guarantee AES-GCM must enforce it in its own clients, load balancers or inspection proxies, and verify it through testing. The service can support the control but cannot be shown to enforce it on its own.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-https.html",
+          "rel": "reference",
+          "title": "Amazon Glacier and HTTPS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "9a42e409-e0ed-4d34-9feb-7089cc2c2b13",
+      "status": "not-applicable",
+      "statement": "Amazon Glacier is a managed storage service. It exposes no administrative infrastructure that the customer operates: there are no management hosts, jump boxes, hypervisors or console servers belonging to the customer inside Glacier, and no customer-controlled management plane network to segregate. Administrative actions on Glacier (creating vaults, setting policies, initiating retrieval jobs) are API calls authenticated by IAM and recorded in CloudTrail, and AWS operates the underlying infrastructure. Segregation of your own administrative infrastructure from the wider network and the internet is therefore a matter for your VPC, AWS Organizations and IAM design, not something Glacier itself provides or can be assessed against.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-iam-policies.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control with IAM"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "f4273963-04a5-443f-b5ea-83c09e122006",
+      "status": "not-applicable",
+      "statement": "This control concerns software firewalls installed on workstations and servers. Amazon Glacier is a managed object storage service; customers do not run or administer servers or workstations within it, so there is no host on which a software firewall would be installed and no operating system for Glacier to harden. Host-based filtering for your own EC2 instances or on-premises servers that talk to Glacier is your responsibility and is met with host firewalls plus security groups and network ACLs. Glacier's contribution is limited to server-side authorisation of API requests through IAM and vault access policies, which is access control rather than a host firewall.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-iam-policies.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control with IAM"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "8cb77e26-c2dd-498c-b2a8-c32a96d165e9",
+      "status": "partial",
+      "statement": "Glacier is a storage service reached through the S3 and Glacier APIs, so the relevant throttling levers are request-rate limits rather than a backend it drives. AWS documents per-account, per-API request-rate quotas for Glacier vault and archive operations, and S3 request-rate guidance for the S3 Glacier storage classes; exceeding them returns throttling errors that the client must back off from, and AWS Support can raise limits on request. AWS publishes its DDoS resilience posture (AWS Shield Standard is automatic and free for all customers, Shield Advanced is an optional paid subscription with cost protection and a response team) and an AWS incident/availability notification path via Health Dashboard, Personal Health Dashboard and EventBridge. However, the specific discussion items the control names - agreed notification thresholds, agreed thresholds for disabling functionality, pre-approved actions during an attack, and upstream-provider traffic-blocking arrangements - are commercial and contractual matters settled with AWS account teams, not features of Glacier itself. Cost exposure from attack-driven request volume is not automatically capped unless Shield Advanced cost protection applies.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/request-rate-perf-considerations.html",
+          "rel": "reference",
+          "title": "Request rate and performance considerations"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/amazon-glacier-api-permissions-ref.html",
+          "rel": "reference",
+          "title": "Amazon Glacier API permissions reference"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/health/latest/ug/what-is-aws-health.html",
+          "rel": "reference",
+          "title": "AWS Health"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html",
+          "rel": "reference",
+          "title": "AWS DDoS response and Shield overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "36b4d93f-927c-42c4-ac18-cc3c22df5bdf",
+      "status": "partial",
+      "statement": "Glacier does not offer a dedicated, separately addressed endpoint or network path that can be isolated from other AWS services; vault access is made through the shared regional Glacier and S3 endpoints. Segregation is therefore achieved by account and identity boundaries rather than by service-level separation: a dedicated AWS account for critical workloads, distinct IAM roles and vault access policies, and S3 Access Points or VPC endpoint policies that restrict which principals and networks may reach the vault. AWS does document that Shield Advanced protections and WAF web ACLs can be scoped to specific resources, and that S3 (and therefore the S3 Glacier storage classes) can be fronted by CloudFront with WAF, which allows attack traffic to be filtered for one workload without affecting another. For native Glacier vault API traffic, however, there is no WAF or Shield Advanced resource-level protection, so the segregation relies on account separation and network controls the customer designs.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-overview.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control overview"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/vpc/latest/privatelink/aws-services-privatelink-support.html",
+          "rel": "reference",
+          "title": "AWS PrivateLink supported services"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html",
+          "rel": "reference",
+          "title": "AWS Shield and WAF protections"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "6ebc4f31-34e3-4dfe-a9a5-86e6d2acfb95",
+      "status": "partial",
+      "statement": "Privileged Glacier actions are the administrative ones: creating and deleting vaults, setting vault access and lock policies, initiating and completing multipart uploads, and managing jobs. IAM can confine these to named principals, and Glacier's vault access policy can additionally deny destructive operations to everyone except a nominated administrative principal, which is a useful guardrail against a broadly privileged identity. Vault Lock, once in compliance mode, prevents even account administrators from weakening the lock policy, giving a hard ceiling on privileged action against that vault. The gap is that Glacier offers no privileged-role construct of its own and no separation between administrative and data-plane roles; that separation exists only if the customer writes distinct IAM policies and attaches them to distinct roles. There is also no native approval workflow or time-bound elevation, so the restriction is static policy rather than enforced privilege management.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock-policy.html",
+          "rel": "reference",
+          "title": "Vault Lock policies"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "504a69f5-6899-49b5-9d24-330d976e5127",
+      "status": "partial",
+      "statement": "Glacier does not emit its own privileged-access log. Control-plane actions on vaults, such as creating or deleting a vault, setting a vault access policy, or changing vault lock, are recorded by AWS CloudTrail as management events, and CloudTrail is on by default for management events in each account. Data-plane actions, such as uploading, deleting or initiating retrieval of an archive, are recorded only if the organisation configures data-event logging for the trail, which carries additional cost and volume. CloudTrail records the identity, source address and time of each call, so privileged activity can be centrally collected in an organisation trail or a CloudTrail Lake event data store. The gap is that centralisation, retention and protection of the trail are configuration choices outside Glacier, and the service itself provides no privileged-access log.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Logging Amazon Glacier API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html",
+          "rel": "reference",
+          "title": "CloudTrail concepts"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "562a0f38-a189-401b-a013-a3969993fe88",
+      "status": "partial",
+      "statement": "Glacier supports retention aligned to business requirements through lifecycle configuration and vault lock retention periods, and through S3 lifecycle rules that transition objects into Glacier storage classes after a defined interval and expire them after a defined retention. AWS Backup can apply backup plans with schedules and retention periods to Glacier-backed recovery points, and vault lock can enforce a minimum retention that cannot be shortened. What Glacier does not do is determine business criticality or continuity requirements; the retention periods, schedules and tier selection are entirely customer-defined, and there is no native mechanism that maps data classification to retention. The control is met only where the organisation has translated its business continuity requirements into lifecycle rules, backup plan retention settings and locked vault policies, and where those settings are periodically reviewed.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-transition-general-considerations.html",
+          "rel": "reference",
+          "title": "S3 lifecycle transition considerations"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock.html",
+          "rel": "reference",
+          "title": "Amazon Glacier vault lock"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "e4e8b8f8-be9f-44ea-bb17-7a9387f6b926",
+      "status": "partial",
+      "statement": "Glacier supports portable data storage in the sense that archives can be retrieved at any time via InitiateJob and GetJobOutput, and vault inventory can be exported, so data can be backed up elsewhere, migrated to another service, or extracted before decommissioning a vault. Retrieval is not instant: standard retrievals typically complete within hours, and bulk retrievals take longer, so decommissioning plans must allow for retrieval lead time and retrieval cost. Glacier does not offer a native bulk export to a customer-controlled destination; the customer must build the retrieval and transfer process, for example by staging retrieved archives in S3 and then copying out. Whether the right to retrieve and migrate data without loss is documented in the contract is a matter for the organisation's agreement with AWS, not a Glacier configuration setting; the service's documented retrieval APIs and data durability claims are the technical basis for that contractual term.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-initiate-job-post.html",
+          "rel": "reference",
+          "title": "Initiate Job (Amazon Glacier API)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-job-output-get.html",
+          "rel": "reference",
+          "title": "Get Job Output (Amazon Glacier API)"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "f38afd32-23c0-49e2-b1db-12c1cf5b78df",
+      "status": "partial",
+      "statement": "Glacier is not an elastic compute service: capacity is provisioned by the provider and there is no autoscaling group, desired-capacity setting or scaling policy for the customer to configure. The provider states that storage capacity is effectively unbounded within a region and that throughput for uploads and retrievals scales with the number of concurrent requests the customer issues, so demand spikes are absorbed by the provider's fleet rather than by customer scaling actions. What the customer can control is request concurrency and retrieval capacity: provisioned capacity units can be purchased to guarantee retrieval throughput, and job limits and rate limits bound how much work is admitted. Capacity planning therefore centres on archive volume, retrieval rate and provisioned capacity rather than on dynamic scaling. Testing: run load tests at expected and peak concurrency, confirm provisioned capacity delivers the intended retrieval rate, and review provider service quotas and published limits with the provider as part of planning.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/glacier-concurrency.html",
+          "rel": "reference",
+          "title": "Concurrent operations"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/limits.html",
+          "rel": "reference",
+          "title": "Amazon Glacier quotas"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/provisioned-capacity.html",
+          "rel": "reference",
+          "title": "Provisioned capacity"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "ec987a71-f297-4889-bb0f-0718e6d04b4a",
+      "status": "partial",
+      "statement": "Glacier is a regional archival store. Within a region, the provider replicates stored archives and vault metadata across multiple facilities in that region, and the service is designed so that loss of a single facility does not interrupt access; the customer does not choose or see availability zones, and there is no zone-level failover the customer architects or triggers. Cross-region resilience is a customer decision: vaults exist per region, and the documented options are to maintain copies of archives in a second region (re-uploading, or using cross-region replication features of the surrounding S3 storage classes) and to point retrieval workflows at the surviving region. Nothing in Glacier performs automatic transition between zones on the customer's behalf, and retrieval jobs are asynchronous, so a failover is not instantaneous. Testing: verify by confirming vault region placement, exercising retrieval from a secondary-region copy, and reviewing provider availability reporting for the region.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/availability.html",
+          "rel": "reference",
+          "title": "Regions and Availability Zones (Amazon Glacier Developer Guide)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/working-with-vaults.html",
+          "rel": "reference",
+          "title": "Working with vaults"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "4664c56e-70fd-4297-9d45-6f670e2ab97a",
+      "status": "partial",
+      "statement": "Glacier exposes service-level metrics through Amazon CloudWatch, including successful and failed request counts and latency, and the provider publishes service health status. These are aggregate service metrics; the customer cannot monitor vault-level capacity utilisation or per-archive availability, and there is no built-in real-time dashboard for the archival store itself. Continuous monitoring is therefore assembled by the customer: CloudWatch alarms on request errors and latency, CloudWatch Logs or CloudTrail for API activity, and provider health notifications, with alerting routed to an on-call channel. Retrieval job state must be polled or tracked separately, since job completion is asynchronous. Testing: inject failing or throttled requests and confirm alarms fire and notify, verify metric and log delivery latency against the monitoring requirement, and periodically review alarm coverage against the vault inventory.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/cloudwatch-and-glacier.html",
+          "rel": "reference",
+          "title": "Amazon Glacier metrics in CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/monitoring-overview.html",
+          "rel": "reference",
+          "title": "Monitoring Amazon Glacier"
+        },
+        {
+          "href": "https://health.aws.amazon.com/health/status",
+          "rel": "reference",
+          "title": "AWS Health status"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "0d7e434b-c2f9-49a3-8204-8139c6eb09d9",
+      "status": "partial",
+      "statement": "Glacier does not produce its own transfer log of archive bytes in and out. Data-plane events are recorded by CloudTrail management events only for control actions such as CreateVault, InitiateJob, UploadArchive and DeleteArchive; the actual archive upload and download payloads are not logged by CloudTrail data events, and Glacier has no S3-style server access logging. For a complete record of imports and exports, combine CloudTrail (job initiation, retrieval tier, requesting identity, source IP) with S3 server access logs and CloudTrail data events on the S3 buckets that front Glacier, VPC flow logs for endpoint traffic, and CloudWatch metrics on vault inventory and job activity. CloudTrail logs can be delivered to a locked S3 bucket with log file validation and Object Lock, and queried in CloudTrail Lake. The gap is that a direct Glacier API download is evidenced by the job record and the subsequent GetJobOutput call, not by a byte-level transfer log.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-initiate-job-post.html",
+          "rel": "reference",
+          "title": "Amazon Glacier Initiate Job API"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Logging Amazon Glacier API calls with AWS CloudTrail"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "48fc8e84-6f72-4008-add8-f636866c2a5c",
+      "status": "partial",
+      "statement": "Where malicious activity is detected, access to Glacier can be cut off as soon as practicable by attaching an explicit deny (via IAM policy, permissions boundary, service control policy in AWS Organizations, or the vault access policy) for the offending principal, or by deactivating its credentials. Because Glacier authorises every request against IAM and the vault policy, an explicit deny takes effect on the next API call without waiting for token expiry, and can be reversed quickly once the investigation concludes. AWS also offers account-level containment through Organizations service control policies and the ability to quarantine an account. The gap is detection and orchestration: Glacier has no behavioural monitoring, anomaly detection or automatic response of its own. Detection must come from CloudTrail, GuardDuty, Security Hub or equivalent, and the revocation action must be triggered by the organisation's incident response process or automation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Audit logging with CloudTrail"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "64952a0a-ce2a-4f37-9fd3-3bd2318cfda0",
+      "status": "partial",
+      "statement": "Glacier has no dedicated break-glass or emergency-access feature of its own. What the service does document is a set of recovery paths an organisation can build an emergency procedure around: vault access policies can name a separate emergency principal, and the data itself is recoverable through restore jobs, so an emergency procedure can be written and rehearsed against a dedicated vault. The provider's own emergency path is the AWS account root user, which can always regain control of the account and its vaults, and AWS documents root-user recovery. The gap is that the service supplies no mechanism to enforce, time-bound or audit an emergency grant, and no way to prove the procedure was tested. Documenting the procedure, restricting the emergency principal, and recording each test are customer responsibilities; the service only provides the primitives.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/accounts/latest/reference/root-user.html",
+          "rel": "reference",
+          "title": "AWS account root user"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/initiate-job-post.html",
+          "rel": "reference",
+          "title": "Initiating a job to retrieve an archive"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "db8d5676-6e7a-427d-91d3-624b55a50152",
+      "status": "not-supported",
+      "statement": "Glacier has no just-in-time administration capability. It does not issue temporary credentials, does not require an approval or ticket before an administrative action, and does not expire a grant after a period. IAM policies attached to a Glacier principal are standing permissions until someone changes them. Time-limited elevation can be approximated with other AWS services, for example IAM Roles Anywhere or short-session roles assumed through AWS STS, or an identity provider that brokers temporary role assumption, but that machinery sits outside Glacier and must be built and operated by the customer. Glacier's own contribution is limited to being a resource whose access can be governed by those external mechanisms. Because the service provides no native mechanism and no compensating control of its own, this control is not met by Glacier alone.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "5f25649c-782f-4632-90f8-8c1a5eae58c8",
+      "status": "not-applicable",
+      "statement": "Glacier has no operating environments to log on to. It is a managed storage service with no customer-accessible hosts, no interactive login, and no local administrator accounts. Access is exclusively via authenticated API requests authorised by IAM or vault access policies. There is therefore no privileged-versus-unprivileged environment boundary within Glacier for the control to apply to. Where customers front Glacier with compute they manage themselves, that boundary is a property of the customer's own environment, not of this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-iam-policies.html",
+          "rel": "reference",
+          "title": "Using IAM policies with Amazon Glacier"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "5a7c87a3-d78f-4953-ae9d-0b9acc665e0c",
+      "status": "partial",
+      "statement": "Glacier supports separating backup administration from other privileged access. Vault access policies and IAM policies can grant delete and vault-lock permissions only to a dedicated backup administrator role, while denying glacier:DeleteVault, glacier:DeleteArchive and s3:DeleteObject to other privileged identities. Once a vault lock policy is locked, no identity, including the account root user, can delete the vault or its archives before the retention period expires, which removes the ability of other privileged accounts to destroy backups. S3 Object Lock in compliance mode gives the same protection for Glacier storage classes. The limitation is that this separation is policy-based and must be designed and maintained by the customer; Glacier does not ship a distinct backup-administrator role or enforce role separation by default, and a misconfigured policy or an unlocked vault leaves deletion available to any principal holding the permission.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Amazon Glacier identity-based policies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock.html",
+          "rel": "reference",
+          "title": "Amazon Glacier vault lock"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "9d831708-05f1-4a03-9b45-ec23cb467037",
+      "status": "partial",
+      "statement": "Glacier gives the customer no visibility of, or control over, the physical media holding their archives, so the customer cannot verify destruction of media that failed sanitisation. AWS states that it manages the lifecycle and disposal of the underlying storage hardware itself, but this is a provider assurance statement rather than something the customer can evidence per vault. The practical customer-side position is that Glacier archives are removed logically by deleting archives and then the vault; there is no customer-accessible mechanism to request physical destruction of specific media, and no destruction certificate is issued per deletion. Where an organisation needs documented proof of physical destruction for media it cannot sanitise, that must be obtained through AWS contractual and assurance channels (for example compliance reports and the customer's agreement with AWS), not through Glacier configuration. Treat this as a gap that contractual assurance has to close.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/compliance/",
+          "rel": "reference",
+          "title": "AWS Compliance"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-vault-delete.html",
+          "rel": "reference",
+          "title": "Delete Vault (Amazon Glacier API)"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "0a374daa-f9b6-490d-a525-533eb59ca2e7",
+      "status": "partial",
+      "statement": "All Glacier API access is available over HTTPS, and AWS documents that requests to the service should use TLS; the SDKs and CLI default to HTTPS endpoints. Data transferred between the customer and Glacier is therefore encrypted in transit using the TLS stack of the client and the AWS endpoint. The limitation is that Glacier does not enforce HTTPS-only access at the vault or account level in the way some other AWS services do with resource policies, and it does not expose the negotiated algorithms to the customer. Encryption of data in transit is thus a property of how the client is configured rather than a control the service guarantees. Customers should also be aware that data moving between AWS services on the customer's behalf, such as S3 lifecycle transitions into Glacier storage classes, is handled within AWS's network and is not customer-configurable.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/amazon-glacier-accessing.html",
+          "rel": "reference",
+          "title": "Accessing Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-https.html",
+          "rel": "reference",
+          "title": "Amazon Glacier and HTTPS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "28c77d8b-e969-450c-ac37-8bada5c7bfeb",
+      "status": "partial",
+      "statement": "For unprivileged users, such as those who only need to retrieve or inventory archives, Glacier supports tightly scoped read-only grants: an IAM policy can allow just glacier:InitiateJob, glacier:GetJobOutput and glacier:DescribeVault for a single vault ARN, and a vault access policy can name those principals explicitly. This lets an organisation give a user retrieval capability without any ability to delete archives, alter policies or create vaults. The limitation is that Glacier has no per-archive or per-prefix authorisation; access is granted at vault granularity, so a user entitled to one archive in a vault can retrieve any archive in it. Where finer separation is needed the customer must split data across vaults, which is a design decision rather than a service feature. Nothing in Glacier enforces that the grants are minimal; that depends on the customer's policy authoring and periodic review.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "c8555a59-87b4-472f-96fe-263519e8c91e",
+      "status": "not-supported",
+      "statement": "Amazon Glacier is a fully managed, multi-tenant AWS service. AWS does not offer a customer-configurable channel for provider personnel access to an organisation's vaults, so there is no way to constrain provider access to organisation-approved remote management tools, source network addresses or time windows. There is no customer-side allowlist of AWS support or engineering source ranges, no scheduling of provider access to defined windows, and no approval workflow gating provider access to a vault. AWS publishes compliance reports and describes internal access controls for its own staff, but these are provider-side assurances, not tenant-configurable restrictions. An organisation cannot implement this control through Glacier configuration; it can only seek contractual or assurance-based coverage outside the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-iam-policies.html",
+          "rel": "reference",
+          "title": "Using IAM policies with Glacier"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "6fc21803-a6bc-40dd-9b24-b1e47a639cca",
+      "status": "partial",
+      "statement": "Glacier provides no independent logging of provider access. AWS does not expose to customers any record of actions AWS personnel take inside the service, so an organisation cannot independently observe service-provider access to its vaults. What can be achieved is independent logging of access made through the organisation's own identities: CloudTrail management and data events, delivered to an organisation-controlled trail or event data store in a separate account, give a record that the identities making the calls cannot alter, provided the trail is protected with its own access controls and log-file validation. That covers API access by the organisation's users and roles, not access by the provider. Timely analysis requires the organisation to build detection on top, for example CloudWatch or EventBridge rules and alerting. The provider-access element of this control is not supported by the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Logging Amazon Glacier API calls with AWS CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-a-trail.html",
+          "rel": "reference",
+          "title": "Creating and updating a trail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "rel": "reference",
+          "title": "Validating CloudTrail log file integrity"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "8c542212-a3c7-4188-96e8-28fe10ec875e",
+      "status": "not-applicable",
+      "statement": "Amazon Glacier has no OAuth consent framework. There is no third-party application authorisation flow, no user-facing consent screen, and no granted-permission scopes attached to an application identity that could be reviewed or revoked on a six-monthly cycle. Access to Glacier is granted through AWS Identity and Access Management principals and resource policies, not through OAuth consents. The nearest equivalent governance activity is periodic review of IAM policies, role trust policies and cross-account access, but that is a different mechanism with different artefacts and is not what this control describes. An organisation should not treat an IAM access review as satisfying an OAuth consent review requirement; the control's subject matter does not exist in this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-overview.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control overview"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "e8361804-12dc-4736-80ed-6da7e2a55416",
+      "status": "partial",
+      "statement": "Glacier authenticates every request through AWS Signature Version 4 using IAM principals, so credentials are per-principal and can be scoped to specific vaults and operations via identity-based and vault access policies. Distinct IAM users or roles per application and per environment are therefore supported, and temporary role credentials via STS avoid long-lived shared keys. However, the service does not create or rotate credentials and does not detect sharing: if an organisation reuses one IAM user or one set of access keys across environments, Glacier will accept it. Uniqueness depends on the customer's IAM design, ideally one account per environment so that principal namespaces cannot overlap. Note also that Glacier vault access policies grant to principals, not to applications, so the mapping from workload to principal must be maintained by the customer. The service supports unique credentials but does not enforce or evidence their uniqueness.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "f3a17e34-2a07-4940-a814-5e333add0df2",
+      "status": "partial",
+      "statement": "Glacier itself holds no application credentials; it is a storage service reached through AWS API authentication. The relevant static credentials are IAM user access keys and any long-lived credentials embedded in client tooling or vault access policies. AWS documents mechanisms that support revocation: access keys can be deactivated or deleted, IAM users and roles can be removed, and vault access policies can be edited to withdraw grants. AWS also documents credential reporting and last-used information that helps identify keys no longer in use. However, nothing in Glacier or IAM automatically revokes a credential when a workload stops needing it; detection of unused credentials and the decision to revoke remain customer processes. The service provides the revocation capability and the usage evidence, but not the lifecycle enforcement, so this is partial.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
+          "rel": "reference",
+          "title": "Managing access keys for IAM users"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "08dc7210-d98e-4515-8810-535269e2561c",
+      "status": "partial",
+      "statement": "Glacier does not issue or manage sessions, refresh tokens or authentication artefacts; those belong to IAM, IAM Identity Center, AWS STS and any external identity provider. Revocation is therefore achieved through those services: deactivating or deleting IAM access keys and console passwords, revoking active role sessions with an AWS STS revoke-session policy, removing IAM Identity Center assignments, and disabling the user at the identity provider so refresh tokens are no longer honoured. Glacier's own contribution is that every data-plane request is re-authorised against IAM and the vault access policy, so a revoked or denied principal loses access on its next call rather than at token expiry. Glacier cannot itself revoke credentials, cannot invalidate a signed request already issued, and has no device-compliance or risk-signal integration; those depend on the identity layer and on the organisation's response process.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_control-access_getsessiontoken.html",
+          "rel": "reference",
+          "title": "Revoking temporary credentials"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "0155806f-8095-435c-ad00-0b9bf615524b",
+      "status": "partial",
+      "statement": "Amazon Glacier (S3 Glacier storage classes and Glacier vaults) offers a native immutability mechanism: a vault lock policy, which, once the vault is locked, makes the policy permanently unchangeable and enforces a write-once-read-many model for archives in that vault. For S3 Glacier Flexible Retrieval and Deep Archive, S3 Object Lock in compliance mode provides a retention period during which no principal, including the account root, can overwrite or delete an object version. These mechanisms are technically enforced and cannot be shortened once in compliance mode. The gap is that immutability is opt-in and per-vault or per-object; nothing in Glacier enforces it by default, and a vault lock policy must be authored and locked by the customer. Retention duration is also entirely customer-defined, so the control is only satisfied where the organisation has configured and locked the policy. Glacier alone does not validate that the retention period matches the organisation's requirements.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock.html",
+          "rel": "reference",
+          "title": "Amazon Glacier vault lock"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "e8154736-7a42-4d45-bd0f-2cb0b7a9c131",
+      "status": "partial",
+      "statement": "Amazon Glacier (the S3 Glacier storage classes and the Glacier API) emits service-level records through AWS CloudTrail for control-plane actions such as vault creation, access policy changes, and job initiation, and S3 server access logging can capture data-plane requests to Glacier-backed objects. These records can be delivered to a central CloudTrail trail or S3 bucket, and CloudTrail log file integrity validation provides hash-based evidence that records were not altered after delivery. Glacier vault lock policies can enforce write-once (WORM) retention on the archive data itself. However, Glacier does not itself centralise, protect, or retain logs: that depends on the customer configuring a trail, an S3 bucket with Object Lock and appropriate bucket policy, and retention settings. Glacier's own inventory and job reports are not security event logs. The control is therefore only partly met by the service's native capability and requires customer configuration plus other AWS services.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Amazon Glacier audit logging with CloudTrail"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock.html",
+          "rel": "reference",
+          "title": "Amazon Glacier vault lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "rel": "reference",
+          "title": "CloudTrail log file integrity validation"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "f37818e0-45ae-4bd6-a967-d7df25c6e0b9",
+      "status": "partial",
+      "statement": "Glacier is a storage service, not an analytics one. What it offers is a record of activity: vault access logging (now delivered through S3 server access logging for S3 Glacier storage classes) captures requests against vaults and archives, and CloudTrail records the management-plane API calls that create, configure and delete vaults, policies and jobs. Both are opt-in and neither is analysed by Glacier itself. Detection of anomalous behaviour therefore depends on exporting these logs to a service that can evaluate them, such as CloudWatch Logs with metric filters and alarms, GuardDuty, or Security Hub, and on a customer process to triage what those raise. Glacier provides no native alerting, no anomaly scoring and no event correlation. Timeliness is a function of how quickly the customer ships and queries the logs, not of anything Glacier does.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Amazon Glacier audit logging"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "a6c572fd-cb0c-458f-bc6a-3210e227721d",
+      "status": "partial",
+      "statement": "Glacier holds no identity store and no session concept of its own; authentication is IAM, and the credential-access and privileged-access activity that matters happens at the IAM and STS layer, not inside Glacier. What Glacier contributes to a baseline is the data-plane and management-plane record: which principals called which vault operations, from where, at what rate, and which vault policies, notification configurations and lifecycle rules changed. Establishing a baseline means the customer collecting CloudTrail data events and vault access logs over time and defining normal patterns themselves, for example expected retrieval volumes, job creation frequency and the set of principals that legitimately administer vault policies. Glacier documents no baseline, no deviation reporting and no retention of its own beyond what the customer configures in the destination log service. Remote access activity is not a Glacier concept at all.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Amazon Glacier audit logging"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-user-guide.html",
+          "rel": "reference",
+          "title": "AWS CloudTrail User Guide"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "4d391541-adf1-4deb-b3f3-09929d7e8977",
+      "status": "partial",
+      "statement": "Glacier has no detection capability of its own to evaluate or tune, so effectiveness assessment applies to the surrounding pipeline the customer builds. The service does support the mechanics of refinement: log destinations, event selectors and metric filters can be changed as understanding improves, and threat intelligence can be applied by feeding indicators into the analytics layer that consumes Glacier's logs. Glacier itself ingests no threat intelligence, publishes no detection content and offers no way to measure detection coverage or false-positive rates. Any claim that Glacier's logging is effective at detecting a given behaviour must be evidenced by the customer testing against their own environment; the service's documentation describes what is recorded, not what is detected.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Amazon Glacier access control"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/audit-logging.html",
+          "rel": "reference",
+          "title": "Amazon Glacier audit logging"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "eb5e212e-30ba-4bf7-8298-097a40d1d37f",
+      "status": "partial",
+      "statement": "Amazon Glacier encrypts archives at rest by default with server-side AES-256, and customers can instead supply their own AES-256 key, or use an AWS KMS key (including customer-managed keys) for S3 Glacier storage classes. In transit, all access is over HTTPS endpoints and the AWS SDKs and CLI negotiate TLS, so confidentiality and integrity of data in motion are protected. The gap is that the service does not let the customer choose or restrict the cipher suite or TLS version at the vault level, and it offers no client-side encryption of its own; ASD-approved algorithm selection for data in motion therefore depends on the client and on AWS's endpoint configuration rather than on a Glacier setting. Integrity of archives is supported through checksum validation on upload and retrieval. Whether the specific algorithms in use are ASD-approved must be confirmed against the client and endpoint configuration, not assumed from the service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/encryption.html",
+          "rel": "reference",
+          "title": "Amazon Glacier data encryption at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/using-https.html",
+          "rel": "reference",
+          "title": "Amazon Glacier and HTTPS"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "f4a39752-0b17-4fd3-aef3-02f7820ba09f",
+      "status": "partial",
+      "statement": "Glacier itself offers no inspection or verification of data crossing security domains; it is a storage endpoint. What the service does provide is control over the channel and the identity: all access is over HTTPS endpoints, every request is SigV4-signed and authorised against an IAM or vault access policy, and vault policies can restrict which principals, source VPC endpoints and source IP ranges may read archives. Cross-domain movement can therefore be constrained and attributed, but not inspected. Inspection requires a separate service: VPC endpoint policies on the S3 interface endpoint used by Glacier, an AWS Network Firewall or third-party appliance for egress filtering, and CloudTrail plus GuardDuty for verification of who moved what. Note that Glacier data retrieval is asynchronous, so bulk exports are visible as job creation events rather than as a stream that can be inspected in flight.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Amazon Glacier identity-based policies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/security-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "Using Amazon Glacier with VPC endpoints"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Amazon Glacier vault access policies"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "1da06580-d88d-4beb-9257-8a89919970f8",
+      "status": "partial",
+      "statement": "Glacier is a storage destination, not a backup engine: it stores archives and objects durably but does not schedule, orchestrate or verify backups. Regular backup of systems and data must be driven by another service (AWS Backup, S3 replication, or customer tooling) writing into Glacier storage classes or vaults. Restoration validation is likewise not a Glacier capability; the customer must run periodic retrieval tests, and Glacier retrieval is asynchronous with job-based restore for vault archives and retrieval tiers for S3 Glacier classes, so restore-time testing is essential and must be designed for. Glacier does provide integrity checksums on upload and archive-level checksums, which support proving that stored data is intact, and AWS Backup can run restore testing against Glacier-backed recovery points. The control is therefore only partly met by Glacier itself and depends on additional services and a customer-run validation process.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/working-with-archives.html",
+          "rel": "reference",
+          "title": "Working with archives in Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/restore-testing.html",
+          "rel": "reference",
+          "title": "AWS Backup restore testing"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "4defc2a9-a968-46b8-b6c0-c04847307b68",
+      "status": "partial",
+      "statement": "Glacier itself has no notion of users or roles; it is a data store whose every request is authorised by AWS Identity and Access Management. Least privilege is therefore achievable only by combining services: IAM identity-based policies scoped to specific vault ARNs and specific glacier:* actions, resource-based vault access policies that name individual principals, and IAM permission boundaries or AWS Organizations service control lists to cap the maximum grantable permission. Glacier's own documented options add further narrowing: vault lock policies can deny deletion of archives and vaults, and data-access policies can restrict who may read archives. What Glacier does not provide is any built-in role model, per-object ACLs, or a native way to express duty-based entitlements; the organisation must design and maintain the policy set, review it, and keep it current as duties change. Without that customer-side governance, the service will faithfully enforce whatever over-broad policy it is given.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/access-control-identity-based.html",
+          "rel": "reference",
+          "title": "Identity-based policies for Amazon Glacier"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Vault access policies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock.html",
+          "rel": "reference",
+          "title": "Vault Lock"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "bbf63729-d734-4505-b1d6-2494bde478be",
+      "status": "partial",
+      "statement": "Amazon Glacier is a storage service reached only through its API endpoints; it has no network zones of its own to segment. The relevant controls sit in the surrounding account: VPC endpoint policies for the S3-compatible Glacier API (interface endpoints via PrivateLink, or gateway endpoints for S3-backed vault access) let you keep vault traffic off the internet, and bucket/vault access policies can be conditioned on source VPC endpoint or source IP so that requests arriving over the public internet are refused. Glacier Vault Lock policies can additionally enforce a deny-by-default posture on vault data operations. What Glacier does not do is segment your own workloads or monitor flows between zones; that requires VPC design, security groups, network ACLs, AWS Network Firewall and VPC Flow Logs, plus CloudTrail data events for API-level monitoring. So the service supports the control for its own data plane but the zoning and monitoring of the wider environment is delivered by other services and by your architecture.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/api-vault-lock.html",
+          "rel": "reference",
+          "title": "Amazon Glacier Vault Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-access-policy.html",
+          "rel": "reference",
+          "title": "Amazon Glacier vault access policies"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "For Amazon Glacier (S3 Glacier storage classes and the Glacier API), the ACSC ISM controls that bite from a cloud-service perspective are: cryptographic key management and data-at-rest encryption (ISM-0459, ISM-0460, ISM-0471, ISM-0507, ISM-1080), because Glacier encryption is provider-managed by default and customer-supplied keys are not supported for vaults; data backup, retention and disposal (ISM-1511, ISM-1547, ISM-0859, ISM-1631), because vault lock and lifecycle expiry are the mechanisms that evidence retention and destruction; and outsourced/cloud provider governance (ISM-1616, ISM-1635, ISM-1637, ISM-1785), covering the shared responsibility split, provider assessment and data location. Note these are candidate controls only; a live deployment is not asserted to satisfy them.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/encryption.html",
+          "rel": "reference",
+          "title": "Amazon Glacier data encryption at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/vault-lock.html",
+          "rel": "reference",
+          "title": "Amazon Glacier Vault Lock"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Amazon Glacier (now delivered as S3 storage classes: Glacier Instant Retrieval, Glacier Flexible Retrieval, Glacier Deep Archive) is a low-cost archival object store for long-term retention of infrequently accessed data. Key features: per-object lifecycle tiering from S3, configurable retrieval times (milliseconds to ~12 hours), Vault Lock-style WORM retention via S3 Object Lock in compliance mode, archive-level checksums, and server-side encryption (SSE-S3, SSE-KMS, SSE-C). It is typically used with S3 lifecycle policies, AWS Backup, KMS, CloudTrail, IAM/Organizations SCPs, and Macie/GuardDuty for data classification. Security relies on least-privilege IAM and bucket policies, denying unencrypted or non-TLS access, MFA-delete, Object Lock, VPC endpoint policies, KMS key policies, CloudTrail data events and S3 access logging. Note: it is a provider-managed service; the organisation cannot inspect or administer the underlying infrastructure, so controls over hypervisor, host and physical layers are inherited and must be assessed as provider assertions, not verified by the customer.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html",
+          "rel": "reference",
+          "title": "S3 storage classes including Glacier tiers"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock (WORM retention)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html",
+          "rel": "reference",
+          "title": "Server-side encryption with KMS keys"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/security-best-practices.html",
+          "rel": "reference",
+          "title": "S3 security best practices"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Amazon Glacier (now part of S3 storage classes) is covered by the AWS Service Level Agreement for Amazon S3, which commits to a monthly uptime percentage for each storage class, including Glacier Instant Retrieval, Glacier Flexible Retrieval and Glacier Deep Archive. The SLA is a commercial availability commitment with service credits, not a guarantee of recovery outcomes. It does not define RTO or RPO; those remain the customer's design responsibility, supported by features such as cross-Region replication, versioning and Object Lock. Durability is described in AWS design documentation rather than the SLA. For ISM purposes, the SLA can evidence a documented availability commitment but cannot by itself demonstrate that a deployment meets availability, disaster recovery, RTO or RPO controls.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/s3/sla/",
+          "rel": "reference",
+          "title": "AWS Service Level Agreement for Amazon S3"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/archive-and-restore-objects.html",
+          "rel": "reference",
+          "title": "S3 Glacier storage classes documentation"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Amazon Glacier (now part of S3 storage classes) has no instances to suspend or shut down; cost control is about data lifecycle and retrieval behaviour. Options: lifecycle rules to transition/expire archives; retrieval-tier selection (expedited/standard/bulk) and provisioned capacity; vault/object lock and retention settings that prevent early deletion (early-deletion fees); monitoring via Cost Explorer, budgets and S3 Storage Lens; and deletion of archives. Security implications: lifecycle expiry and deletion are destructive and should be restricted by least-privilege IAM and logged; retention and vault lock settings can block deletion, so misconfiguration raises cost and availability risk; retrieval costs can be driven by unauthorised bulk retrieval, so alerting and access controls matter.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-transition-general-considerations.html",
+          "rel": "reference",
+          "title": "S3 lifecycle transition considerations"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html",
+          "rel": "reference",
+          "title": "S3 archive retrieval options"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage_lens.html",
+          "rel": "reference",
+          "title": "S3 Storage Lens"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html",
+          "rel": "reference",
+          "title": "AWS Budgets"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Amazon Glacier (S3 Glacier storage classes and the Glacier API) has limited performance tuning: throughput is governed by per-account, per-Region request and data-transfer limits rather than user-configurable knobs. Practical levers are parallelising uploads and retrievals across many objects or byte ranges, using multipart upload with larger part sizes, batching deletes and inventory retrieval, and choosing provisioned capacity for the Glacier API to guarantee retrieval throughput. Retrieval tier choice (expedited, standard, bulk) trades latency against cost and quota consumption. Security implications: parallel clients multiply credential use, so scope IAM policies tightly and prefer short-lived role credentials; provisioned capacity and expedited retrievals raise cost and can be abused if permissions are broad; vault access policies and VPC endpoint policies should restrict who can trigger high-throughput retrieval. No option removes the fundamental restore latency of archival storage.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/amazon-glacier-api.html",
+          "rel": "reference",
+          "title": "Amazon Glacier API reference"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/downloading-an-archive-two-steps.html",
+          "rel": "reference",
+          "title": "Retrieving archives (job-based retrieval)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/amazonglacier/latest/dev/uploading-archive-mpu.html",
+          "rel": "reference",
+          "title": "Multipart uploads for archives"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects.html",
+          "rel": "reference",
+          "title": "Restoring archived S3 objects"
+        }
+      ]
+    }
+  }
+}

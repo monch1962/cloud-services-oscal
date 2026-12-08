@@ -1,0 +1,1220 @@
+{
+  "service": {
+    "slug": "elasticache",
+    "title": "Amazon ElastiCache",
+    "uuid": "f5cac159-3cdc-4e3a-88c7-e6d0fe9b9897"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T12:17:22Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/aws/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "7c6516b6-204e-42e9-97fd-0f6da639eb8f",
+      "status": "not-supported",
+      "statement": "ElastiCache has no gateway function and no capability to decrypt and inspect TLS traffic. It terminates TLS for its own client connections when in-transit encryption is enabled, but that is the service's own endpoint, not a gateway through which other systems' traffic passes, and the decrypted content is not exposed for inspection. There is no documented option to configure TLS interception, certificate re-signing or content inspection on an ElastiCache cluster. Where an organisation needs TLS inspection at a boundary, it must be performed by a separate service in the traffic path, such as AWS Network Firewall with TLS inspection configured, or a third-party inspection appliance reached via a Gateway Load Balancer endpoint. ElastiCache can only be positioned behind such a boundary; it cannot perform the inspection itself.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/in-transit-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption (TLS)"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "62b4badd-4f97-4126-b9cb-53814cf3d3ba",
+      "status": "partial",
+      "statement": "ElastiCache is a managed service: customers never handle the underlying media, so sanitisation of disks and hosts is performed by AWS under its shared-responsibility model and cannot be directed, scheduled or evidenced by the customer through ElastiCache itself. What the service does expose is the customer-facing half of a disposal process: deleting a cluster, replication group or serverless cache, and for Valkey/Redis OSS (cluster mode disabled) choosing whether a final backup is taken before deletion. AWS CloudTrail records the DeleteReplicationGroup, DeleteCacheCluster, DeleteServerlessCache and DeleteSnapshot API calls with the calling identity, source address and timestamp, and CloudWatch Logs or EventBridge can alert on them. That gives an auditable record of when customer data stores were removed, but not of how the provider sanitised the media afterwards. A complete process therefore needs the customer's own documented procedure plus AWS's compliance artefacts (SOC 2, ISO 27001 scope statements) for the provider-side sanitisation step.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.Delete.html",
+          "rel": "reference",
+          "title": "Deleting an ElastiCache cluster"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-deleting.html",
+          "rel": "reference",
+          "title": "Deleting backups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "rel": "reference",
+          "title": "CloudTrail log file integrity validation"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "f3c0222a-c9e8-47fe-abc1-34e9ee8a88e8",
+      "status": "partial",
+      "statement": "ElastiCache has no environment concept of its own; segregation is achieved through the surrounding AWS constructs. Separate AWS accounts per environment is the strongest option: caches, subnet groups, parameter groups, snapshots and IAM roles are all account-scoped, so a cache in a test account cannot be reached by production principals without an explicit cross-account grant, and AWS Organizations service control policies can block such grants. Within one account, isolation is weaker: VPC and subnet placement, security groups, and separate cache clusters with distinct names and parameter groups separate traffic and configuration, but any principal with elasticache:* in that account can see and modify every cluster, and snapshots can be copied between clusters. Resource hierarchies (organisational units) and AWS RAM sharing are governance and sharing mechanisms, not data boundaries. ElastiCache does not offer projects or subscriptions. The service supports the building blocks; the account structure, SCPs and network design are customer responsibilities, and nothing in the service enforces them.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/SubnetGroups.html",
+          "rel": "reference",
+          "title": "Subnets and subnet groups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-iam.html",
+          "rel": "reference",
+          "title": "IAM authentication and access control"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+          "rel": "reference",
+          "title": "Service control policies"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "71434623-e796-446d-b81c-e39ceefe3b3e",
+      "status": "partial",
+      "statement": "ElastiCache has no user directory of its own; access is granted through IAM identities and resource policies, and through Redis/Valkey AUTH tokens or Memcached open access. Removing a person's legitimate need can be actioned the same day by detaching IAM policies, removing them from the group or role that grants cache permissions, or deleting their IAM user, and by rotating or deleting the AUTH token or user group entry (Redis 6+ RBAC) so a shared secret no longer works. Documented options also include disabling the cluster's in-transit encryption requirement only by rebuild, so token rotation is the practical lever. The service itself does not schedule or enforce removal; the organisation must operate the joiner/mover/leaver process and re-issue tokens to remaining users. Where Memcached is used there is no authentication at all, so removal depends entirely on network controls such as security groups and VPC design.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "ElastiCache RBAC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "50048d15-2ada-46a4-87ed-76d044ab08cd",
+      "status": "not-applicable",
+      "statement": "ElastiCache is a managed caching service: the provider operates the cache nodes, and customers are not given operating-system or server-level accounts on them. There is therefore no privileged human account on the service itself for a customer to dedicate to privileged duties. What customers do have is AWS Identity and Access Management, where the provider publishes managed policies such as AmazonElastiCacheFullAccess, AmazonElastiCacheReadOnlyAccess and the service-role policy used by ElastiCache to write logs and metrics. Those are permission sets attached to customer-controlled identities, not accounts issued by the provider, and the provider does not define separate privileged versus unprivileged human accounts. Whether a person holds a dedicated privileged identity is a decision made in the customer's IAM design, outside this service. The service can support that design by allowing tightly scoped policies and by recording API calls in CloudTrail, but it does not itself satisfy the requirement.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.html",
+          "rel": "reference",
+          "title": "Identity and access management for ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-iam.html",
+          "rel": "reference",
+          "title": "IAM policies for ElastiCache"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "11593023-0ada-4c00-b165-80cf922eb521",
+      "status": "not-supported",
+      "statement": "ElastiCache does not provide, and cannot host, a network intrusion detection or prevention system. There is no inspection engine inside the service boundary that examines traffic for the cache protocol and raises alerts against firewall ruleset violations. The service's own network controls are preventive and coarse: security groups, subnet groups in private subnets, and in-transit TLS. Detection of traffic that breaches a firewall ruleset must be delivered by a separate service — for example AWS Network Firewall or a Gateway Load Balancer endpoint with third-party NIDS/NIPS appliances in the VPC, or VPC Traffic Mirroring of the ENIs — and the customer must place and configure that inspection point. ElastiCache itself contributes no NIDS/NIPS capability and no alerts of this kind.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/VPCs.html",
+          "rel": "reference",
+          "title": "ElastiCache and VPC subnets and security groups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption-in-transit.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "8f761fcd-6b0b-4bdc-909d-99f4091e70fc",
+      "status": "partial",
+      "statement": "ElastiCache supports TLS 1.2 and TLS 1.3 for in-transit encryption on Redis OSS, Valkey and Memcached clusters. TLS 1.3 is available but is not the default and is not forced: a cluster created with in-transit encryption enabled will accept TLS 1.2 clients unless you take steps to restrict them. The documented lever is the security group or client configuration plus, for some engines, the ability to set a minimum TLS version on the cluster. Because the service does not expose a single 'TLS 1.3 only' switch that is enforced server-side for every engine and version, achieving the control requires you to confirm the engine version supports TLS 1.3 and to constrain clients yourself. Treat this as achievable but not automatic.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/in-transit-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption and TLS versions"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "5ee61f44-e1d8-498c-aaf2-b6674d898a14",
+      "status": "not-applicable",
+      "statement": "This control governs what privileged user accounts may reach on the internet, email and web. ElastiCache does not authenticate end users and has no notion of a privileged user account of its own; access to the cache is granted through IAM principals and, for data-plane authentication, through Redis AUTH or user group credentials, none of which carry internet, email or web access entitlements. The service therefore has no mechanism that could restrict a privileged account's internet access, and no such account exists within it. The obligation sits with the identity provider and the organisation's endpoint and egress controls for the accounts that operate ElastiCache, for example IAM policies, AWS IAM Identity Center assignments and egress filtering on the networks those administrators use. Those are separate services and processes, not ElastiCache capabilities.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication and access control"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1255",
+      "uuid": "05975e30-bc0a-47ab-a921-069104fb82fb",
+      "status": "partial",
+      "statement": "ElastiCache is a managed cache/engine service (Redis OSS, Valkey, Memcached), not a relational database, so there are no tables, views or column-level grants. Access control is coarse: Redis OSS and Valkey support role-based access control (ACLs) with users, named command permissions and key-pattern restrictions, and IAM authentication can be enabled so callers present short-lived IAM-derived credentials instead of static passwords. Memcached has no authentication or authorisation at all beyond network reachability. ACLs can restrict which commands a user may run and which key patterns they may touch, which approximates duty separation, but there is no per-record or per-attribute authorisation and no row-level filtering. Enforcing duty-based access to individual cached values therefore depends on application-side logic and on key naming discipline. Note also that IAM authentication is only available on certain engine versions and cluster modes, and is not supported for Memcached.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "Role-based access control (RBAC)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-iam.html",
+          "rel": "reference",
+          "title": "IAM authentication for ElastiCache"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "a63e0c74-5849-4a4e-952d-76ac77e46710",
+      "status": "not-applicable",
+      "statement": "The control concerns unique privileged accounts for administering individual server applications. In ElastiCache the server application layer is managed by AWS: customers do not receive administrative accounts on the cache engine hosts, and there is no per-node or per-cluster operating-system login to make unique. Administrative actions are API calls authorised through IAM, and the provider's managed policies (full access, read-only, and the service role) are shared permission templates rather than per-application accounts. The closest customer-side construct is a distinct IAM role or user per workload, which the service permits but does not define or enforce. Because the subject matter - privileged accounts on individual server applications - does not exist in this managed service, the control is not applicable here; the equivalent obligation sits with the customer's IAM account structure.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.html",
+          "rel": "reference",
+          "title": "Identity and access management for ElastiCache"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1268",
+      "uuid": "37293de1-6cfc-4e15-8415-2c929a159de2",
+      "status": "partial",
+      "statement": "Minimum privilege can be approximated with ElastiCache RBAC: users are defined in user groups, attached to clusters, and granted only the commands and key patterns they need, with a default user that can be disabled. This is the closest native mechanism to least privilege. However, the service has no database views, no column or attribute-level restriction, and no built-in tokenisation or masking of stored values; data tokenisation would have to be performed by the application before writing to the cache, or by a separate service. Key-pattern ACLs are the only data-scoping primitive, and they operate on key names rather than on the sensitivity of the content. Need-to-know for cached content is therefore only partly enforceable in the service itself and relies heavily on application design, separate clusters per data domain, and network isolation.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "Role-based access control (RBAC)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication and authorisation"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1273",
+      "uuid": "e4ec6578-0b82-4332-90f8-03e306e63798",
+      "status": "not-supported",
+      "statement": "ElastiCache has no concept of environment tiers and no mechanism that segregates development, testing, staging and production caches. There is no built-in environment label, no policy that prevents a cluster being shared across environments, and no automatic separation of credentials or keys by environment. Segregation is achievable only by the customer building it: separate clusters, separate AWS accounts (for example via AWS Organizations), separate VPCs and subnets, separate KMS keys for at-rest encryption, and separate RBAC users or IAM principals per environment. Because the service itself does not enforce any of this, the control cannot be said to be met by the service; it depends entirely on deployment architecture and account governance outside ElastiCache.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption-at-rest.html",
+          "rel": "reference",
+          "title": "Encryption at rest"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "437df6b3-311f-421f-9a97-bc5c42a5bfe0",
+      "status": "partial",
+      "statement": "ElastiCache does not document a customer-facing cipher suite selection for its TLS endpoints. The cipher suites offered are determined by the engine and the TLS implementation the provider ships, and the documentation does not publish a per-version suite list that you can map to AES-GCM. In practice TLS 1.3 suites are AEAD and AES-GCM based, so a TLS 1.3-only posture gives strong grounds for asserting AES-GCM, but the service gives you no configuration knob to require AES-GCM and no negotiated-cipher telemetry to prove it. You would need to evidence this through client-side observation or a TLS 1.3-only configuration rather than through a service control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/in-transit-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "838c65fb-9218-468c-a9dd-c62ff14a5d8a",
+      "status": "partial",
+      "statement": "ElastiCache has no administrative plane reachable from the internet in the sense of a management listener on the nodes: cluster administration is performed through the AWS control plane APIs, which are authenticated and authorised by IAM and can be restricted to a private path using VPC endpoints for the ElastiCache API with private DNS enabled, so operators do not need internet egress to manage clusters. Data-plane access is confined to the VPC subnets and security groups chosen at creation. However, the service does not itself segregate administrative traffic from application traffic: the same security group rules that admit the application also admit any operator connecting to the cache port, and there is no separate administrative interface to isolate. Achieving segregation requires the customer to place management tooling in a dedicated administrative subnet or account, use separate security groups for operator access, and restrict control-plane calls with IAM policy conditions and VPC endpoint policies. ElastiCache provides no native administrative-zone construct.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/elasticache-and-interface-vpc-endpoints.html",
+          "rel": "reference",
+          "title": "Using ElastiCache with interface VPC endpoints"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "c46197bc-c3c2-41a6-80fc-f3dd371bde28",
+      "status": "not-applicable",
+      "statement": "This control concerns host-based firewalls on workstations and servers. ElastiCache is a managed cache service: customers do not get operating system access, cannot install agents or host firewall software on the cache nodes, and the underlying instances are not customer-managed servers. There is therefore no workstation or server in this service on which a software firewall could be implemented. The equivalent network restriction for ElastiCache is applied at the VPC layer through security groups and subnet routing, which is covered under the segmentation control rather than here. Any host-level firewall obligation for the organisation's own application servers, bastion hosts or administrative workstations that connect to the cache remains with those systems and is out of scope for this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "ca76cee9-f7cb-4d0c-a4f9-0790bd7b2448",
+      "status": "partial",
+      "statement": "ElastiCache itself is not an internet-facing endpoint, so the DoS conversation is mostly about the backend services it calls and the blast radius if a cache is flooded. Throttling options exist and are documented: node type and shard count set the ceiling on connections and throughput; cluster mode with multiple shards spreads load; ElastiCache for Redis OSS/Valkey supports maxmemory policies and reserved memory so a flood of writes evicts or rejects rather than exhausting the node; Serverless caches have a documented ECPU and storage ceiling that caps consumption; and application-side connection pooling, timeouts and retry backoff with jitter limit how hard clients can push. For the backend services ElastiCache reads from or writes to (for example S3 for backup and export, CloudWatch for logs and metrics, KMS for encryption), throttling is done at the client or via service quotas and CloudWatch alarms rather than by ElastiCache itself. AWS publishes a shared responsibility model and a DDoS best-practices whitepaper, and Shield Standard is automatic, but the specific items the control asks to be discussed — cost exposure from a DoS event, notification thresholds, pre-agreed shutdown actions, and upstream provider arrangements — are commercial and contractual matters settled with AWS account teams, not service features. Availability monitoring is supported through CloudWatch metrics and alarms on CPU, evictions, connections and replication lag.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CloudWatch.html",
+          "rel": "reference",
+          "title": "Monitoring ElastiCache with CloudWatch"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Serverless.html",
+          "rel": "reference",
+          "title": "ElastiCache Serverless"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html",
+          "rel": "reference",
+          "title": "Managing memory and scaling strategies"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/redis-version-rules.html",
+          "rel": "reference",
+          "title": "Supported engine versions and parameters"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/aws-best-practices-ddos-resiliency.html",
+          "rel": "reference",
+          "title": "AWS Best Practices for DDoS Resiliency"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "153593f0-c494-40cc-8eed-c5aaa9b81c3a",
+      "status": "partial",
+      "statement": "ElastiCache can be placed in its own VPC, subnets and security groups, and access is restricted by security group rules, subnet groups and, for in-transit encryption, TLS. That gives the network-level separation needed to keep a cache tier apart from more exposed workloads. However, ElastiCache has no built-in mechanism that segregates it from other services by itself: the separation is achieved through the customer's VPC design, account structure and security group configuration, and the cache is only as isolated as those choices make it. A cache shared by a public-facing application and an internal one, or reachable from a broad CIDR, is not segregated. AWS does not offer a service-level feature that automatically isolates a cache cluster from higher-risk services, so this control is met only through customer architecture, and should be assessed against the deployed design rather than the service's defaults.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/VPCs.html",
+          "rel": "reference",
+          "title": "ElastiCache and Amazon VPC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit and at-rest encryption"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "04089ff4-f5d4-4304-8c05-f4ae7cdd1136",
+      "status": "partial",
+      "statement": "Privileged ElastiCache operations (creating, modifying, deleting clusters and replication groups, changing security groups, snapshots, parameter and user-group changes) are authorised through IAM, so administrative rights can be confined to specific principals, specific resource ARNs and specific tags using condition keys. ElastiCache supports resource-level permissions for most management actions, which allows policies such as allowing modification only of clusters carrying a given tag, and service control policies in AWS Organizations can cap the maximum permissions available in member accounts. For data-plane administration, Redis ACL users can be defined with elevated command categories (for example admin or dangerous) and restricted to named users, and IAM authentication maps IAM principals to those ACL users. The limitation is that ElastiCache does not ship predefined least-privilege administrative roles or a separation-of-duties model; the customer must design the policy set, and any principal holding broad ElastiCache or IAM permissions can escalate. Console and API access also inherit whatever the surrounding account permissions allow.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "Role-based access control with ACLs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.html",
+          "rel": "reference",
+          "title": "Identity and access management for ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticache.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for ElastiCache"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "82d0f191-286d-4f7e-a39f-6e7fd79c3198",
+      "status": "partial",
+      "statement": "ElastiCache emits management events for control-plane actions such as creating, modifying and deleting clusters, replication groups, parameter groups and user groups, and these are recorded in CloudTrail. Data-plane activity, meaning the actual cache commands a privileged user issues against the cluster, is not captured by CloudTrail. For Valkey and Redis OSS, the engine's slow query log can be enabled through a parameter group and delivered to CloudWatch Logs, which gives partial visibility of commands above a configured duration threshold, but it is a performance tool rather than an audit trail and does not record every privileged command. Authentication events can be surfaced through engine logs where the engine supports them. Centralisation is achieved by configuring a CloudTrail organisation trail delivering to a central account, and by exporting engine logs to a central CloudWatch Logs destination. The service does not itself centralise anything; that is a customer configuration.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ErrorLogs.html",
+          "rel": "reference",
+          "title": "Engine log delivery to CloudWatch Logs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logging.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in ElastiCache"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "dcae4e0c-bc8f-43ed-bf1c-997285811cdd",
+      "status": "partial",
+      "statement": "ElastiCache lets the customer set the backup retention period per cluster (1 to 35 days) and choose a daily backup window, and manual backups persist until deleted, so retention can be aligned to business requirements within that ceiling. The 35-day maximum is a hard limit: longer retention requires exporting backups to S3 and managing lifecycle there. Backups capture the in-memory dataset only; cluster configuration such as parameter groups, subnet groups, security groups and user/ACL settings is not included in the snapshot and must be captured separately, for example as infrastructure-as-code definitions in a version-controlled repository. Memcached clusters cannot be backed up. The service does not assess business criticality or enforce a retention policy; the customer must define the schedule and retention per cluster and evidence that it matches business continuity requirements.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-automatic.html",
+          "rel": "reference",
+          "title": "Automatic backups and retention period"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-exporting.html",
+          "rel": "reference",
+          "title": "Exporting backups to S3 for longer retention"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "a160d717-0454-4773-89b3-07297c435450",
+      "status": "partial",
+      "statement": "ElastiCache supports the technical side of portability but the contractual side is outside the service. Data can be exported without loss of fidelity using final backups and snapshots, which can be copied to another Region or account, shared as a snapshot, or exported from Redis OSS/Valkey to S3 and reloaded elsewhere; serverless caches support snapshot export to S3. Decommissioning is supported by taking a final snapshot before deletion and retaining it independently of the cluster. What ElastiCache cannot do is put these arrangements into a contract: the documented backup, export and retention options are the inputs an organisation uses when negotiating the data-portability, return-of-data and end-of-term provisions with AWS or with a reseller, and the customer must confirm in writing that snapshot export, cross-Region copy and retention beyond cluster deletion are permitted for their data classification. Note also that engine-native persistence formats constrain migration to compatible engines.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-copying.html",
+          "rel": "reference",
+          "title": "Copying backups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-exporting.html",
+          "rel": "reference",
+          "title": "Exporting a backup to Amazon S3"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-sharing.html",
+          "rel": "reference",
+          "title": "Sharing backups"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "d907a2c7-21b0-421b-b1d4-4828be7a3f7c",
+      "status": "partial",
+      "statement": "ElastiCache documents dynamic scaling, but it is not a demand-driven autoscaler in the way the control envisages. For Redis OSS and Valkey cluster-mode clusters, Application Auto Scaling can add or remove shards and replicas in response to CloudWatch metrics such as CPU utilisation or engine CPU, with target-tracking or step policies, and there are documented cooldowns and minimum/maximum capacity settings. Scaling is not instantaneous: adding a shard involves resharding and slot migration, and the documented behaviour is that scaling operations take time and should be planned for. Memcached has no autoscaling; capacity is changed by adding or removing nodes, which the application must handle. Serverless caches scale automatically within configured limits but the scaling is opaque and not policy-driven. There is no native mechanism that predicts or pre-warms capacity ahead of a spike, so the discussion and verification the control requires must be done by the organisation using CloudWatch metrics, load testing and documented scaling limits. The service supports the discussion; it does not by itself verify provider scaling behaviour.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoScaling.html",
+          "rel": "reference",
+          "title": "Scaling ElastiCache for Redis OSS clusters with Application Auto Scaling"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "ElastiCache engine and feature support"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/scaling.html",
+          "rel": "reference",
+          "title": "ElastiCache scaling options"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "f000b42d-c883-40fa-a2bf-c5bffb3f781f",
+      "status": "partial",
+      "statement": "ElastiCache offers several documented high availability options, but none of them is a fully automatic cross-AZ failover for every engine and deployment mode. For Redis OSS and Valkey, Multi-AZ with automatic failover is available on non-clustered replication groups and on cluster-mode-enabled clusters: the primary and its replicas are placed in different AZs, and if the primary fails ElastiCache promotes a replica and repoints the endpoint, with the option to enable automatic failover. Memcached has no replication or failover at all, so a node loss is a data loss and the client must handle it. Serverless caches replicate data across at least three AZs and fail over automatically, but they are not available in every region and have their own limits. Cross-region behaviour is not automatic failover: Global Datastore replicates to secondary regions for read traffic and manual promotion, and it is only supported for certain engines and cluster configurations. So the control is partly met: automatic AZ transition is achievable for Redis OSS/Valkey with Multi-AZ enabled, but it is a configuration choice, not a default, and it does not exist for Memcached.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html",
+          "rel": "reference",
+          "title": "ElastiCache Multi-AZ with automatic failover"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/GlobalDatastore.html",
+          "rel": "reference",
+          "title": "ElastiCache Global Datastore"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Replication.html",
+          "rel": "reference",
+          "title": "ElastiCache replication groups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "ElastiCache engine and feature support"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "b6d894e8-f3a4-4ecd-9750-e22238eaa342",
+      "status": "implemented",
+      "statement": "ElastiCache publishes a documented set of CloudWatch metrics for each node and cluster, including CPU utilisation, engine CPU, freeable memory, swap usage, curr_connections, evictions, cache hit/miss ratios, replication lag and, for cluster mode, per-shard metrics. These are emitted continuously at one-minute granularity by default and can be alarmed on through CloudWatch alarms, which can drive SNS notifications or automated actions. Event notifications via SNS report failover, node replacement, scaling and maintenance events. Enhanced monitoring is not a separate feature for ElastiCache as it is for RDS; the metric set is the monitoring surface. Availability is observable through the replication group status, node status and the failover events, and Global Datastore exposes replication lag for cross-region links. What the service does not do is define what 'available' means for the application or provide the monitoring platform itself beyond CloudWatch; the organisation must configure alarms, dashboards and thresholds. The capability to monitor capacity and availability continuously is native and documented.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheMetrics.html",
+          "rel": "reference",
+          "title": "Monitoring ElastiCache with CloudWatch metrics"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ECEvents.html",
+          "rel": "reference",
+          "title": "ElastiCache event notifications"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/GlobalDatastore.html",
+          "rel": "reference",
+          "title": "ElastiCache Global Datastore"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "e5cec9ee-4f35-447a-8b4a-9c63c8b4012e",
+      "status": "partial",
+      "statement": "ElastiCache does not produce a data-transfer log of the kind this control describes. There is no native record of bytes or records imported into or exported from a cache. What the service does emit is control-plane and some data-plane activity: API calls are recorded in AWS CloudTrail, and Redis OSS clusters can deliver engine logs and slow logs to CloudWatch Logs, which show commands and connection events rather than volumes transferred. Bulk movement of data out of ElastiCache happens through documented mechanisms that can be logged elsewhere: exports and backups to Amazon S3 are recorded in S3 server access logs and CloudTrail data events, and replication to another region is visible in CloudTrail. Network-level records of connections to the cluster can be obtained with VPC Flow Logs, and query-level visibility with VPC traffic mirroring. Assembling these into a complete import/export record requires customer-built correlation; the service alone does not satisfy the control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logging.html",
+          "rel": "reference",
+          "title": "ElastiCache logging and monitoring"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-exporting.html",
+          "rel": "reference",
+          "title": "Exporting an ElastiCache backup to Amazon S3"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "51b1997c-6858-4d8f-8458-d3dff3872f20",
+      "status": "partial",
+      "statement": "When malicious activity is detected, access can be cut quickly by removing or denying the IAM principal, by revoking the AUTH token or RBAC user, and by tightening security groups or network ACLs to drop the client's path to the cluster. For a blunt stop, the cluster can be deleted or a replication group's nodes stopped where the engine and engine version support it, but that is disruptive and not a fast toggle. ElastiCache offers no per-session kill switch and no way to terminate an individual client connection from the control plane; Redis CLIENT KILL must be issued by an operator with admin credentials. There is also no native detection of malicious activity in the service, so the trigger has to come from CloudTrail, GuardDuty or your own monitoring. The capability is therefore real but depends on customer-run procedures and, for Memcached, on network controls alone.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "ElastiCache RBAC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption-in-transit.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "9aedf1f9-7e31-446e-ac86-aa6b42bd6567",
+      "status": "partial",
+      "statement": "ElastiCache has no break-glass or emergency-access feature of its own. What the service does document is a set of recovery paths an organisation can build an emergency procedure around: restoring from an automatic or manual backup into a new cluster, rebuilding a cluster from a snapshot, and, for Valkey and Redis OSS, using the console or API to reset a lost auth token or rotate credentials. Access to the control plane itself is governed by IAM, so an emergency path normally means a pre-provisioned IAM role with elevated permissions that is assumed only under break-glass conditions, with MFA enforced through the role's trust policy. The service does not test that procedure for you, does not record that a test occurred, and does not prompt a re-test when the cluster topology changes. Documenting the procedure, exercising it, and re-testing after fundamental infrastructure change remain customer obligations; the service only supplies the mechanisms the procedure relies on.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-restoring.html",
+          "rel": "reference",
+          "title": "Restoring from a backup"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "e3239081-348d-468d-9d3d-b9ad59c58411",
+      "status": "not-supported",
+      "statement": "ElastiCache has no native just-in-time administration feature. There is no time-bound elevation, no approval workflow and no session-scoped administrative role inside the service; a principal either holds the IAM permission to call ElastiCache management actions or it does not. Just-in-time behaviour has to be built from surrounding services, for example by having administrators assume a role with a short maximum session duration and a trust policy restricted to an approved identity provider or group, or by granting permissions through AWS IAM Identity Center assignments that are added and removed around a change window. Those are customer-built processes on other services, not ElastiCache capabilities, and the service provides no audit hook of its own to confirm that elevated access was time-limited. ElastiCache does emit API activity to CloudTrail, which can be used to review whether privileged calls occurred outside an approved window, but that is detective only.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging ElastiCache API calls with AWS CloudTrail"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "bc421a3d-c670-406b-aeaa-ed8ec3bdbae2",
+      "status": "not-applicable",
+      "statement": "This control restricts where privileged accounts may be used to log on, which presupposes operating environments that customers administer. ElastiCache exposes no customer-accessible operating environment: nodes run on provider-managed infrastructure, and customers interact only through the AWS API, console, CLI and SDKs, or through the cache protocol on a data port. There are no local administrator accounts and no unprivileged operating environments within the service for a privileged account to reach. The provider's managed policies govern API authorisation, not host logon, so they neither satisfy nor breach this control. Any assessment of where privileged identities may be used belongs to the customer's own endpoint and workstation estate, not to this service.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "94b68fbc-6a49-4fcc-bb6f-2f22ac254ba2",
+      "status": "partial",
+      "statement": "ElastiCache does not separate backup administration from other privileged access. Deleting a manual backup requires only elasticache:DeleteSnapshot, which can be granted to any principal, and there is no backup-operator role, no separation-of-duties construct and no protection that stops an administrator with full ElastiCache permissions from removing snapshots. The customer can reduce exposure with IAM policy conditions (deny DeleteSnapshot except to a dedicated backup role, and restrict it with MFA conditions), but that is a customer-authored policy, not a service-enforced boundary, and an account administrator can still change it. Where backups are exported to S3 with Object Lock in compliance mode, even the account root user cannot delete the locked object versions before retention expires, which gives a genuine technical barrier for the exported copies. The ElastiCache snapshot itself remains deletable by any principal holding the delete permission.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "S3 Object Lock compliance mode"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticache.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for ElastiCache"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "50c22525-422a-49cc-ad8f-f3876bea22dc",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that survives a sanitisation attempt and must then be destroyed. ElastiCache customers have no visibility of, access to, or custody of the disks and hosts holding their cache data; there is no customer-facing mechanism to identify a failed sanitisation or to direct destruction of a drive. The subject matter sits entirely with AWS as the infrastructure operator and is addressed through AWS's own media handling and asset disposal processes, evidenced to customers via third-party assurance reports rather than through any ElastiCache feature or configuration. Nothing in the service can be configured to satisfy or evidence this control, and no compensating ElastiCache capability exists because the customer never possesses the media. An organisation relying on ElastiCache should treat this as a provider-assurance item to be reviewed in AWS's compliance documentation and covered in the contract, not as something to be implemented in the service.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/compliance/",
+          "rel": "reference",
+          "title": "AWS compliance reports and certifications"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "a5d5f024-b7ba-445a-b509-2d037a9bc6a2",
+      "status": "partial",
+      "statement": "ElastiCache can encrypt all client-to-cluster traffic with TLS when in-transit encryption is enabled at cluster creation, and replication and backup traffic within the service is handled over the provider's internal encrypted channels. Two gaps matter. First, in-transit encryption is a creation-time property for many engines and cannot be turned on for an existing cluster, so clusters built without it must be rebuilt. Second, the service does not encrypt traffic for you by default and does not enforce TLS-only connections at the network layer; a client that does not use TLS will be rejected only if the cluster was created with in-transit encryption, and there is no mutual TLS to authenticate the peer. Data sovereignty: ElastiCache is a regional service, so you choose the AWS Region and, within it, the VPC subnets where nodes and backups reside. Backups are stored in the provider's regional object storage for that Region, and cross-Region replication is opt-in. There is no separate data-residency lock beyond Region selection and IAM/KMS key scoping, so meeting an Australian residency obligation depends on your Region choice, key policy design and avoiding cross-Region replication.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/RegionsAndAZs.html",
+          "rel": "reference",
+          "title": "ElastiCache regions and availability zones"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/in-transit-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "d3d988cd-091a-4969-9793-fe14f1df7505",
+      "status": "partial",
+      "statement": "For non-administrative users, ElastiCache offers in-engine authorisation on Redis and Valkey: ACL users can be created with key-pattern restrictions, permitted command lists and command categories, so an application or analyst identity can be limited to reading or writing particular key spaces and to a narrow command set. IAM authentication for Valkey/Redis ties an IAM identity to an ACL user, which lets the same identity governance used elsewhere in AWS apply to cache access. On the management plane, IAM policies can grant read-only actions such as DescribeCacheClusters and DescribeReplicationGroups to operational staff without granting mutation rights. The gap is that this is all customer-configured: ElastiCache does not provide default unprivileged roles, and Memcached has no per-user authorisation, only optional SASL or a security group boundary. Where a workload shares one AUTH token or one ACL user, all consumers effectively hold the same rights, so least privilege depends on the customer separating identities per workload.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "Role-based access control with ACLs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-iam.html",
+          "rel": "reference",
+          "title": "IAM authentication for ElastiCache"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "526933e2-156d-4b45-a9d8-8fa322280780",
+      "status": "partial",
+      "statement": "ElastiCache is a managed service, so provider access to the tenant's cache nodes is inherent to operations and is not mediated by customer-approved remote management tools, source addresses or time windows. The tenant cannot restrict AWS operator access to cluster hosts; there is no customer-facing control that gates provider administrative sessions to approved networks or schedules. What the tenant can do is constrain the service's standing access through the service-linked role: the AWSServiceRoleForElastiCache role is created automatically and carries AWS-managed permissions, and the tenant cannot edit its policy, only delete the role (which breaks the features that depend on it). Network controls such as security groups and subnet placement govern tenant and application traffic, not provider management access, so they do not satisfy this control.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for ElastiCache"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "987c7055-d9ec-405b-b2c8-1f249ed9df9d",
+      "status": "partial",
+      "statement": "AWS service-provider access to the ElastiCache control plane is recorded in CloudTrail as AWS service events, and an organisation trail in a dedicated log archive account with log file validation and, optionally, an S3 Object Lock retention policy gives the organisation a copy that AWS operators cannot alter or delete through normal means. That satisfies the independent-logging intent for provider-side control-plane actions. The gap is the data plane: commands executed against the cache by anyone, including provider personnel acting under support access, are not logged by CloudTrail, so anomalous data access cannot be detected from the audit trail alone. Detection also depends on the organisation building it, for example CloudTrail Insights, GuardDuty findings, or metric and alarm rules on CloudWatch; ElastiCache supplies no anomaly detection of its own. Timely analysis is therefore a customer process layered on top of the logs the service can deliver.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logging.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html",
+          "rel": "reference",
+          "title": "CloudTrail concepts"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "46aec195-fe39-476b-9acd-39ca564e1475",
+      "status": "not-applicable",
+      "statement": "ElastiCache does not act as an OAuth authorisation server or resource server, and it defines no OAuth client registrations, consent screens or delegated permission scopes for tenants to review. The service-linked role it creates (AWSServiceRoleForElastiCache) is an IAM role assumed by the ElastiCache service principal, not an OAuth application consent, so there is no granted-permission record of the kind this control targets. The nearest analogue is IAM policy review, which is a customer responsibility in AWS IAM and outside ElastiCache's own capability. No ElastiCache feature inventories or expires third-party application consents.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/using-service-linked-roles.html",
+          "rel": "reference",
+          "title": "Using service-linked roles for ElastiCache"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "429b6a14-0518-435f-a410-05e9ecfd83be",
+      "status": "partial",
+      "statement": "ElastiCache supports distinct credentials per workload, but only with conditions. For Valkey and Redis OSS, IAM authentication lets each application assume its own IAM role and obtain short-lived SigV4 tokens, so no long-lived password is shared; Redis AUTH tokens and RBAC users with per-user passwords are also available, and users can be scoped to specific commands and keys. Memcached supports only a cluster-level username and password, so every client of a cluster shares one credential and per-workload identity is not possible. Two limits matter for environment separation: credentials are not inherently environment-scoped, so the same IAM role or AUTH token can be reused across environments unless the account boundary or IAM policy prevents it, and RBAC users and AUTH tokens are configured per cluster by the customer. The service provides the mechanisms; enforcing one credential per workload per environment is a customer design and IAM policy task.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-iam.html",
+          "rel": "reference",
+          "title": "IAM authentication"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-ldap.html",
+          "rel": "reference",
+          "title": "LDAP-based authentication"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "Role-based access control and AUTH"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "d69e0838-5a0a-4fb6-9ea5-79588a256761",
+      "status": "partial",
+      "statement": "ElastiCache supports IAM authentication for Valkey, Redis OSS and Memcached, which removes long-lived passwords from application configuration, and it supports short-lived IAM credentials for cluster access. However, the service also documents long-lived alternatives: AUTH tokens for Valkey and Redis OSS, and Memcached SASL credentials, which are static secrets stored in configuration and must be rotated or deleted by the customer. ElastiCache provides no mechanism to detect unused static credentials or to revoke them automatically; revocation is a customer action via ModifyReplicationGroup or ModifyUser. The service-linked role's own credentials are managed and rotated by AWS, but that is provider-side, not tenant application credentials.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth-iam.html",
+          "rel": "reference",
+          "title": "IAM authentication for ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication options"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "c9171d35-7366-4ff9-a366-f179dc47adf1",
+      "status": "partial",
+      "statement": "ElastiCache does not issue sessions, refresh tokens or identity-provider artefacts, so there is nothing in the service to revoke in the sense the control describes; that layer sits with IAM, IAM Identity Center or your federation provider. What the service does support is invalidation of the credentials it holds: rotating the AUTH token or modifying/deleting RBAC users and user groups, which takes effect for new connections, and removing IAM permissions so new auth calls fail. Existing client connections authenticated with the old token are not forcibly closed by a token change, so revocation is not immediate for already-connected clients; operators must additionally use CLIENT KILL or restart clients. There is no documented mechanism to revoke a single compromised client's access without affecting others beyond RBAC user deletion, and Memcached has no credential to revoke at all.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "ElastiCache RBAC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "688dad83-90de-42cb-96c2-13ecece4f3b9",
+      "status": "partial",
+      "statement": "ElastiCache's own backup mechanism does not provide immutability. Automatic and manual backups are stored in an S3 bucket owned by the service, and a manual backup can be deleted by anyone holding the elasticache:DeleteSnapshot permission; there is no retention lock, legal hold or write-once option on ElastiCache snapshots themselves. The only way to reach a technically enforced immutability mechanism is to export the data out of ElastiCache: a manual backup can be exported to a customer-owned S3 bucket, where S3 Object Lock in compliance mode (with versioning enabled and a retention period set) prevents overwrite or deletion for the retention window. That export is a point-in-time copy, not a continuous protection of the ElastiCache snapshot, and it must be scheduled and monitored by the customer. Note also that ElastiCache for Memcached has no backup capability at all, so this control cannot be met for that engine.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-exporting.html",
+          "rel": "reference",
+          "title": "Exporting a backup to Amazon S3"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "rel": "reference",
+          "title": "Using S3 Object Lock"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "df97dad7-9c73-4514-a100-b63bf47960e9",
+      "status": "partial",
+      "statement": "ElastiCache (Redis OSS, Valkey, Memcached, Serverless) is a managed data store, so the customer cannot install an agent or read the underlying hosts. What is available: engine slow-query logs and engine logs delivered to CloudWatch Logs or Kinesis Data Firehose; CloudTrail management-event records for control-plane API calls (cluster creation, parameter group and security group changes, auth token rotation); and CloudWatch metrics. CloudWatch Logs log groups support configurable retention, resource policies, and KMS encryption, and CloudTrail Lake or an organisation trail with log file validation can hold records in a dedicated, restricted account. Gaps: the service does not emit a customer-visible audit trail of individual data-plane reads and writes, so data-access events cannot be centrally collected from the engine itself; and the service does not enforce immutability of its own logs — protection against modification or deletion depends on the customer configuring S3 Object Lock, CloudWatch Logs policies and cross-account delivery.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Log_Delivery.html",
+          "rel": "reference",
+          "title": "Log delivery to CloudWatch Logs or Kinesis Data Firehose"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logs.html",
+          "rel": "reference",
+          "title": "Logging and monitoring in ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/logging-using-cloudtrail.html",
+          "rel": "reference",
+          "title": "Logging ElastiCache API calls with CloudTrail"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "ebd7efea-cf94-4bb2-a405-ea3a4ff75b79",
+      "status": "partial",
+      "statement": "ElastiCache is a managed data-store service, so the customer cannot install host agents or inspect the cache engine internals; detection has to be built from the telemetry the service emits. Documented options are: engine slow-query logs (Redis slow log, Memcached verbose/slow logging) delivered to CloudWatch Logs; CloudWatch metrics for CPU, memory, evictions, connections, replication lag, cache hits/misses and command counts; CloudWatch alarms and anomaly-detection bands on those metrics; CloudWatch Logs metric filters and subscription filters to Lambda, Kinesis or OpenSearch for pattern matching; AWS CloudTrail for control-plane API activity; and EventBridge for service events such as failover, node replacement and maintenance. These give useful signals for unexpected load, eviction storms, connection surges, unusual command mixes and unauthorised configuration changes. What is missing natively is any analysis layer: ElastiCache does not classify, correlate or alert on behaviour itself, and it offers no data-plane audit trail of individual key reads and writes. Timely analysis therefore depends on the customer forwarding telemetry to a SIEM or detection platform and writing the rules.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CloudWatchMetrics.html",
+          "rel": "reference",
+          "title": "ElastiCache CloudWatch metrics"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/EventBridge.html",
+          "rel": "reference",
+          "title": "ElastiCache events with EventBridge"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logs.html",
+          "rel": "reference",
+          "title": "ElastiCache logs"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "f138dad7-34b5-4601-9f30-9c7d0257e5ee",
+      "status": "partial",
+      "statement": "Baselines can be built for the control plane and for coarse data-plane behaviour, but not for individual identity or credential use inside the cache. CloudTrail records every ElastiCache management action (cluster and replication group changes, user and user-group changes, parameter group edits, snapshot and restore operations, security group changes) with the calling principal, source address and time, which supports baselining of privileged administrative access. For data-plane access, Redis AUTH and RBAC users with access strings are supported, and ElastiCache emits per-user authentication and authorisation failure metrics and logs, so failed-auth patterns and per-user command volumes can be baselined. Connection counts, new-connection rates and client source addresses are visible through metrics and engine logs. There is no per-key or per-command audit log identifying which principal read or wrote which item, and no session record for cache connections, so a full baseline of credential access and remote access activity inside the data plane cannot be produced from the service alone; it must be inferred from network flow logs, client-side logs and authentication failure signals.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "ElastiCache RBAC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logs.html",
+          "rel": "reference",
+          "title": "ElastiCache logs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "8ee8123d-186f-4ec1-a968-1acc579e6f38",
+      "status": "partial",
+      "statement": "ElastiCache supplies raw signals and some tuning primitives, not a detection capability that can be evaluated as a whole. CloudWatch anomaly-detection bands learn metric baselines and adjust over time, which is a documented, refinable mechanism, and CloudWatch alarms, Logs metric filters and subscription filters can be revised as threat understanding changes. Security Hub, GuardDuty and Detective consume CloudTrail and network telemetry and can surface findings about ElastiCache resources, so sector and strategic threat intelligence can be applied at that layer. However, the service itself provides no threat-intelligence ingestion, no detection content, no effectiveness metrics such as false-positive rates, and no testing harness. Evaluating and refining detection therefore rests entirely on the customer's own detection engineering, red-team or purple-team exercises and intelligence-driven rule updates in the downstream platform. Relying on ElastiCache alone would leave the control unmet.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Anomaly_Detection.html",
+          "rel": "reference",
+          "title": "CloudWatch anomaly detection"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CloudWatchMetrics.html",
+          "rel": "reference",
+          "title": "ElastiCache CloudWatch metrics"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "5e9827d8-6ff7-4e2f-99d7-dd22c28e4302",
+      "status": "partial",
+      "statement": "ElastiCache offers encryption at rest for Redis OSS, Valkey and Memcached clusters, using AWS-managed keys or customer-managed KMS keys, and encryption in transit with TLS. VPC placement, security groups and subnet groups restrict network reachability. The gap is that the service does not let you choose the at-rest cipher or key length: encryption at rest is handled by the provider's KMS-backed mechanism, so you cannot demonstrate that a specific ASD-approved algorithm is in use beyond the KMS key spec you select. In-transit cipher suites are not customer-selectable either; the cluster negotiates from a fixed set. Authentication of clients is optional and, for Redis OSS/Valkey, relies on AUTH tokens or IAM/RBAC rather than mutual TLS, so the 'authenticated' half of the requirement depends on configuration choices you must make and evidence separately.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption-at-rest.html",
+          "rel": "reference",
+          "title": "ElastiCache encryption at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/in-transit-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption (TLS)"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "0505e57a-6a99-457e-aba7-019f8a7998b3",
+      "status": "partial",
+      "statement": "ElastiCache can restrict and encrypt the paths data takes between security domains, but it does not inspect or verify that traffic itself. In-transit encryption (TLS) can be enabled at cache creation for Redis OSS replication groups and for Memcached clusters, and for serverless caches; Redis OSS clusters can additionally require TLS for all client connections. Access can be confined to nominated VPCs, subnets and security groups, with cluster mode and user groups (RBAC) limiting which clients reach which data. Cross-domain flows such as replication to another region, exports to S3, or access from peered or on-premises networks can be constrained by network controls and IAM. What is missing is content inspection: ElastiCache is a managed data store and offers no inline deep packet inspection, proxy or traffic verification. Inspection must be supplied by other services, for example a Network Firewall or gateway load balancer in the path, or VPC traffic mirroring feeding an inspection appliance.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication and access control"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/in-transit-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption (TLS)"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "6d4b2438-cd1f-49d4-b91c-38aeb5ce11a2",
+      "status": "partial",
+      "statement": "ElastiCache supports scheduled automatic backups for Redis OSS and Valkey clusters (a retention window of 1 to 35 days, with 0 disabling them) and on-demand manual backups, both restorable into a new cluster. Restoration is proven only by the customer: the service provides the restore operation and the ability to restore into a separate cluster for testing, but it does not validate restores, report on restore success, or verify backup integrity. There is no documented restore-testing feature and no restore-verification reporting. The customer must schedule periodic test restores, compare data, and record the outcome. Replication groups with Multi-AZ and automatic failover improve availability but are not a backup and do not satisfy this control. Memcached clusters have no backup or restore capability, so the control is not met for that engine.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-automatic.html",
+          "rel": "reference",
+          "title": "Scheduling automatic backups"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups-restoring.html",
+          "rel": "reference",
+          "title": "Restoring from a backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "d04bf087-3ac2-4ff8-aff2-892525a03ae9",
+      "status": "partial",
+      "statement": "ElastiCache itself has no user-level authorisation model for its data plane: access to a cache or cluster is granted to a caller by IAM policy, and once connected, Redis/Valkey or Memcached commands are not individually authorised per user. Least privilege is therefore assembled from several pieces. IAM identity policies and resource policies scope which ElastiCache API actions (CreateCacheCluster, ModifyReplicationGroup, DescribeCacheClusters and so on) a principal may call, and on which resource ARNs, with condition keys for tags and request attributes. ElastiCache also supports resource-level permissions and tag-based conditions for many management actions, so teams can be confined to their own clusters. For data access, AUTH tokens and Redis ACL users (with per-user command and key-pattern rules) provide in-engine restriction, and IAM authentication for Valkey/Redis lets IAM identities map to ACL users. The gap: the service does not enforce per-user least privilege by itself; it depends on the customer writing scoped policies and ACLs, and Memcached offers no in-engine user authorisation at all.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html",
+          "rel": "reference",
+          "title": "Role-based access control with ACLs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.html",
+          "rel": "reference",
+          "title": "Identity and access management for ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "Authenticating with the Redis AUTH command"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticache.html",
+          "rel": "reference",
+          "title": "Actions, resources and condition keys for ElastiCache"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "fd187178-1643-4978-ba4d-07d92d719463",
+      "status": "partial",
+      "statement": "ElastiCache clusters are placed in customer-chosen subnets of a VPC, so zone segmentation is inherited from VPC design: private subnets with no route to an internet gateway or NAT give the cache nodes no internet path at all. Access is then constrained by security groups (or VPC security groups on the cluster) that only permit the application tier's security group on the cache port, and by subnet groups that keep nodes out of public subnets. ElastiCache itself has no public endpoint option and no built-in internet-facing listener, so the deny is structural rather than a toggle. What the service does not do is enforce or monitor the paths: it does not validate that the subnet group is private, does not log accepted or rejected connections, and does not provide flow visibility. Those parts need VPC route table design, AWS Network Firewall or VPC security group rules, and VPC Flow Logs or equivalent monitoring, plus a customer process to review them. Serverless caches use a customer-managed VPC and security groups in the same way.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/SubnetGroups.html",
+          "rel": "reference",
+          "title": "ElastiCache subnet groups and VPCs"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/VPCSecurityGroups.html",
+          "rel": "reference",
+          "title": "ElastiCache security groups"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "For Amazon ElastiCache, the applicable ACSC ISM controls are those the service's own features and the provider's documented options can support: encryption in transit (TLS) and at rest (KMS), authentication and access control (AUTH tokens, IAM, security groups), audit logging (slow/engine logs to CloudWatch Logs), network isolation (VPC, private subnets), backup and recovery (snapshots, Multi-AZ), and patch/maintenance management. ISM control IDs are grouped under cryptographic fundamentals, access control, event logging, network, and business continuity. ElastiCache cannot itself enforce MFA, host-based endpoint hardening, or personnel controls; those remain the organisation's responsibility. No live deployment is asserted.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache encryption in transit and at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logs.html",
+          "rel": "reference",
+          "title": "ElastiCache logging"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Amazon ElastiCache is a managed in-memory data store service offering Redis OSS/Valkey and Memcached engines, used for caching, session stores, leaderboards and pub/sub. Key features include managed clusters with replication and automatic failover, Multi-AZ, read replicas, backup and restore, serverless and node-based options, and scaling. It is commonly paired with EC2, Lambda, RDS/Aurora, ECS/EKS and CloudWatch. Security relies on VPC placement in private subnets, security groups, TLS in transit, at-rest encryption with KMS, AUTH tokens or IAM-based authentication for Redis OSS, and audit logging. It is not internet-facing by design; exposure typically comes from misconfiguration, so network isolation, least privilege and monitoring are essential.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "What is Amazon ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption-transit.html",
+          "rel": "reference",
+          "title": "ElastiCache in-transit encryption (TLS)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/at-rest-encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache at-rest encryption"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html",
+          "rel": "reference",
+          "title": "ElastiCache authentication (AUTH and RBAC)"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/VPCs.html",
+          "rel": "reference",
+          "title": "ElastiCache and Amazon VPC"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Logs.html",
+          "rel": "reference",
+          "title": "ElastiCache logging"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Amazon ElastiCache is covered by the AWS Service Level Agreement for Amazon ElastiCache, which commits to a monthly uptime percentage for each cache engine (Redis/Valkey and Memcached) and provides service credits if that target is missed. That SLA addresses availability of the managed service only. It does not commit to any recovery time objective or recovery point objective, and it does not cover data durability: ElastiCache is an in-memory cache, so the SLA gives no assurance that cached data survives a failure. Disaster recovery is therefore a customer design responsibility, supported by documented features such as Multi-AZ with automatic failover, Redis/Valkey replication groups, and backup and restore. RTO and RPO must be derived by the organisation from those features and tested; the vendor SLA cannot be cited as evidence that a control is met.",
+      "links": [
+        {
+          "href": "https://aws.amazon.com/elasticache/sla/",
+          "rel": "reference",
+          "title": "AWS Service Level Agreement for Amazon ElastiCache"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Replication.html",
+          "rel": "reference",
+          "title": "ElastiCache replication and Multi-AZ"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups.html",
+          "rel": "reference",
+          "title": "ElastiCache backup and restore"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "ElastiCache cost levers: right-size node type and use Reserved Nodes (1 or 3 year) for steady workloads; Serverless for spiky/unpredictable demand; delete idle clusters rather than leaving them running, since there is no stop/pause for provisioned clusters (only Serverless can be paused, and only briefly). Multi-AZ replicas, backups and data transfer add cost. Security implications: deleting clusters destroys in-memory data and can lose snapshot/backup history unless retained; pausing Serverless removes availability; Reserved commitments are financially binding; cost tooling (Cost Explorer, budgets, tags) needs least-privilege IAM and tags must not carry sensitive data. ElastiCache itself does not enforce ISM cost or logging controls.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "Amazon ElastiCache documentation"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/elasticache-serverless.html",
+          "rel": "reference",
+          "title": "ElastiCache Serverless"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/reserved-nodes.html",
+          "rel": "reference",
+          "title": "Reserved nodes"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/backups.html",
+          "rel": "reference",
+          "title": "Backups and snapshots"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/ce-what-is.html",
+          "rel": "reference",
+          "title": "AWS Cost Explorer"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "ElastiCache performance tuning spans node sizing and count, engine choice (Valkey, Redis OSS, Memcached), cluster mode sharding, read replicas, Multi-AZ, parameter groups, and placement. Security implications matter: in-transit and at-rest encryption, AUTH/RBAC, and VPC/subnet group isolation should be enabled before scaling, since some are set at creation. Larger nodes and more replicas widen the blast radius and cost; cluster mode spreads data across shards, so key design affects exposure. Parameter changes such as disabling protected mode or relaxing timeouts weaken safeguards. ElastiCache does not itself enforce ISM controls; it offers capabilities your organisation must configure and assess.",
+      "links": [
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html",
+          "rel": "reference",
+          "title": "Amazon ElastiCache documentation"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/encryption.html",
+          "rel": "reference",
+          "title": "ElastiCache encryption in transit and at rest"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ParameterGroups.html",
+          "rel": "reference",
+          "title": "ElastiCache parameter groups"
+        }
+      ]
+    }
+  }
+}
