@@ -269,8 +269,12 @@ def refresh(provider: str, use_network: bool) -> dict:
         fresh[slug] = committed[slug]
 
     ch = classify(committed_norm, fresh_norm)
+    # Written from the RAW committed map, so an entry the comparison calls
+    # unchanged keeps the exact committed text. Seeding from the normalised view
+    # baked the "(V2)" disambiguators into the map, which then showed up as three
+    # phantom retitles at staging and would have been suffixed again on rebuild.
     (data / "service-titles.candidate.json").write_text(
-        json.dumps(build_candidate(committed_norm, fresh_norm, ch), indent=2, sort_keys=True) + "\n"
+        json.dumps(build_candidate(committed, fresh_norm, ch), indent=2, sort_keys=True) + "\n"
     )
     write_report(
         provider,
