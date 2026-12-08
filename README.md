@@ -61,6 +61,7 @@ scripts/
   check_gate.py                    multi-provider freshness + validity + coverage gate
   refresh_services.py              fetch live service lists, report drift (AWS/Azure/GCP)
   stage_services_if_changed.py     stage a service refresh only when it really changed
+  assess-with-llm.py               LLM-driven security assessment tool (AWS)
 ```
 
 The scaffolds are generated, not hand-authored. Each
@@ -98,7 +99,21 @@ first-party subset.
 | **AWS** | 455 | AWS SDK for Go v2 `service/` tree (one API package per service; the shared non-service `internal` package is excluded). |
 | **Azure** | 300 | Azure SDK for Go `sdk/resourcemanager/` tree (one arm package per Azure service); display names from each arm package README. |
 | **GCP** | 186 | Google API discovery service (`www.googleapis.com/discovery/v1/apis`), filtered to Google Cloud products. |
-| **Kubernetes** | 11 domains / 138 controls | See ["The Kubernetes content (read this)"](#the-kubernetes-content-read-this). |
+|| **Kubernetes** | 11 domains / 138 controls | See ["The Kubernetes content (read this)"](#the-kubernetes-content-read-this). |
+
+## LLM-driven security assessment
+
+In addition to vendor-sourced controls, the repository includes `scripts/assess-with-llm.py`, a reusable tool for generating LLM-based security assessments of cloud services. This tool:
+
+- **Runs 20 security assessment prompts** per service (data encryption, access control, disaster recovery, cost management, etc.) tailored to an Australian water utility's regulatory and operational context
+- **Deduplicates semantically**: uses an LLM to detect when a new control covers the same requirement as an existing one, skipping near-duplicates even if worded differently
+- **Maintains OSCAL schema validity at all times**: validates after every service, guaranteeing a valid output file even if interrupted
+- **Is resumable**: tracks progress in `.assessment-progress.json` and can be safely stopped and restarted
+- **Commits per-service**: each fully assessed service is committed to git with its own message
+
+Controls generated this way carry the source `"LLM-generated security assessment (Australian water utility context)"`, so they are traceable but clearly distinguished from vendor-sourced controls.
+
+See `ASSESSMENT.md` for detailed usage, setup, and limitations. The tool respects a configurable LLM call budget (default 500 calls, covering ~25 fully assessed services).
 
 ## The Kubernetes content (read this)
 
