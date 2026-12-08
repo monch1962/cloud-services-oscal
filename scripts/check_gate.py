@@ -12,6 +12,15 @@ Exits non-zero (for CI) if ANY provider fails ANY check:
      every component carries a non-empty, single-line, URL-free description.
      Inactive for providers with no such map, so the check activates with the data.
   5. VERSION — the scaffold declares the pinned OSCAL version (1.2.3).
+
+Two checks bound the LLM-assessment content (see docs/decisions.md D4):
+  6. ISM-CONTROL-IDS — every ACSC ISM control id cited in an
+     ISM-sourced control-implementation resolves in data/ism/controls.json.
+  7. ISM-PROSE-FREE — no ISM control statement appears verbatim in any
+     scaffold: the ISM is CC BY 4.0, so its ids are cited but its prose stays
+     in data/ism/ (docs/licensing.md rule 1).
+  8. ISM-EXTRACT-FRESH — data/ism/controls.json still matches a fresh extraction
+     from the vendored ISM catalogue.
 """
 
 import importlib.util
@@ -26,6 +35,10 @@ SCHEMA_CACHE = REPO_ROOT / "data" / "oscal_component_schema.json"
 # The OSCAL version every scaffold is validated against. Bump when NIST ships a
 # newer release and the fields change (see the README honest-scaffold note).
 OSCAL_VERSION_PIN = "1.2.3"
+# Vendored ACSC ISM extraction (scripts/extract_ism.py). Used to resolve the ISM
+# control ids an LLM assessment cites, and to prove no ISM prose was copied in.
+ISM_CONTROLS = REPO_ROOT / "data" / "ism" / "controls.json"
+ISM_MIN_PROSE = 60  # shorter strings collide with ordinary English by accident
 
 # provider -> (regenerator script name, scaffold path)
 PROVIDERS = [
@@ -125,8 +138,85 @@ def unique(doc: dict) -> tuple[bool, list[str]]:
     return (not dups, dups)
 
 
+def ism_ids_resolve(doc: dict) -> tuple[bool, list[str]]:
+    """Every ACSC ISM control-id cited must exist in the vendored catalogue.
+
+    An LLM can invent a plausible-looking id. An unresolvable id makes the
+    requirement unverifiable, which is the claim this repository refuses to make,
+    so it fails the gate rather than passing as prose.
+    """
+    if not ISM_CONTROLS.exists():
+        return (True, [])  # nothing vendored: nothing to resolve against
+    known = {c["id"] for c in json.loads(ISM_CONTROLS.read_text())["controls"]}
+    errs = []
+    for comp in doc["component-definition"]["components"]:
+        for ci in comp.get("control-implementations", []):
+            if not str(ci.get("source", "")).startswith("../data/ism/"):
+                continue
+            for req in ci.get("implemented-requirements", []):
+                cid = req.get("control-id", "")
+                if cid not in known:
+                    errs.append(f"{comp['title']!r}: {cid!r} is not an ISM control id")
+    return (not errs, errs)
+
+
+def ism_prose_leak(doc: dict) -> tuple[bool, list[str]]:
+    """No ISM control statement may appear verbatim in a catalogue.
+
+    The ISM catalogue is CC BY 4.0 (attribution, no share-alike) and is vendored
+    under data/ism/ with its NOTICE. Citing identifiers is a fact; copying the
+    statement prose into a component-definition is not what we licensed it for
+    here, and docs/licensing.md rule 1 says the prose stays out. This catches an
+    LLM that regurgitates the control statement it was shown as context.
+    """
+    if not ISM_CONTROLS.exists():
+        return (True, [])
+    body = " ".join(json.dumps(doc, ensure_ascii=False).split()).lower()
+    errs = []
+    for c in json.loads(ISM_CONTROLS.read_text())["controls"]:
+        statement = " ".join((c.get("statement") or "").split()).lower()
+        if len(statement) >= ISM_MIN_PROSE and statement in body:
+            errs.append(f"ISM {c['id']} statement reproduced verbatim")
+    return (not errs, errs)
+
+
+def ism_extract_fresh() -> tuple[bool, list[str]]:
+    """data/ism/controls.json must match a fresh extraction from the vendored ISM.
+
+    The extraction is the id index the other two checks resolve against, so a
+    hand-edited or stale extraction would quietly widen what counts as a valid
+    control id.
+    """
+    if not ISM_CONTROLS.exists():
+        return (True, [])
+    try:
+        mod = _load_module("extract_ism.py")
+    except Exception as e:  # noqa: BLE001 - report, don't crash the gate
+        return (False, [f"extract_ism.py failed to load: {e}"])
+    built = mod.build()
+    committed = json.loads(ISM_CONTROLS.read_text())
+    if built == committed:
+        return (True, [])
+    if built["control-count"] != committed.get("control-count"):
+        return (
+            False,
+            [
+                f"control count {committed.get('control-count')} committed vs "
+                f"{built['control-count']} extracted — run scripts/extract_ism.py"
+            ],
+        )
+    return (False, ["extraction differs from the vendored catalogue — run scripts/extract_ism.py"])
+
+
 def main() -> int:
     ok = True
+
+    ef, eerrs = ism_extract_fresh()
+    print("[ism]")
+    print(f"  extract-fresh  {'PASS' if ef else 'FAIL: ' + '; '.join(eerrs[:2])}")
+    ok = ok and ef
+    print()
+
     for provider, script, rel in PROVIDERS:
         scaffold = REPO_ROOT / rel
         print(f"[{provider}]")
@@ -143,6 +233,20 @@ def main() -> int:
         uq, dups = unique(doc)
         print(f"  unique-titles  {'PASS' if uq else 'FAIL: ' + '; '.join(dups[:3])}")
         ok = ok and uq
+
+        iv, ierrs = ism_ids_resolve(doc)
+        has_ism = iv and any(
+            str(ci.get("source", "")).startswith("../data/ism/")
+            for comp in doc["component-definition"]["components"]
+            for ci in comp.get("control-implementations", [])
+        )
+        if has_ism or not iv:
+            print(f"  ism-control-ids {'PASS' if iv else 'FAIL: ' + '; '.join(ierrs[:3])}")
+            ok = ok and iv
+
+        lv, lerrs = ism_prose_leak(doc)
+        print(f"  ism-prose-free {'PASS' if lv else 'FAIL: ' + '; '.join(lerrs[:3])}")
+        ok = ok and lv
 
         dv, derrs = descriptions(provider, doc)
         if (REPO_ROOT / "data" / provider / "service-descriptions.json").exists():
