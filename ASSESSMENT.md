@@ -35,12 +35,29 @@ scripts/.venv/bin/python scripts/regenerate_aws.py
 scripts/.venv/bin/python scripts/check_gate.py
 ```
 
-Whole catalogue, with a call budget (~1 call per prompt per service; 21 prompts,
-so a 500-call budget covers ~23 services):
+A batch of 50 — the ~102 services that already carry vendor controls are the ones
+worth doing, because an ISM opinion sitting next to Security Hub or Prowler evidence
+can be checked against it. 21 calls each, so roughly 3.5 minutes per service:
 
 ```bash
-scripts/.venv/bin/python scripts/assess-with-llm.py --max-calls 500
+scripts/.venv/bin/python scripts/assess-with-llm.py --require-vendor-controls --limit 50 --max-calls 2000
 ```
+
+Long runs are worth detaching: the calls are sequential, and the run is resumable
+service by service, so a dropped terminal costs nothing but a restart.
+
+```bash
+nohup scripts/.venv/bin/python scripts/assess-with-llm.py --require-vendor-controls --limit 50 --max-calls 2000 > /tmp/assess.log 2>&1 &
+```
+
+Whole catalogue — 455 services, alphabetically, so the obscure tail comes first:
+
+```bash
+scripts/.venv/bin/python scripts/assess-with-llm.py --max-calls 10000
+```
+
+`--limit` counts services attempted in this run; `--max-calls` counts calls
+cumulatively across runs, so a resumed run continues from the budget already spent.
 
 Other flags:
 
@@ -50,6 +67,8 @@ Other flags:
 | `--force` | re-assess services already marked complete |
 | `--commit` | commit each service's result file as it completes |
 | `--only-service TEXT` | substring match on the service title |
+| `--limit N` | assess at most `N` services this run — a run cap, where `--max-calls` is a cumulative budget |
+| `--require-vendor-controls` | only services that already carry a Security Hub or Prowler control-implementation |
 | `--max-calls N` | stop before exceeding `N` cumulative calls |
 
 Progress is tracked in `.assessment-progress.json` (gitignored, runtime state), so
