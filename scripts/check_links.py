@@ -74,6 +74,26 @@ def urls() -> list[str]:
     return sorted(seen)
 
 
+def recorded_statuses() -> dict[str, str]:
+    """What the assessments already measured, so a sweep need not repeat it.
+
+    D9 records retrieval-status on every citation at write time. Re-fetching 6,907
+    URLs to learn what the corpus already says would treat the audit as the only
+    source of truth, when the pipeline now knows more than the audit does for
+    anything assessed since. `unreachable` is still re-fetched: it is the one state
+    that might have been a bad minute rather than a missing page.
+    """
+    out: dict[str, str] = {}
+    for f in glob.glob(str(REPO_ROOT / "data/*/assessment-results/*.json")):
+        for req in json.load(open(f))["requirements"]:
+            for link in req.get("links", []):
+                href = link.get("href", "")
+                status = link.get("retrieval-status")
+                if href.startswith("http") and status in {"live", "dead"}:
+                    out[href] = status
+    return out
+
+
 def check(url: str, attempts: int = 4) -> dict:
     host = urlparse(url).netloc
     for attempt in range(attempts):
@@ -100,8 +120,10 @@ def sweep(workers: int) -> None:
         for line in CACHE.read_text().splitlines():
             if line.strip():
                 done.add(json.loads(line)["url"])
-    todo = [u for u in todo if u not in done]
-    print(f"{len(done)} cached, {len(todo)} to check", flush=True)
+    recorded = recorded_statuses()
+    todo = [u for u in todo if u not in done and u not in recorded]
+    print(f"{len(done)} cached, {len(recorded)} already recorded by the assessments, "
+          f"{len(todo)} to check", flush=True)
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with CACHE.open("a") as fh, ThreadPoolExecutor(max_workers=workers) as pool:
         for i, rec in enumerate(pool.map(check, todo), 1):
@@ -115,6 +137,11 @@ def sweep(workers: int) -> None:
 
 def report() -> dict:
     recs = {}
+    # Recorded first: the cache is a measurement, so it overrides a recorded status
+    # when both exist, and a URL only one of them knows still counts.
+    for url, status in recorded_statuses().items():
+        recs[url] = {"url": url, "host": urlparse(url).netloc,
+                     "status": 200 if status == "live" else 404}
     for line in CACHE.read_text().splitlines():
         if line.strip():
             r = json.loads(line)

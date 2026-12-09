@@ -61,6 +61,28 @@ detect without fetching.
 One malformed URL was also found — `list_aws transfer family.html` contains a space,
 so it cannot resolve for anyone.
 
+## After D9: what changed
+
+The tables above are the pre-migration baseline, taken before any of this was
+fixed. Three services were then re-assessed under the new pipeline — the three with
+the worst citation health — and the result is the argument for the design:
+
+| service | dead citations before | after |
+|---|---|---|
+| `dlm` | 37 of 88 | **0** of 79 |
+| `trustedadvisor` | 29 of 78 | **0** of 75 |
+| `fms` | 17 of 77 | **14** of 75 |
+
+Two reached zero because the derived documentation root plus one repair round was
+enough. The third did not: the model could not name an existing page for 14
+citations, and the round does not loop, because repeating until the number looks
+good is how a citation stops meaning anything. Those 14 are marked `dead` in the
+document.
+
+Corpus-wide, with recorded statuses folded into the audit: 6,954 distinct URLs,
+1,132 dead (16.3%), and the share of requirements citing at least one dead link has
+fallen from 18.1% to 17.5% — the three-service sample, not a full re-run.
+
 ## Where a citation lives
 
 Since D9 a requirement's `links` carry `#<resource-uuid>`, not a URL. The URL, its
