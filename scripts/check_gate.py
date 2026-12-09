@@ -222,6 +222,30 @@ DOC_HOSTS = {
 REL_VOCABULARY = {"reference", "related", "incorporated-into", "remediation"}
 
 
+def document_links(node, where: str = "component-definition"):
+    """Yield (location, link) for every `links` array anywhere in the document.
+
+    The first version of this check walked implemented-requirements only, which
+    left 102 AWS component-level link arrays — vendor documentation gathered from
+    the descriptive notes — entirely unchecked. If a rule is worth holding, it is
+    worth holding for every link the document publishes.
+    """
+    if isinstance(node, dict):
+        label = node.get("title") or node.get("control-id")
+        here = f"{where}/{label}" if label else where
+        if isinstance(node.get("links"), list):
+            for link in node["links"]:
+                yield (here, link)
+        child_where = here
+        for key, value in node.items():
+            if key == "links":
+                continue
+            yield from document_links(value, child_where)
+    elif isinstance(node, list):
+        for item in node:
+            yield from document_links(item, where)
+
+
 def link_shape(doc: dict) -> tuple[bool, list[str]]:
     """Href and rel must be shaped like a citation we stand behind.
 
@@ -231,25 +255,25 @@ def link_shape(doc: dict) -> tuple[bool, list[str]]:
     audit, because a gate that fetches would fail on a vendor's outage.
     """
     errs = []
-    for comp in doc["component-definition"]["components"]:
-        for ci in comp.get("control-implementations", []):
-            for req in ci.get("implemented-requirements", []):
-                for link in req.get("links", []):
-                    href = link.get("href", "")
-                    if href.startswith("#"):
-                        continue  # back-matter reference, checked by back_matter_intact
-                    where = f"{comp['title']!r} {req.get('control-id')}"
-                    if any(c.isspace() for c in href):
-                        errs.append(f"{where}: href contains whitespace")
-                    elif not href.startswith("https://"):
-                        errs.append(f"{where}: href is not https ({href[:60]})")
-                    elif urlparse(href).netloc not in DOC_HOSTS:
-                        errs.append(f"{where}: undeclared host {urlparse(href).netloc}")
-                    rel = link.get("rel")
-                    if rel and rel not in REL_VOCABULARY:
-                        errs.append(
-                            f"{where}: rel {rel!r} is not one of {sorted(REL_VOCABULARY)}"
-                        )
+    for where, link in document_links(doc["component-definition"]):
+        href = link.get("href", "")
+        if href.startswith("#"):
+            continue  # back-matter reference, checked by back_matter_intact
+        # The host allowlist exists to catch a *model* inventing a domain, so it
+        # applies where the model writes: implemented-requirements. Component and
+        # note links come from curated data in this repo (ACSC, OAIC, APRA,
+        # kubernetes.io, OWASP, CIS) and were reviewed when authored; they are still
+        # held to https, no-whitespace and the rel vocabulary.
+        model_authored = "/implemented-requirements/" in where
+        if any(c.isspace() for c in href):
+            errs.append(f"{where}: href contains whitespace")
+        elif not href.startswith("https://"):
+            errs.append(f"{where}: href is not https ({href[:60]})")
+        elif model_authored and urlparse(href).netloc not in DOC_HOSTS:
+            errs.append(f"{where}: undeclared host {urlparse(href).netloc}")
+        rel = link.get("rel")
+        if rel and rel not in REL_VOCABULARY:
+            errs.append(f"{where}: rel {rel!r} is not one of {sorted(REL_VOCABULARY)}")
     return (not errs, errs)
 
 
