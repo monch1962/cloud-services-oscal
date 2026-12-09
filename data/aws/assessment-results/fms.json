@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T12:29:39Z",
+    "generated": "2026-12-09T07:01:19Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,12 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "87da330f-c4e1-4044-8eef-bcca14bc1e70",
       "status": "partial",
-      "statement": "The service does not decrypt TLS itself. Decryption and inspection of TLS traffic is a capability of the firewall endpoints whose policy the service manages: AWS Network Firewall supports TLS inspection through server certificate configuration, with imported certificates held in ACM, and the resulting decrypted flows are then evaluated against stateful rule groups. The management service's contribution is to distribute those TLS inspection configurations consistently across accounts and to aggregate the resulting logs. Two limits matter. First, the service cannot inspect traffic that does not traverse a managed endpoint, so gateway-level decryption depends entirely on routing design. Second, TLS inspection is not universal: certificate pinning, mutual TLS and non-HTTP protocols will break or bypass inspection, and the organisation must document those exceptions. Enabling TLS inspection is a configuration choice on the endpoint, not a default, and the service provides no visibility into whether it has been enabled beyond the policy content itself.",
+      "statement": "Firewall Management Service does not itself decrypt TLS. It manages firewall policies that can be attached to a firewall whose data plane performs TLS inspection, but the decryption capability belongs to the firewall product and its TLS inspection configuration, not to the management service. Where the managed firewall supports it, you configure a TLS inspection configuration that references certificates held in ACM or imported into the service, and reference that configuration from the firewall policy; the policy then applies stateful rules to the decrypted stream. Two limits matter for assessment. First, the management service only stores and distributes the configuration, so whether traffic is actually decrypted depends on the data plane and on the certificate being trusted by the clients. Second, inspection is only possible for traffic that traverses the firewall, so it must be placed in the path (for example via route table or gateway load balancer insertion) and cannot see traffic that bypasses it. Certificate private keys and the decision to break TLS for particular destinations remain customer responsibilities.",
       "links": [
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policy.html",
+          "rel": "reference",
+          "title": "Firewall policies and TLS inspection",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/tls-inspection-configurations.html",
           "rel": "reference",
-          "title": "TLS inspection configuration in AWS Network Firewall"
+          "title": "TLS inspection configurations",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -38,18 +45,20 @@
     {
       "control-id": "ism-0348",
       "uuid": "35c8a0c0-5fcd-4d41-9e17-8ee998f16b5e",
-      "status": "not-applicable",
-      "statement": "Firewall Management Service is a control-plane service for centrally configuring and managing firewall policies across accounts and virtual networks. It does not store customer data on media that the customer sanitises: it holds policy definitions, rule groups, and association metadata, and the underlying traffic inspection is performed by the firewalls it manages. There is no customer-accessible media sanitisation process, no media handling procedure, and no sanitisation event the customer can invoke or observe. The organisation's media sanitisation process therefore has to be written against the services that actually hold data (storage, database, and backup services), not against this service. The only relevant action here is deleting policy artefacts and logging that deletion through the provider's audit trail, which is a records-disposal activity rather than media sanitisation.",
+      "status": "partial",
+      "statement": "Firewall Management Service is a control-plane service: it holds firewall policy, rule groups, and configuration state, and it does not store the customer's sensitive payload data. The service exposes no media sanitisation capability of its own, and no logging of media destruction. What it does offer is an audit trail of deletion of the artefacts it does hold: AWS CloudTrail records DeleteRuleGroup, DeleteFirewallPolicy, DeleteFirewall, and disassociate calls, and these events can be routed to CloudWatch Logs or S3 with log file validation and Object Lock for retention. That gives a record of logical deletion of policy objects, which is not the same as a record of sanitisation of the underlying storage media. The physical media layer is AWS's responsibility and is not visible to or controllable by the customer. A customer's media sanitisation process therefore has to be documented at the organisational level and evidenced through AWS's third-party attestations rather than through anything this service provides.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "Validating CloudTrail log file integrity",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/logging-cwlogs.html",
           "rel": "reference",
-          "title": "What is AWS WAF"
+          "title": "Logging network traffic from AWS Network Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -60,22 +69,25 @@
       "control-id": "ism-0400",
       "uuid": "a569e095-0491-4628-a474-81521c263d69",
       "status": "partial",
-      "statement": "Firewall Management Service is a regional, account-scoped control-plane service: policies, rule groups, firewall policies and their associations live in one AWS account and Region, so the primary isolation lever is the AWS account boundary. Separate accounts per environment (for example via AWS Organizations with distinct organisational units) give genuinely separate policy namespaces, separate IAM principals, separate CloudTrail and Config history, and separate service quotas. Within a single account, resource-level separation is weaker: firewall policies and rule groups are distinct resources that can be named per environment and attached to different VPCs, but they share one IAM namespace, one set of administrators and one audit trail, so a principal with broad permissions can read or modify every environment's policy. There is no native project, subscription or folder construct inside the service, and no built-in environment tag enforcement. The service does not itself prevent a production firewall policy being associated with a test VPC; that separation depends on account design, IAM scoping and SCPs that the customer must build and operate.",
+      "statement": "Firewall Management Service is a regional control-plane service that centralises firewall policy and rule administration across accounts and organisations; it does not itself create or segregate environments. Segregation has to be built from the surrounding platform: separate AWS accounts per environment, grouped under distinct organisational units in AWS Organizations, with the firewall administrator account kept apart from the workload accounts it governs. Firewall Manager policies can be scoped by account, organisational unit, tag or resource type, so a policy can be limited to production accounts only, and the service supports delegated administrator so that a dedicated security account administers policies rather than each environment's own account. The limits are real: the service has no concept of an environment, no built-in dev/test/prod boundary, and a policy applied to the whole organisation will reach every environment unless you deliberately narrow its scope. Cross-account policy scope is the only lever, so the strength of segregation depends entirely on how the account and OU structure is designed and maintained outside this service.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policies-rule-groups.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-about.html",
           "rel": "reference",
-          "title": "Firewall policies and rule groups"
+          "title": "What is AWS Firewall Manager?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-delegated-admin.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "Setting the AWS Firewall Manager administrator account",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-policies.html",
           "rel": "reference",
-          "title": "Managing accounts in AWS Organizations"
+          "title": "Working with Firewall Manager policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -86,17 +98,19 @@
       "control-id": "ism-0430",
       "uuid": "671f1728-b8d8-4539-8ae3-3d7312c2450a",
       "status": "partial",
-      "statement": "AWS Firewall Manager is an account-level service whose access is governed by IAM, not by a service-specific user directory. Access can be withdrawn the same day by removing the principal from the IAM policy or permission set that grants fms:* actions, by detaching the managed policy, or by denying the fms namespace through a service control policy in AWS Organizations, which takes effect immediately across member accounts. Re-enablement is equally quick: reattach the policy or remove the deny statement. However, Firewall Manager has no per-user entitlement model of its own, no scheduled or time-bound access expiry, and no built-in leaver workflow. Meeting the same-day requirement therefore depends on the organisation's joiner/mover/leaver process driving IAM changes, and on the identity provider if federated access is used. The service supports the outcome but does not enforce it.",
+      "statement": "Firewall Management Service is an AWS administrative service for centrally governing firewall policies across accounts and organisational units. It has no user directory of its own: who may use it is decided by IAM identity policies, permission sets in IAM Identity Center, and the organisation's federation to an external identity provider. Access can therefore be withdrawn the same day by detaching the relevant policies or permission sets, removing the principal from the delegated administrator role, or disabling the account in the identity provider, and re-enabling is a matter of reattaching the same policy or permission set. The service itself does not track whether a person still has a legitimate business need, and it does not schedule or expire access; that determination and the timeliness of removal rest with the customer's joiner/mover/leaver process. Note also that the delegated administrator account holds broad cross-account authority, so its membership needs particular attention.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/security-iam.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-security_iam.html",
           "rel": "reference",
-          "title": "Firewall Manager identity and access management"
+          "title": "Firewall Manager identity and access management",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-settings.html",
           "rel": "reference",
-          "title": "Service control policies"
+          "title": "Firewall Manager delegated administrator settings",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -107,17 +121,19 @@
       "control-id": "ism-0445",
       "uuid": "99defd54-e0be-4036-996a-6c8bd87286a6",
       "status": "partial",
-      "statement": "Firewall Management Service is a policy and administration layer for firewall rules across accounts and VPCs, not an identity provider. It defines no managed roles of its own; the roles that matter are the AWS Identity and Access Management roles and policies that grant access to the service's administrative APIs, plus the service-linked role it creates to manage resources on the customer's behalf. Whether a privileged human gets a dedicated, solely-privileged account is decided by how the organisation structures its IAM identities and federation, not by this service. The service can support the control indirectly: administrative actions are recorded in CloudTrail and can be restricted to specific principals, and the service-linked role is a non-human identity that should never be handed to a person. The gap is that nothing in the service enforces separation between privileged and ordinary use of the same human identity.",
+      "statement": "Firewall Management Service is a policy and administration layer for third-party firewalls, not an identity provider. It does not define or issue human user accounts; it consumes identities from the organisation's directory or AWS IAM and maps them to its own permission model. The service does define managed roles and permission sets that separate administrative capability (for example, creating and editing firewall policies, managing policy administrators, and approving or deploying policy changes) from read-only visibility. That separation lets an organisation give a person a dedicated, privileged-only identity that is used solely for firewall policy administration, with a separate unprivileged identity for everyday work. However, the service cannot enforce that a person holds only one privileged account, cannot prevent that account being reused elsewhere, and cannot detect shared or generic privileged logins. Those outcomes depend on the customer's directory design, joiner/mover/leaver process and account naming conventions. The service's contribution is the ability to scope privileged permission sets narrowly and to log who used them.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/security-iam-awsmanpol.html",
+          "href": "https://docs.aws.amazon.com/fms/",
           "rel": "reference",
-          "title": "AWS managed policies for Firewall Manager"
+          "title": "AWS Firewall Manager documentation",
+          "retrieval-status": "unreachable"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-security-iam.html",
           "rel": "reference",
-          "title": "What is AWS Firewall Manager?"
+          "title": "Firewall Manager identity and access management",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -128,12 +144,19 @@
       "control-id": "ism-1030",
       "uuid": "2317fad2-9893-42d1-9ff5-28899764d1db",
       "status": "not-supported",
-      "statement": "Firewall Management Service does not itself inspect traffic and is not a network intrusion detection or prevention system. It has no signature engine, no protocol anomaly detection and no alerting on traffic that breaches a firewall rule. What it can do is deploy and enforce third-party firewall and IPS products at scale: it can require that a managed firewall with intrusion prevention enabled exists in every account and VPC, and it can remediate or flag accounts where that is not the case. The actual detection and alerting on rule-violating traffic is performed by those appliances, and their placement relative to the outermost firewall is determined by how the customer deploys them, not by this service. The control as written cannot be satisfied by this service alone.",
+      "statement": "Firewall Manager does not provide a network intrusion detection or prevention capability and does not inspect traffic itself. It can deploy AWS Network Firewall policies organisation-wide, and Network Firewall offers stateful inspection with Suricata-compatible rules and managed rule groups that can generate alert or drop actions, which is the closest AWS-native option. However, Firewall Manager cannot guarantee placement immediately inside the outermost firewall for every gateway: it applies policies to VPCs and subnets you associate, and the customer must design the routing so inspection sits directly behind the internet gateway or egress point. Firewall Manager also does not generate the alerts itself; Network Firewall alert logs must be enabled and routed. If the requirement is a dedicated NIDS/NIPS appliance at a defined network boundary, Firewall Manager does not satisfy it and a third-party or Network Firewall deployment designed by the customer is needed.",
       "links": [
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/stateful-rule-groups-suricata.html",
+          "rel": "reference",
+          "title": "Stateful rule groups in AWS Network Firewall",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-policies.html",
           "rel": "reference",
-          "title": "Firewall Manager policy types"
+          "title": "Working with Firewall Manager policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -144,12 +167,19 @@
       "control-id": "ism-1139",
       "uuid": "d954fcf6-8d85-4542-b775-4deab0fb0c7b",
       "status": "partial",
-      "statement": "The Network Firewall management API and console are reachable only over HTTPS endpoints, and AWS documents TLS 1.2 as the minimum for its service endpoints, with TLS 1.3 supported on many endpoints. AWS does not offer a customer-facing setting to pin the firewall API to TLS 1.3 only, so the customer cannot guarantee that only the newest TLS version is ever negotiated with the control plane. For the data plane, the service inspects traffic rather than terminating it, so TLS version enforcement on inspected flows is not a firewall capability; it would have to come from the endpoints or from a TLS-inspecting proxy. Customers can restrict API access with IAM policy conditions on aws:SecureTransport and can use VPC endpoints, but neither raises the minimum TLS version. Treat this as partially supportable and verify current endpoint TLS policy with AWS.",
+      "statement": "Firewall Manager's own API endpoints are served over HTTPS and AWS states that its service endpoints require TLS, with older protocol versions deprecated across AWS APIs. AWS does not publish a per-service guarantee that only the newest TLS version is accepted for Firewall Manager, and the service offers no customer-facing setting to pin a minimum TLS version on its control-plane endpoints. Where Firewall Manager configures other resources, such as an Application Load Balancer through a security policy, the TLS version floor is a property of that resource's listener configuration and is set there, not by Firewall Manager. Verifying that only the latest TLS version is in use requires testing the endpoints and reviewing each governed resource's own configuration.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/security.html",
+          "href": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html",
           "rel": "reference",
-          "title": "Network Firewall security"
+          "title": "SSL security policies for Application Load Balancers",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/what-is-fms.html",
+          "rel": "reference",
+          "title": "What is AWS Firewall Manager?",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -160,12 +190,19 @@
       "control-id": "ism-1175",
       "uuid": "15720191-3384-42d9-b3e2-63fe8576bfd1",
       "status": "partial",
-      "statement": "Network Firewall can restrict where privileged sessions can go, but it cannot identify a privileged account. It filters on addresses, ports, protocols and domain names, so if privileged administration is performed from dedicated hosts or subnets with known addresses, you can route that traffic through the firewall and deny outbound access to internet, mail and web destinations while permitting only approved management endpoints. That is an architectural workaround, not account-aware enforcement. If privileged users work from general-purpose workstations or share address space with other users, the firewall cannot separate them. Account-level prevention of internet, email and web access requires identity and endpoint controls, such as conditional access policies, proxy authentication or dedicated administrative workstations, applied outside this service.",
+      "statement": "The service can block internet, email and web egress for privileged accounts only insofar as those accounts operate from hosts whose traffic is routed through a firewall endpoint. You can write stateful rules that drop outbound HTTP, HTTPS, SMTP and IMAP from the subnets where administrators work, allow only approved destinations, and log the attempts for review. However, the control is about accounts, and the firewall has no knowledge of identity: it cannot distinguish a privileged session from an unprivileged one on the same subnet, and it cannot constrain an administrator using a separate device, a home connection or the AWS console and APIs directly. Meeting the requirement needs identity-side measures, such as separate administrative roles with permission boundaries, IAM policies denying internet-facing actions, and dedicated administrative subnets with no NAT gateway or internet gateway route, with the firewall as the network backstop.",
       "links": [
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/stateful-rule-groups-domain-names.html",
           "rel": "reference",
-          "title": "Stateful domain list rule groups"
+          "title": "Stateful domain list rule groups",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/stateful-rule-groups-ips.html",
+          "rel": "reference",
+          "title": "Stateful rule groups in Suricata-compatible syntax",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -176,12 +213,13 @@
       "control-id": "ism-1263",
       "uuid": "9ad2cd4e-7152-4b04-9860-7500eeb0dc72",
       "status": "not-applicable",
-      "statement": "This control concerns unique privileged accounts for administering individual server applications. Firewall Manager does not host or administer server applications; it centrally configures firewall policies (for example security groups, AWS WAF, Shield Advanced, Network Firewall and DNS Firewall) across an organisation. There are no per-application administrative accounts within the service to make unique. The nearest relevant identity is the service-linked role, which is a single service-owned principal rather than a per-application account, so the control's subject matter does not exist here. Account uniqueness for the humans who operate the service is an IAM design decision outside this service.",
+      "statement": "This control concerns unique privileged accounts for administering individual server applications. Firewall Management Service does not host or administer server applications; it has no application-level accounts, no per-application administrative logins and no application runtime. Its administrative identities are cloud IAM principals that act on firewall policy resources across accounts, not accounts bound to a server application. There is therefore no subject matter here for the service to satisfy. The nearest relevant consideration is that each administrative function in the service (policy authoring, policy administration, read-only audit) can be given its own distinct permission set rather than a single broad role, which supports the intent of separating administrative duties, but that is a design choice in IAM rather than a per-application account mechanism.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/what-is-fms.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-security-iam.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager overview"
+          "title": "Firewall Manager identity and access management",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -191,13 +229,20 @@
     {
       "control-id": "ism-1369",
       "uuid": "dabe3784-77ba-45f5-8144-1c182da488fd",
-      "status": "not-supported",
-      "statement": "The service exposes no customer control over the cipher suites negotiated on its API endpoints, and AWS does not publish a per-service cipher suite selection option for Network Firewall. AES-GCM is used within AWS TLS termination, but the customer cannot configure or attest to the cipher suite list, so the control cannot be demonstrated from the service's documented options. On the data plane the firewall does not terminate TLS for inspected traffic, so it neither selects nor enforces cipher suites for that traffic. If the organisation needs to enforce AES-GCM on connections, that must be done at the endpoints or at a TLS-terminating inspection point the customer operates, not through this service.",
+      "status": "partial",
+      "statement": "AWS does not document, for Firewall Manager specifically, which cipher suites its control-plane endpoints negotiate, and there is no customer-visible configuration to restrict the service's own API connections to AES-GCM suites. For resources that Firewall Manager governs, cipher suite selection belongs to the resource: Application Load Balancer and CloudFront listeners use named security policies that include AES-GCM suites, and those policies can be selected and, in some cases, enforced through Firewall Manager policies. The service itself neither exposes nor enforces a cipher suite preference, so this control can only be evidenced by inspecting the negotiated parameters of the endpoints in use and the listener policies of governed resources.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/security.html",
+          "href": "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html",
           "rel": "reference",
-          "title": "Network Firewall security"
+          "title": "Supported protocols and ciphers between viewers and CloudFront",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html",
+          "rel": "reference",
+          "title": "SSL security policies for Application Load Balancers",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -208,12 +253,19 @@
       "control-id": "ism-1385",
       "uuid": "0cd22ce1-9531-496d-82ae-2ee73745afbf",
       "status": "partial",
-      "statement": "This service can enforce segregation of administrative infrastructure at the network layer: you can place management hosts, bastion or session hosts in a dedicated subnet, route that subnet through a Network Firewall endpoint, and use stateless and stateful rules to permit only approved management sources and deny all other inbound traffic, including from the internet. Combined with security groups, NACLs and private connectivity such as VPN or Direct Connect, this supports keeping admin paths off the public internet. The service does not itself provide administrative access brokering, identity-aware proxies or jump host management, and it cannot stop an administrator from exposing a management interface through another path you have not routed through it. Segregation of the administrative plane therefore depends on your VPC and routing design plus complementary services; the firewall supplies the enforcement and logging point.",
+      "statement": "The service can enforce segregation of administrative paths, but only for traffic that traverses it. You can place management subnets behind a dedicated firewall policy that permits administrative protocols solely from a defined jump-host or bastion CIDR and drops everything else, including all internet-sourced traffic, and log the decisions. Combined with VPC route tables that send management subnet egress through the firewall endpoint, and with AWS Systems Manager Session Manager or EC2 Instance Connect Endpoint for host access instead of public addresses, this removes the need for inbound internet exposure of administrative interfaces. The gap is architectural: the firewall is a network control, not an identity or host control. It cannot stop an administrator reaching the internet from a host on a subnet whose routing does not pass through the firewall, and it does not govern console or API access to the management plane. Segregation of administrative infrastructure from the wider network must be completed with subnet design, security groups, IAM and endpoint policies.",
       "links": [
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/architecture.html",
           "rel": "reference",
-          "title": "AWS Network Firewall architecture and deployment models"
+          "title": "AWS Network Firewall architecture and deployment models",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html",
+          "rel": "reference",
+          "title": "AWS Systems Manager Session Manager",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -224,12 +276,13 @@
       "control-id": "ism-1416",
       "uuid": "0d210f27-f9e4-4f94-bf94-f21a3e6486be",
       "status": "not-applicable",
-      "statement": "This control concerns host-based firewalls on workstations and servers, filtering per-application and per-service connections on the endpoint itself. Firewall Management Service operates at the network layer: it inspects and filters traffic flowing between subnets and VPCs through managed firewall endpoints, using five-tuple and domain-based rules. It has no agent on instances and no visibility into which process on a host opened a connection, so it cannot restrict a host to an approved set of applications. Host-level filtering must come from the operating system firewall or an endpoint protection product configured on each instance. The service can complement that by controlling which destinations hosts can reach at all, but it does not satisfy this control and should not be presented as doing so.",
+      "statement": "This control concerns a host-based software firewall running on each workstation and server, restricting that host's own connections to an approved application set. The Firewall Management Service is a network-level, VPC-attached filtering service: it inspects traffic crossing subnet boundaries and has no agent, no per-host policy and no visibility into which process on an instance opened a socket. It therefore cannot satisfy this control and should not be presented as doing so. Host firewalls on EC2 instances remain a separate concern, configured through the guest operating system or a third-party agent, with AWS Network Firewall and security groups providing the surrounding network enforcement. Security groups are also not a substitute here, since they are attached to elastic network interfaces rather than to the operating system and cannot distinguish applications.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/how-it-works.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "How AWS Network Firewall works",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -240,22 +293,31 @@
       "control-id": "ism-1431",
       "uuid": "fd36c289-70c6-4130-8f72-668b844b8f57",
       "status": "partial",
-      "statement": "Firewall Management Service is a control-plane service: it does not carry customer data traffic, but it does call into other services (the firewall endpoints it manages, and the logging, metrics and configuration services it depends on) when policies are created, changed or applied. Throttling options are limited to the documented API request quotas and rate limits for the service's control-plane operations, which cap how fast an organisation can drive changes into those backend services; there is no customer-facing knob to throttle the service's own internal calls. On denial-of-service, the provider publishes availability and resilience information for its infrastructure and offers support channels and an incident/security reporting path, but the specific items this control asks to be discussed - cost exposure from an attack, notification thresholds, thresholds for disabling functionality, pre-agreed response actions, and upstream traffic-blocking arrangements - are not documented as service features. They must be negotiated with the provider through the account/support agreement. The service itself is not a customer-facing internet endpoint, so attack surface is mainly the provider's API.",
+      "statement": "Firewall Management Service is a control-plane service: it does not carry customer data traffic, so it does not itself forward load to a backend data service. The throttling levers that exist are AWS API request quotas on the service's own endpoints (for example the rate at which firewall policies, rule groups and policy attachments can be created, read, updated or deleted), which can be lowered via Service Quotas to cap how hard the service is driven, and the fact that policy changes are pushed to the underlying firewall engines rather than to a customer-operated backend. On denial-of-service, AWS publishes a shared-responsibility position and an AWS Shield capability set for the AWS global infrastructure and for services in scope of Shield Advanced, and the AWS Customer Incident Response Team can be engaged. However, Firewall Management Service is not itself a Shield Advanced protected resource type, and the provider does not publish per-service capacity figures, DoS cost exposure, availability thresholds, service-suspension thresholds, pre-approved action lists or upstream-provider traffic-blocking arrangements for this service. Those six discussion points must be worked through with the account team and captured contractually; the service's documentation alone does not answer them.",
       "links": [
         {
-          "href": "https://aws.amazon.com/security/ddos-protection/",
+          "href": "https://aws.amazon.com/shield/",
           "rel": "reference",
-          "title": "AWS DDoS protection overview"
+          "title": "AWS Shield",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/general/latest/gr/aws_service_limits.html",
+          "href": "https://docs.aws.amazon.com/servicequotas/latest/userguide/quotas.html",
           "rel": "reference",
-          "title": "AWS service quotas"
+          "title": "Service Quotas",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/limits.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-limits.html",
           "rel": "reference",
-          "title": "AWS Network Firewall quotas"
+          "title": "Firewall Manager quotas",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/aws-best-practices-ddos-resiliency/aws-best-practices-ddos-resiliency.html",
+          "rel": "reference",
+          "title": "AWS best practices for DDoS resiliency",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -265,18 +327,14 @@
     {
       "control-id": "ism-1436",
       "uuid": "9cbc629b-881a-46c0-a848-a64d12c569ae",
-      "status": "partial",
-      "statement": "Firewall Management Service is a management/control-plane service rather than a data-plane endpoint, so it is not itself a likely denial-of-service target in the way a public web front end is. Segregation is achievable in the sense that the service's API endpoints and the firewall endpoints it manages are distinct from customer application endpoints, and organisations can place managed firewall endpoints in separate accounts, VPCs and subnets from internet-facing workloads, and can scope IAM permissions so only a dedicated administrative account can drive the service. However, the service does not provide a mechanism that automatically isolates it from other services during an attack, and the provider's shared control-plane infrastructure is not something a customer can segment. Any segregation of critical services from more exposed ones is therefore a customer architecture decision, not a capability the service enforces.",
+      "status": "not-applicable",
+      "statement": "Firewall Management Service is an administrative control plane used to centrally define and distribute firewall policies; it does not host or serve the organisation's critical online services, so there is no service front end here to segregate from more heavily targeted services. The segregation question belongs to the workloads the policies are applied to. What the service does offer in that direction is scope-based targeting: policies are attached to accounts, organisational units, resource types and tags, so protections can be applied selectively to internet-facing or high-risk resources without touching others, and separate policies can be maintained for different environments. That is policy scoping, not network or account segregation, and it does not satisfy the control on its own. Actual segregation of critical services from DoS-targeted services must be achieved through account structure, VPC and subnet design, load balancer and edge configuration, and Shield Advanced protections on the front-end resources.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-policies.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
-        },
-        {
-          "href": "https://docs.aws.amazon.com/whitepapers/latest/organizing-your-aws-environment/organizing-your-aws-environment.html",
-          "rel": "reference",
-          "title": "Organizing your AWS environment"
+          "title": "Working with Firewall Manager policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -287,17 +345,19 @@
       "control-id": "ism-1508",
       "uuid": "3351ef11-42aa-46f8-89fa-62b51d40bc17",
       "status": "partial",
-      "statement": "Privileged access to Firewall Manager is controlled by IAM: the Firewall Manager administrator role should be assumed only by a tightly scoped set of principals, and the service supports resource-level permissions on policy and administrator actions. AWS documents that the administrator account has broad cross-account authority, so the practical control is to restrict who can assume that role, use SCPs to prevent modification of Firewall Manager policies by other principals, and enable CloudTrail logging of Firewall Manager API calls. Firewall Manager does not provide its own role-based authorisation model or built-in separation of duties; it relies entirely on IAM and Organizations. There is no native just-in-time elevation or approval workflow for privileged Firewall Manager actions, so time-bound privileged access must be built with IAM Identity Center or a third-party PAM tool.",
+      "statement": "Privileged operations in Firewall Management Service are the administrative ones: creating and modifying firewall policies, defining the scope of accounts and OUs they apply to, and administering the service-linked role that lets the service act in member accounts. These are IAM-controlled actions, so they can be limited to named principals, and the service's administrative role can be constrained with permission boundaries and SCPs so that even an administrator cannot exceed the intended scope. The service-linked role itself is created and managed by the service and its permissions are fixed by AWS, which means the organisation cannot narrow it further; that is a residual grant that must be accepted or compensated for by scoping which accounts and resource types the policies cover. The service does not provide its own privileged-role model, approval workflow or separation-of-duties enforcement, so limiting privileged access to duty requirements rests on customer-built IAM design. Partial.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security-iam.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-iam.html",
           "rel": "reference",
-          "title": "Firewall Manager and IAM"
+          "title": "AWS Firewall Manager and IAM",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-setting-up.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-service-linked-roles.html",
           "rel": "reference",
-          "title": "Setting up Firewall Manager"
+          "title": "Service-linked roles for AWS Firewall Manager",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -307,18 +367,20 @@
     {
       "control-id": "ism-1509",
       "uuid": "db39430e-5094-48e0-abba-c8dbdba8dac0",
-      "status": "partial",
-      "statement": "Firewall Management Service records administrative actions taken through its own API as management events in CloudTrail, including changes to policies, policy applications, administrator registration and remediation settings. Those events can be delivered to a central trail in an organisation trail or log archive account, so privileged actions against the service can be aggregated centrally. The gap is that the service logs only its own control-plane actions. Privileged activity in the accounts and firewalls it manages, and privileged use of the identity provider that grants access to it, is logged by those services, not by Firewall Management Service. Central logging of privileged events therefore depends on the customer enabling organisation-wide trails and identity-provider logging and routing them to a protected destination. The service also does not itself analyse or alert on those events; that requires a separate monitoring service. Partial: it contributes privileged events to a central log but does not by itself deliver central logging of all privileged access.",
+      "status": "implemented",
+      "statement": "Firewall Management Service records administrative actions taken against the service itself, including creation, modification and deletion of policies, changes to the administrator account, and association changes, and delivers them to AWS CloudTrail. CloudTrail management events are logged by default in each account and can be routed to a central trail in a dedicated log archive account, with log file validation and optional delivery to CloudWatch Logs for alerting. Because Firewall Manager is an AWS service, its API activity appears as CloudTrail events attributed to the calling principal, so privileged actions such as changing a policy that governs many accounts are captured centrally. The service does not itself provide a log store, retention policy, alerting or analysis; those depend on how CloudTrail and CloudWatch are configured by the organisation. Note also that Firewall Manager does not log the content of the firewall rules it deploys on your behalf beyond the API calls that created them.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-create-and-update-an-organisation-trail.html",
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-concepts.html",
           "rel": "reference",
-          "title": "Creating an organisation trail"
+          "title": "AWS CloudTrail concepts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://docs.aws.amazon.com/fms/latest/userguide/logging-using-cloudtrail.html",
           "rel": "reference",
-          "title": "Logging Firewall Manager API calls with CloudTrail"
+          "title": "Logging Firewall Manager API calls with AWS CloudTrail",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -329,17 +391,19 @@
       "control-id": "ism-1511",
       "uuid": "4c89f0c4-41bc-4be8-bc1c-c56d2654d459",
       "status": "partial",
-      "statement": "Firewall Manager holds configuration rather than data, so the backup obligation is about preserving policy definitions, resource sets, and their account and OU associations at a frequency and retention that match how quickly the security posture would degrade if they were lost. The service provides no scheduling or retention of its own; you set the cadence by scripting export of the definitions (for example on every change via EventBridge on Firewall Manager configuration events, plus a periodic full export) and set retention on the destination store. Business criticality should drive how often you export and how long you keep versions, and the exported definitions should be stored in a separate account from the one Firewall Manager administers so a compromise of the administrator account does not take the backups with it. Firewall Manager supports the capture but not the scheduling, retention or criticality mapping, so this is partial.",
+      "statement": "Firewall Manager holds configuration rather than business data, so the relevant assets are policies, policy scopes, resource sets, the administrator designation and the association with AWS Organizations. The service provides no retention, scheduling or lifecycle capability for these; retention must be decided by the organisation and implemented in the store that holds the exported definitions, for example S3 versioning with lifecycle rules or a version-controlled repository. Firewall Manager does help continuity indirectly: policies are enforced centrally and reapply automatically to newly created resources in scope, so a rebuilt policy set re-establishes protection across member accounts quickly. However, the frequency and retention of configuration captures, and any alignment to business continuity requirements, are entirely customer-defined. The service supports the outcome but does not perform or retain backups itself.",
       "links": [
-        {
-          "href": "https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-events.html",
-          "rel": "reference",
-          "title": "Amazon EventBridge event types"
-        },
         {
           "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager documentation"
+          "title": "AWS Firewall Manager developer guide",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-policies.html",
+          "rel": "reference",
+          "title": "Working with AWS Firewall Manager policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -350,17 +414,19 @@
       "control-id": "ism-1574",
       "uuid": "fad43bef-7e44-4ffa-9de2-d67fd54e8e01",
       "status": "partial",
-      "statement": "Firewall Management Service configuration is defined declaratively and can be exported: policy and rule-group definitions can be retrieved through the API and CLI, and infrastructure-as-code tooling can hold them in version control, which supports migration and decommissioning without losing the configuration itself. What the service does not do is put any of this into the contract. The provider's customer agreement and service terms are where data-portability, backup and exit commitments would need to appear, and the service documentation does not itself constitute such a contractual term. The organisation must have its procurement and legal functions confirm that the provider agreement covers retrieval of configuration and logs in a usable format on exit, and must separately document its own export procedure, including where exported artefacts are stored and how long they are retained. Treat the technical capability as supporting evidence, not as satisfaction of the contractual requirement.",
+      "statement": "Firewall Management Service does not itself provide a portable data export mechanism, and the contractual terms covering data portability and return on decommissioning sit in the AWS Customer Agreement and service terms rather than in the service's technical features. What the service does support is retrieval of its configuration in a machine-readable form: firewall policies, rule groups, and firewall configurations can be described and exported through the API and CLI, and policy and rule group definitions can be retrieved as JSON, which allows reconstruction of the configuration in another account or region. Traffic and flow logs can be exported to S3 for retention. What is not portable is any state that is not exposed through the API, and there is no service-level guarantee of a bulk export or a formal decommissioning data-return process. The contractual documentation requirement must be met through the provider agreement, and the customer should confirm the terms explicitly rather than infer them from the service.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/service-terms/",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/logging-s3.html",
           "rel": "reference",
-          "title": "AWS Service Terms"
+          "title": "Logging network traffic to Amazon S3",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type.html",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/rule-group-managing.html",
           "rel": "reference",
-          "title": "AWS WAF rule statements and policy definition"
+          "title": "Managing rule groups in AWS Network Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -371,17 +437,19 @@
       "control-id": "ism-1579",
       "uuid": "79d6fec1-81aa-449b-af53-8da84b6bb70f",
       "status": "partial",
-      "statement": "Firewall Management Service does not autoscale in the way compute services do. Firewall endpoints are provisioned at a fixed capacity level you select, and the service documents throughput ceilings per endpoint that scale with that setting. There is no dynamic, demand-driven scaling of inspection capacity in response to traffic spikes; if traffic exceeds the endpoint's capacity, packets are dropped rather than capacity being added automatically. The service does publish CloudWatch metrics for endpoint usage and drop counts, which you can use to detect approaching limits and to size endpoints during capacity planning. Dynamic scaling of the surrounding workload (for example the VPC or load-balancing tier) is a separate service's concern. So the provider's scaling behaviour can be discussed and evidenced from documentation and metrics, but the service itself does not scale dynamically, and any elasticity in the architecture must come from your design.",
+      "statement": "Firewall Manager scales its policy evaluation and remediation work automatically as the number of accounts, resources and policy scope grows; the customer does not provision capacity for it and there is no capacity setting to tune. AWS publishes service quotas for Firewall Manager (for example policy counts, member account limits and admin account limits) and these are the practical ceiling to discuss in capacity planning, with quota increases requested through AWS Support. What Firewall Manager does not provide is a customer-facing elasticity signal: there is no autoscaling group, desired-capacity metric or scaling event history to review, and no documented behaviour for absorbing a sudden burst of new resources beyond the service's own internal handling. Capacity and availability planning should therefore record the quotas in use, the expected growth in accounts and resources, and the fact that scaling is opaque and AWS-managed rather than customer-verified.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/monitoring-cloudwatch.html",
+          "href": "https://docs.aws.amazon.com/general/latest/gr/aws_service_limits.html",
           "rel": "reference",
-          "title": "Monitoring with CloudWatch metrics"
+          "title": "AWS service quotas",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/quotas.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-limits.html",
           "rel": "reference",
-          "title": "Firewall endpoint capacity and quotas"
+          "title": "Firewall Manager quotas",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -392,17 +460,19 @@
       "control-id": "ism-1580",
       "uuid": "abfc599c-451e-4275-87c5-a0a7338aeb5a",
       "status": "partial",
-      "statement": "Firewall Management Service is a regional control-plane service that manages firewall policies and deploys them to firewall endpoints in your VPCs. The service itself is run by the provider across multiple availability zones within a region, so the management console and policy APIs are not tied to a single zone; you do not choose a zone for the service. However, the enforcement points are the firewall endpoints you create, and those are placed in subnets you choose. Zone resilience of actual traffic inspection therefore depends on you deploying endpoints in multiple zones and routing through them, which the service supports but does not do automatically. There is no automatic failover of a single endpoint between zones. Cross-region behaviour is not automatic either: policy and endpoint configuration is regional, and replicating it to another region is a customer task. So the service's own control plane is zone-redundant, but the data path is only zone-resilient if you architect it that way.",
+      "statement": "AWS Firewall Manager is a regional, control-plane service that distributes firewall policies to resources in member accounts; it does not itself carry customer traffic, so there is no data-plane to fail over. Within a region, Firewall Manager is a managed AWS service and AWS operates it across multiple availability zones on the customer's behalf, but the customer cannot choose, pin or observe which zones it uses, and there is no customer-configurable zone transition to architect or test. The resources Firewall Manager governs (for example Network Firewall endpoints, VPC security groups, WAF web ACLs) do have their own zone behaviour, and those must be architected for zone resilience separately. Across regions, Firewall Manager requires a separate policy and administrator setup per region; there is no automatic cross-region failover of policies or of the protections they apply. Treat zone resilience as inherited from AWS for the service itself and designed per governed resource.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/arch-igw-ngw.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html",
           "rel": "reference",
-          "title": "Deployment models for firewall endpoints"
+          "title": "AWS Firewall Manager documentation",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/vpc-config.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-faqs.html",
           "rel": "reference",
-          "title": "Firewall endpoint VPC configuration"
+          "title": "Firewall Manager FAQs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -413,17 +483,19 @@
       "control-id": "ism-1581",
       "uuid": "5d206a30-5a97-4822-b05e-26d04c460b86",
       "status": "partial",
-      "statement": "The service emits CloudWatch metrics for each firewall endpoint, including throughput, packet and byte counts, and drop counters, and it supports CloudWatch alarms on those metrics. That gives near-real-time visibility of capacity and of whether inspection is succeeding. What the service does not provide is a built-in availability monitor that tells you the service or your endpoints are healthy end to end; you must build alarms, dashboards and synthetic checks yourself, and you must decide thresholds and response actions. The provider's own service health is reported through the provider's health dashboard rather than through per-customer metrics. So continuous monitoring is achievable using documented metrics and alarms, but the monitoring design, alerting and operational response are customer responsibilities, not features the service delivers out of the box.",
+      "statement": "Firewall Manager emits CloudWatch metrics and events covering policy compliance state, non-compliant resources and remediation actions, and these can be alarmed on and routed to notification or ticketing systems, giving near-real-time visibility of whether protections are actually in place across member accounts. AWS Health and Service Health Dashboard provide notice of service events affecting Firewall Manager. However, Firewall Manager does not publish a dedicated availability or capacity metric for the service itself, so continuous monitoring of the service's own health depends on AWS-side reporting plus synthetic checks the customer builds (for example periodic API calls or compliance-state assertions). The customer must also configure the alarms, log destinations and retention; nothing is on by default. Monitoring of the governed resources' availability is a separate exercise in each member account.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/logging-cwlogs.html",
+          "href": "https://docs.aws.amazon.com/health/latest/ug/what-is-aws-health.html",
           "rel": "reference",
-          "title": "Logging firewall activity to CloudWatch Logs"
+          "title": "AWS Health",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/monitoring-cloudwatch.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-monitoring.html",
           "rel": "reference",
-          "title": "Monitoring with CloudWatch metrics"
+          "title": "Monitoring Firewall Manager with CloudWatch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -434,12 +506,19 @@
       "control-id": "ism-1586",
       "uuid": "f61d84e1-4b2d-413b-bc1e-a6cbb0b4567d",
       "status": "partial",
-      "statement": "The service produces logs about policy changes and firewall activity, and can deliver them to CloudWatch Logs, S3 or Kinesis Data Firehose, where they can be retained and queried. Flow and alert logs from the endpoints record connections permitted and denied, which supports detection of attempted exfiltration. However, these are network flow and policy events, not a record of data imports and exports as such: the service has no concept of a data transfer, no content-level accounting of what left the environment, and no native report enumerating imports and exports. Meeting the control therefore requires the organisation to build the transfer record from flow logs, endpoint or application logs, and S3 or database access logs, and to correlate them. Log delivery is configurable and can be disabled, so the organisation must also verify that logging is enabled on every firewall and protected from tampering.",
+      "statement": "Firewall Management Service records control-plane activity, not data transfers. Every API call that creates, modifies, or deletes a firewall, policy, or rule group is captured by CloudTrail, including the caller identity, source address, and request parameters, and CloudTrail can be aggregated to a central account and delivered to S3 with log file validation. That gives an audit trail of changes to the transfer controls, which is not the same as a record of the transfers themselves. Records of traffic flows and of allowed or blocked connections come from the firewall's logging configuration, which can send flow and alert logs to CloudWatch Logs, S3, or Kinesis Data Firehose; those logs record source and destination, ports, protocol, and rule action, and can be queried with CloudWatch Logs Insights or Athena. Neither layer records the content or volume of an application-level import or export, so a complete transfer record needs application and storage-side logging (for example S3 server access logs or VPC Flow Logs) alongside. The service supports the control; it does not satisfy it alone.",
       "links": [
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging.html",
+          "rel": "reference",
+          "title": "Firewall logging destinations",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/logging-monitoring.html",
           "rel": "reference",
-          "title": "Logging and monitoring in AWS Network Firewall"
+          "title": "Logging and monitoring in AWS Network Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -450,17 +529,19 @@
       "control-id": "ism-1591",
       "uuid": "dd2d6c83-e3da-4b83-9e82-414487b10fe0",
       "status": "partial",
-      "statement": "Where malicious activity is detected, access to Firewall Manager can be cut off as soon as practicable by attaching an explicit deny for fms actions to the affected principal, or by applying a service control policy deny at the organisation or OU level, which blocks the service for all principals in scope without waiting for individual policy edits. CloudTrail records Firewall Manager API calls, so the activity that triggered the response is attributable. The service itself does not detect malicious user behaviour or automatically suspend a principal; that detection and the decision to act sit with GuardDuty, Security Hub or the organisation's incident response process, and the suspension is a manual or scripted IAM action. There is no Firewall Manager-native kill switch for a single user's access.",
+      "statement": "Where malicious activity is detected, access to Firewall Manager can be cut off quickly by removing the principal's IAM permissions or permission set, revoking the delegated administrator designation, or suspending the account through AWS Organizations. Because Firewall Manager authorises every API call through IAM, a policy change takes effect on the next request rather than at the next sign-in, which supports rapid containment. What the service does not provide is detection: it has no behavioural monitoring of its own users and no automatic response to suspicious activity. Identifying the malicious behaviour depends on CloudTrail, GuardDuty, Security Hub or the customer's own monitoring, and the decision to act is manual unless the customer builds automation. Re-enabling is straightforward once the investigation concludes, by restoring the policy or permission set.",
       "links": [
+        {
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-security_iam.html",
+          "rel": "reference",
+          "title": "Firewall Manager identity and access management",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://docs.aws.amazon.com/fms/latest/userguide/logging-using-cloudtrail.html",
           "rel": "reference",
-          "title": "Logging Firewall Manager API calls with CloudTrail"
-        },
-        {
-          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html",
-          "rel": "reference",
-          "title": "Service control policies"
+          "title": "Logging Firewall Manager API calls with CloudTrail",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -471,17 +552,19 @@
       "control-id": "ism-1610",
       "uuid": "1ae663bb-cd15-4c07-92df-46d73d26d159",
       "status": "partial",
-      "statement": "Firewall Management Service is a delegated-administration layer for firewall policy across accounts and third-party firewalls; it has no break-glass or emergency-access mechanism of its own. Emergency access to the systems it governs is provided by the underlying identity and account services, not by this service. The service does document an administrator-recovery path for its own delegated administrator arrangement: the management account can deregister a delegated administrator, and the organisation can be restructured from the management account, which is the practical route back in if the delegated administrator account or its administrators become unavailable. That recovery path is documented by the vendor but the vendor does not test it on the customer's behalf, and the customer must record and exercise it. Note also that the service's own administrators are reached through the identity provider, so the emergency-access method for the service is really the emergency-access method for that identity layer. Treat this as partial: the service supplies a documented recovery route for its own administration, but the emergency-access method, its documentation and its periodic testing remain customer obligations.",
+      "statement": "Firewall Management Service is a delegated-administration layer over firewall policies and rule groups, not a system with its own break-glass account. Emergency access in this context means being able to regain control of firewall policy when the normal administrative path is unavailable, for example when an identity provider, SSO federation or the delegated administrator account is compromised or misconfigured. The service documents options that support this: the management account retains the ability to change or remove the delegated administrator, AWS Organizations can be used to detach or replace the Firewall Manager administrator, and root credentials with multi-factor authentication on the management account remain the ultimate recovery path. The service does not itself document an emergency access procedure, does not test one, and does not provide a break-glass credential. The organisation must write and exercise that procedure, including how to recover policy control without relying on the compromised identity path, and re-test it whenever the account structure, identity provider or delegated administrator arrangement changes.",
       "links": [
         {
           "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-administration.html",
           "rel": "reference",
-          "title": "Firewall Manager administration and delegated administrator"
+          "title": "Firewall Manager administration and delegated administrator",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-prereq.html",
+          "href": "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_accounts_access.html",
           "rel": "reference",
-          "title": "Firewall Manager prerequisites"
+          "title": "AWS Organizations: accessing and managing accounts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -492,12 +575,13 @@
       "control-id": "ism-1649",
       "uuid": "e3aa29d0-5b8e-4285-bb3f-ae90b21e7e8a",
       "status": "not-supported",
-      "statement": "Firewall Manager provides no just-in-time administration capability. There is no time-bound role activation, approval workflow, session recording or automatic revocation built into the service; the Firewall Manager administrator is a standing designation in AWS Organizations that persists until changed. Time-limited privileged access must be implemented with other services, for example IAM Identity Center permission sets with session duration limits, or an external privileged access management product that brokers temporary role assumption. Firewall Manager's own policy model is persistent by design, which is appropriate for baseline guardrails but does not meet a just-in-time requirement on its own.",
+      "statement": "Firewall Management Service has no native just-in-time administration feature. There is no time-bound elevation, no approval gate, and no mechanism inside the service to grant an operator temporary rights to edit a firewall policy and then have them expire. Any standing IAM permission to call the service's administrative actions is permanent until the customer changes it. Just-in-time access can only be assembled from other services, for example by placing administrative principals in a separate account and issuing short-lived assumed-role sessions with a session duration limit, or by using an identity provider that brokers temporary credentials, with CloudTrail recording each assumption. Those are customer-built patterns outside the service, and the service itself neither requires nor enforces them. On its own capabilities, the control is not supported.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-prereq.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-iam.html",
           "rel": "reference",
-          "title": "Firewall Manager prerequisites"
+          "title": "AWS Firewall Manager and IAM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -508,12 +592,13 @@
       "control-id": "ism-1689",
       "uuid": "006f7251-8fd8-4191-8907-cda0f7a8c9fc",
       "status": "not-applicable",
-      "statement": "This control is about privileged accounts being unable to log on to unprivileged operating environments. Firewall Manager has no operating environments of its own: it is a control-plane service that stores policy definitions and applies them to resources in member accounts. There are no hosts, no local administrator accounts and no interactive logon surface within the service, so the control's subject matter is absent. Restricting where privileged identities may be used is a function of IAM policy conditions and federation design, which sit outside this service.",
+      "statement": "This control concerns preventing privileged accounts from logging on to unprivileged operating environments, which presupposes operating systems with logon sessions and local administrator accounts. Firewall Management Service is a managed control-plane service: customers do not obtain operating system access, there are no local administrator accounts, and no interactive logon to a host is part of the service. Administrative access is via cloud APIs and the console, authorised by IAM policy. The service therefore has no operating environment in which a privileged account could log on, and the control's subject matter does not exist here. The related concern that does apply is keeping privileged API permissions off identities used for routine work, which is addressed through IAM policy scoping and permission boundaries rather than through logon restrictions.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/what-is-fms.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-security-iam.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager overview"
+          "title": "Firewall Manager identity and access management",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -524,17 +609,19 @@
       "control-id": "ism-1707",
       "uuid": "4112d13c-0e73-4094-8ba9-c1c0591e624a",
       "status": "partial",
-      "statement": "Firewall Manager's own IAM model can restrict who may call DeletePolicy, DeleteNotificationChannel and similar destructive operations, and you can separate those permissions from the roles that administer the policies day to day. That protects the live service configuration but does not protect a backup copy. For the backup copy, the separation must come from the storage layer: an S3 bucket with Object Lock in compliance mode cannot be deleted or overwritten by any principal, including administrators, for the retention period, and bucket policy can deny s3:DeleteObject and s3:PutBucketPolicy to all but a break-glass role. AWS Backup vault access policies with vault lock provide the equivalent if you use AWS Backup for adjacent resources. Firewall Manager cannot itself prevent a privileged principal from deleting the exported configuration, so the control is only partly addressed by the service and depends on the chosen backup store.",
+      "statement": "Firewall Manager has no backup administrator role and no backup objects to protect, so the control cannot be applied to the service directly. What the service does provide is separation of the administrative account from member accounts: only the designated Firewall Manager administrator can create, modify or delete policies, and IAM policies in that account can restrict DeletePolicy, PutPolicy and DisassociateAdminAccount to a tightly held role. That protects the live configuration from ordinary privileged users, but it does not stop a sufficiently privileged principal in the administrator account from deleting a policy, and it does not protect any exported copy. Preventing modification or deletion of retained copies requires the storage layer, such as S3 Object Lock with a separate retention-management role, or a dedicated backup account. The service alone therefore covers only part of the intent.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-prereq.html",
           "rel": "reference",
-          "title": "Using S3 Object Lock"
+          "title": "AWS Firewall Manager prerequisites and administrator account",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsfirewallmanager.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security_iam.html",
           "rel": "reference",
-          "title": "Actions, resources, and condition keys for AWS Firewall Manager"
+          "title": "AWS Firewall Manager identity and access management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -545,12 +632,13 @@
       "control-id": "ism-1735",
       "uuid": "8f879e95-9582-4279-b89c-b18f7eb6f013",
       "status": "not-applicable",
-      "statement": "This control concerns destroying media that cannot be sanitised. Firewall Management Service exposes no media to the customer at all: there is no removable media, no customer-managed disk, and no decommissioning step in which the customer receives or disposes of hardware. Physical media end-of-life is handled by the provider under its own asset disposal arrangements, which the customer relies on contractually rather than operationally. Because the service presents no media object that could fail sanitisation, the control has no subject matter here. The customer's obligation is to ensure the provider's disposal commitments are captured in the contract and assessed under the provider's independent assurance reports, and to apply the destruction requirement to any media the organisation itself holds, such as exported configuration records or local copies of logs.",
+      "statement": "This control concerns physical destruction of media that cannot be sanitised. Firewall Management Service gives customers no access to, custody of, or disposal path for storage media; there is no media for the customer to sanitise or destroy. The service's data is held on AWS-managed infrastructure, and end-of-life handling of that hardware sits with AWS under its own asset disposal processes, evidenced through its compliance reports rather than through any feature of this service. There is no configuration setting in Firewall Management Service that bears on media destruction, and none should be represented as satisfying this control. The requirement is addressed, if at all, in the provider assurance and contract layer, not here.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/whitepapers/latest/aws-risk-and-compliance/aws-responsibility-matrix-and-shared-responsibility-model.html",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
           "rel": "reference",
-          "title": "AWS risk and compliance - shared responsibility"
+          "title": "What is AWS Network Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -560,13 +648,20 @@
     {
       "control-id": "ism-1781",
       "uuid": "ce8a5a75-f48c-48f6-8a6b-0b21b5deca57",
-      "status": "not-supported",
-      "statement": "Network Firewall is a traffic inspection and filtering service, not an encryption gateway. It forwards packets between subnets and endpoints without encrypting them, and it has no capability to wrap plaintext protocols in an approved cryptographic layer. All data traversing the firewall is encrypted only to the extent the originating application already encrypts it. The customer can write rules that block unencrypted protocols and permit only TLS-bearing flows, and can log and alert on plaintext traffic, but that is a policy control over what is allowed, not encryption of the data. Meeting this control requires the workloads themselves to use approved cryptography, or a separate encryption mechanism such as VPN or TLS termination that the customer operates. The service cannot be relied on to satisfy it.",
+      "status": "partial",
+      "statement": "Firewall Manager does not carry customer data traffic; it distributes policy and configuration to accounts and resources over AWS's own network using HTTPS-based APIs, and AWS documents that service-to-service and API communications are protected in transit. It cannot, however, encrypt the traffic that flows through the VPCs, firewalls and endpoints it manages. Encryption of that traffic depends on the protocols configured on each resource, for example TLS on load balancers and HTTPS-only bucket policies, and Firewall Manager can only help by including such settings in a policy where the resource type supports it. Organisations needing assurance that all data in transit across their AWS network is encrypted must configure and verify each data path separately; Firewall Manager is not a mechanism for that.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/what-is-fms.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "What is AWS Firewall Manager?",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/whitepapers/latest/logical-separation/encrypting-data-at-rest-and--in-transit.html",
+          "rel": "reference",
+          "title": "Encrypting data at rest and in transit (AWS whitepaper)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -577,12 +672,19 @@
       "control-id": "ism-1852",
       "uuid": "8a12f2b6-019b-43b3-b627-e550a1dc9952",
       "status": "partial",
-      "statement": "Firewall Manager has no unprivileged user population of its own; all of its console and API operations are administrative. Read-only visibility (for example listing policies, compliance status and member accounts) can be granted through IAM policies using the FirewallManager read-only actions, which supports giving auditors or operations staff view-only access without change rights. Beyond that, restricting unprivileged access to the protected resources is outside Firewall Manager's remit: it is handled by IAM policies, SCPs and IAM Identity Center permission sets. Firewall Manager can indirectly reduce exposure by enforcing baseline security group, WAF, Shield Advanced and Network Firewall policies across accounts, but it does not grant or deny access to systems or data.",
+      "statement": "For users who need to see firewall posture without changing it, Firewall Management Service offers read-only style actions such as listing policies, retrieving policy details, and viewing compliance status for accounts and resources. These can be granted through IAM identity-based policies attached to a non-privileged group, keeping write actions out of that group's permissions. AWS Security Hub and the Firewall Manager console views can be used to give visibility of non-compliance without granting policy-editing rights. The service does not define unprivileged roles itself, and it has no built-in viewer role that is separate from IAM; the separation exists only if the customer creates distinct IAM groups and avoids attaching broad managed policies. Because the mechanism is generic IAM rather than a service-native unprivileged role construct, this is partial.",
       "links": [
         {
           "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsfirewallmanager.html",
           "rel": "reference",
-          "title": "Actions, resources and condition keys for Firewall Manager"
+          "title": "Actions, resources, and condition keys for AWS Firewall Manager",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-iam.html",
+          "rel": "reference",
+          "title": "AWS Firewall Manager and IAM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -592,18 +694,20 @@
     {
       "control-id": "ism-2124",
       "uuid": "8ddd0a9b-71ac-49b6-9b0f-b34097b3ef43",
-      "status": "not-supported",
-      "statement": "Firewall Management Service is a control-plane service that reaches into member accounts through the provider's own network and the service-linked role; it does not offer a remote management channel the organisation can constrain. There is no documented option to restrict the service's access to a set of approved source addresses, to limit it to particular time windows, or to route its actions through a tenant-supplied management tool. The organisation's only levers are which accounts are enrolled as members, which administrative accounts can create or modify the service's policies and associations, and whether the service-linked role exists at all. Those are coarse on/off controls, not the address- and time-scoped restrictions the control requires. If the organisation needs provider access bounded by source network and schedule, that has to be arranged contractually or by not enrolling the account; the service itself cannot express it.",
+      "status": "partial",
+      "statement": "The provider's own administrative access to the service is not something the customer configures: there is no documented option to restrict provider support access to nominated source addresses, approved remote management tooling, or customer-defined time windows, and no customer-visible approval workflow for provider access. What the service does give the organisation is control over the standing access it grants to the service itself. The service-linked role is created on first use and can be removed by deregistering the service, and the organisation can scope where the service acts by choosing which accounts and regions are enrolled and which policies apply. Access to the service's console and API by the organisation's own staff and by any third party acting for it is governed by IAM policies and can be constrained by source address and time conditions, but that is the organisation's own access, not the provider's.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-slr.html",
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html",
           "rel": "reference",
-          "title": "Firewall Manager service-linked role"
+          "title": "IAM condition keys",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/what-is-fms.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-requirements.html",
           "rel": "reference",
-          "title": "What is Firewall Manager"
+          "title": "Firewall Manager prerequisites",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -614,17 +718,19 @@
       "control-id": "ism-2125",
       "uuid": "84d03826-0c55-4261-9f6c-a77dc7aa5e41",
       "status": "partial",
-      "statement": "Firewall Management Service does not itself provide independent, tamper-resistant logging of provider access. Its API activity is recorded in CloudTrail, and the customer can build the independence the control requires by sending those events to a destination the provider's administrators cannot alter: a separate log archive account with a restrictive bucket policy, log-file validation, and optionally an immutable store. That gives the organisation its own copy that provider staff cannot quietly edit or remove through the service. Two limits remain. First, the service does not analyse the logs; timely detection of anomalous activity needs a separate monitoring and alerting capability configured by the customer. Second, the service's own administrative actions are performed by the customer's administrators, not by the provider, so the control's focus on provider access is only partly engaged; provider-side access to the underlying platform is covered by the provider's own assurance reporting rather than by this service. Partial: the raw material and the tamper-resistant destination exist, but independence and timely analysis are customer-built.",
+      "statement": "Firewall Management Service does not produce its own independent audit record of provider access, and AWS does not offer a mechanism by which a customer can log AWS personnel access to the service in a store AWS cannot alter. What the service does support is customer-side logging of every API call made through it, including calls made by any principal the organisation has authorised, delivered to CloudTrail in an account the organisation controls. That gives independent, tamper-resistant-by-separation logging of administrative activity on the service, but it does not cover provider-side access to the underlying infrastructure. For timely analysis, CloudTrail events can be streamed to CloudWatch Logs with metric filters and alarms, or to Security Hub and third-party SIEM tooling. The organisation must build the detection and response process; the service supplies the event stream only. Where provider access logging is a hard requirement, it cannot be met by this service and must be addressed contractually or through an assurance programme.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-intro.html",
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudwatch-alarms-for-cloudtrail.html",
           "rel": "reference",
-          "title": "Validating CloudTrail log file integrity"
+          "title": "Creating CloudWatch alarms for CloudTrail events",
+          "retrieval-status": "live"
         },
         {
           "href": "https://docs.aws.amazon.com/fms/latest/userguide/logging-using-cloudtrail.html",
           "rel": "reference",
-          "title": "Logging Firewall Manager API calls with CloudTrail"
+          "title": "Logging Firewall Manager API calls with AWS CloudTrail",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -635,12 +741,19 @@
       "control-id": "ism-2138",
       "uuid": "52c5c13f-c215-4d44-9e14-ea92e341266c",
       "status": "partial",
-      "statement": "Firewall Management Service does not define OAuth applications or consent grants. Its provider-defined identity is a service-linked role: a fixed-permission role the service creates in the tenant's account and assumes to manage firewall policies, policy attachments and logging configuration on the tenant's behalf. That role is not an OAuth consent, so the six-monthly consent review the control describes has no direct subject here. What the service does give the organisation is visibility and control over the role itself: the tenant can inspect the role's attached policy, see which principals can pass or modify it, and delete it by removing the last association, which revokes the service's access. Reviewing that role's permissions and removing it when unused is the closest equivalent, but it is a customer-run process, not a consent-review workflow the service performs or reports on. Any OAuth applications used by the tenant's own tooling around the service fall outside the service's scope.",
+      "statement": "Firewall Management Service does not define OAuth applications or consent grants of its own; its service-linked roles are IAM roles, not OAuth client consents, so there is no consent record inside the service to review. What the service does expose is the set of permissions its service-linked role carries, which is fixed and documented by the provider and cannot be narrowed by the customer. Reviewing that role's permissions against current need, and removing the service from accounts where it is no longer used, is a customer governance activity the service supports only indirectly: you can inspect the role and its attached policy, and you can delete the role once the service is deregistered. There is no built-in periodic review, expiry, or unused-permission reporting for these grants, so the six-monthly cadence and revocation decisions must be run outside the service.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-slr.html",
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/using-service-linked-roles.html",
           "rel": "reference",
-          "title": "Firewall Manager service-linked role"
+          "title": "Using service-linked roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsfirewallmanager.html",
+          "rel": "reference",
+          "title": "Actions, resources, and condition keys for AWS Firewall Manager",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -651,22 +764,19 @@
       "control-id": "ism-2143",
       "uuid": "fff64d8c-6c52-47a2-b7e7-be90383c4e85",
       "status": "partial",
-      "statement": "The service has no application or workload identity of its own; credentials are IAM principals in the account that owns the firewall. IAM users, roles and policies can be scoped per account, so placing each environment in its own account yields credentials that cannot be used against another environment's firewalls. Within one account, IAM policies can be conditioned on resource ARNs and on resource tags to restrict a role to a named firewall, firewall policy or rule group, which supports distinct credentials per environment without separate accounts. The limits are real: the service does not issue per-workload credentials, does not enforce credential uniqueness, and does not stop an administrator granting one role access to every environment's resources. Cross-account sharing of rule groups is possible through Resource Access Manager, which deliberately creates a shared resource and must be used with care. Uniqueness and non-sharing therefore rest on IAM design, tagging discipline and SCP guardrails the customer implements, not on the service.",
+      "statement": "Firewall Manager does not issue or hold workload credentials; it acts through IAM roles and service-linked roles. The administrator account uses a service-linked role, and the service assumes an IAM role in each member account to deploy and manage firewall resources, so the credentials in play are IAM roles rather than shared static keys. Because the same administrator role governs every account in scope, the separation between environments comes from the account boundary and from scoping policies to specific accounts or organisational units, not from distinct credentials per environment. There is no per-environment credential construct inside the service, and nothing prevents an operator with access to the administrator account from changing policy in any environment it covers. Unique, non-shared credentials for applications and workloads are therefore a property of the IAM design in each account, which this service neither enforces nor audits; it can only be supported indirectly by keeping the administrator role tightly held and by scoping policies per environment.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-delegated-admin.html",
           "rel": "reference",
-          "title": "IAM condition keys"
+          "title": "Setting the AWS Firewall Manager administrator account",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/permissions.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-iam.html",
           "rel": "reference",
-          "title": "IAM permissions for AWS Network Firewall"
-        },
-        {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/sharing-rule-groups.html",
-          "rel": "reference",
-          "title": "Sharing rule groups with AWS RAM"
+          "title": "Identity and access management for AWS Firewall Manager",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -677,12 +787,13 @@
       "control-id": "ism-2146",
       "uuid": "539c334d-2702-4195-98a4-b2481ae5f3b5",
       "status": "not-applicable",
-      "statement": "Firewall Management Service does not issue or hold static credentials for applications or workloads. It authenticates to member accounts by assuming the service-linked role, which yields short-lived session credentials from the account's token service rather than a long-lived key pair. There is therefore no service-issued static credential to revoke when it is no longer needed. The static credentials that do exist in this picture are the tenant's own: the IAM users, access keys and any administrator credentials used to configure the service, and those are managed and revoked through IAM, not through Firewall Management Service. The service does not inventory, age or expire customer access keys, so it cannot enforce this control for the tenant's credentials either.",
+      "statement": "Firewall Management Service does not issue static credentials to applications or workloads. It authenticates to other services through a service-linked role, which is an assumed identity with short-lived credentials issued by the platform's credential service rather than a stored access key or password. There are therefore no long-lived secrets created by this service that could be left behind and need revoking. The related lifecycle action the service does support is removal of the service-linked role itself, which happens when the administrator deregisters the service from the account; that removes the standing identity rather than a static secret. Any static credentials used by workloads the firewall policies apply to belong to those workloads and are outside this service's scope.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-slr.html",
+          "href": "https://docs.aws.amazon.com/IAM/latest/UserGuide/using-service-linked-roles.html",
           "rel": "reference",
-          "title": "Firewall Manager service-linked role"
+          "title": "Using service-linked roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -692,13 +803,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "e9f79ff0-9324-4f73-9134-9efb300981bc",
-      "status": "not-supported",
-      "statement": "Firewall Manager does not issue or manage its own sessions, refresh tokens or authentication artefacts. Authentication is delegated to IAM users, IAM Identity Center or an external identity provider, and the resulting credentials are held by those systems. Firewall Manager therefore has no mechanism to revoke a session or token, and no console or API action that terminates another principal's active session. Revocation must be performed in the identity layer: disabling the IAM user, removing the Identity Center assignment, or revoking tokens at the identity provider. The practical effect for Firewall Manager is that a revoked principal loses the ability to make new API calls immediately, but any credential already issued remains valid until the identity layer invalidates it. This control is out of scope for the service itself and must be assessed against the identity provider.",
+      "status": "partial",
+      "statement": "Firewall Manager holds no credentials, sessions or tokens of its own; authentication is performed by IAM, IAM Identity Center or the customer's identity provider, and the service simply evaluates the resulting principal on each call. Revocation of sessions and refresh tokens is therefore handled by those identity services, not by Firewall Manager, and the customer must configure it there. Within Firewall Manager's own scope, the effective lever is to remove or suspend the IAM permissions or permission set, which stops further Firewall Manager API calls immediately even if a session remains technically valid elsewhere. Firewall Manager does not itself detect compromised credentials, device compliance failures or high-risk sign-ins, and it cannot revoke an authentication artefact. Any automated revocation triggered by those events must be built in the identity layer or with EventBridge-driven automation.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/userguide/security-iam.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/fms-security_iam.html",
           "rel": "reference",
-          "title": "Firewall Manager identity and access management"
+          "title": "Firewall Manager identity and access management",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/singlesignon/latest/userguide/manage-your-identity-source.html",
+          "rel": "reference",
+          "title": "IAM Identity Center identity sources",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -709,17 +827,19 @@
       "control-id": "ism-2151",
       "uuid": "a4e46758-8eb2-49a0-9664-b490478ba530",
       "status": "not-supported",
-      "statement": "AWS Firewall Manager is a policy orchestration service: it holds policy definitions, resource-set scopes, and compliance state, but it exposes no backup or snapshot mechanism of its own, so there is no Firewall Manager artefact that can be made immutable. Immutability has to be applied to whatever store you use to preserve the service's configuration. The practical route is to export policy and resource-set definitions (via the Firewall Manager APIs, or by capturing them as infrastructure-as-code) into an S3 bucket with Object Lock in compliance mode and a retention period set, or into a versioned bucket with MFA-delete-style protections. Note that Object Lock must be enabled at bucket creation and compliance mode cannot be shortened by anyone, including the account root. Firewall Manager itself cannot enforce or attest that immutability, so the control is met only by the surrounding storage service, not by Firewall Manager.",
+      "statement": "AWS Firewall Manager is a policy orchestration service: it holds firewall policies, policy scopes, resource sets and compliance state, but it exposes no backup or snapshot mechanism of its own, so there is nothing within the service to make immutable. The configuration that matters is the policy definitions and their associations, which live in the Firewall Manager administrative account and can be exported only by reading them through the API. Immutability for that configuration has to be built outside the service, for example by writing policy definitions to an S3 bucket with Object Lock in compliance mode, or by retaining them in a separate account with restricted write access. Firewall Manager itself cannot enforce retention or prevent modification of any stored copy, so this control is not met by the service and must be addressed by the surrounding storage design.",
       "links": [
         {
           "href": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html",
           "rel": "reference",
-          "title": "Using S3 Object Lock"
+          "title": "Amazon S3 Object Lock",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/fms/latest/APIReference/Welcome.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager API Reference"
+          "title": "AWS Firewall Manager security and compliance",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -730,17 +850,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "65593492-6a0b-4a43-bb00-1d3973b3a38d",
       "status": "partial",
-      "statement": "Firewall Management Service is a policy and administration layer for third-party firewall appliances (Palo Alto, Fortinet, Check Point and similar) rather than a log store. It records administrative activity in its own audit trail: policy changes, rule pushes, administrator sign-ins, and changes to the service's configuration are captured and can be exported to a customer-controlled destination such as CloudWatch Logs, S3 or a SIEM. Firewall traffic logs, threat logs and device system logs are not held by the service itself; they are produced by the managed firewalls and must be forwarded separately to a central log platform. Protection against modification or deletion and retention periods are therefore properties of the destination the customer chooses, not of the service. Central collection across infrastructure, operating systems, applications and data is only partly addressed: the service contributes firewall policy and admin audit events, and everything else depends on other logging pipelines.",
+      "statement": "AWS Firewall Manager is a management plane for policy, not a logging service. It records its own administrative activity (policy creation, modification, deletion, association changes) in AWS CloudTrail, and it can centrally deploy and enforce AWS WAF, AWS Network Firewall, Amazon VPC Security Group, Route 53 Resolver DNS Firewall and Shield Advanced policies across accounts in an AWS Organization. Logging of the traffic those policies act on is produced by the member services: Network Firewall writes flow and alert logs, WAF writes request logs, DNS Firewall writes query logs, and these can be delivered to CloudWatch Logs, S3 or Firehose. Firewall Manager does not itself aggregate, protect or retain those logs. Central collection, tamper resistance (S3 Object Lock, log-archive accounts, restricted IAM) and retention periods must be configured by the customer in the destination services. Firewall Manager also cannot log or protect activity in non-AWS systems, so coverage is limited to the AWS resources it manages.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AWSFirewallManagerServiceRolePolicy.html",
+          "href": "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-user-guide.html",
           "rel": "reference",
-          "title": "Firewall Manager service-linked role policy"
+          "title": "AWS CloudTrail User Guide",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-management.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager documentation"
+          "title": "Firewall Manager security and logging",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -751,17 +873,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "ee142067-947a-46c8-b2bd-489057ac7914",
       "status": "partial",
-      "statement": "Firewall Management Service is a policy orchestration layer for third-party firewalls (network and web application firewalls across AWS, on-premises and other clouds). It centrally deploys and audits firewall policies and reports policy compliance state, but it is not a detection engine: it does not analyse traffic, logs or user behaviour for cyber security events. Anomalous behaviour relevant to it is narrow - policy drift, unauthorised or out-of-band policy changes, failed policy deployments, and firewall configuration diverging from the approved baseline. These are surfaced through policy compliance status, change tracking and audit logs, and can be routed to CloudWatch, EventBridge or Security Hub for alerting. Timely analysis of those signals depends on the customer building the alerting and triage workflow; the service itself does not perform analysis or correlation. Detection of actual malicious activity in traffic remains with the firewalls, their logging destinations and a SIEM.",
+      "statement": "AWS Firewall Manager is a central policy administration and compliance service, not a detection engine. It continuously evaluates resources across accounts in an organisation against centrally defined WAF, Shield Advanced, security group, network firewall, DNS firewall and Route 53 Resolver DNS firewall policies, and records non-compliant resources and remediation actions. Anomalous behaviour it can surface is narrow and configuration-shaped: a resource that has drifted out of policy, a new account or resource that is unprotected, a security group rule that opens unexpected access, or a Shield Advanced-detected DDoS event where Shield Advanced is in use. Findings are delivered through the Firewall Manager console, GetComplianceDetail API calls and Security Hub integration, and can be pushed to EventBridge for automated response. It does not analyse traffic, application behaviour or data access, and it performs no analysis itself: timeliness depends entirely on how often the organisation polls or forwards findings and on whether a SIEM or analyst process consumes them. Detection of runtime cyber security events requires GuardDuty, CloudTrail analysis, WAF logging and similar services feeding an analysis capability.",
       "links": [
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html",
+          "rel": "reference",
+          "title": "AWS Firewall Manager overview",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-compliance.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager policy compliance"
+          "title": "Viewing resource compliance in Firewall Manager",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-monitoring.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security-hub.html",
           "rel": "reference",
-          "title": "Monitoring AWS Firewall Manager"
+          "title": "Firewall Manager integration with Security Hub",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -772,13 +902,20 @@
     {
       "control-id": "ism-principle-det-04",
       "uuid": "30f59df5-8d4b-4bfe-8d5f-a11e47775768",
-      "status": "not-supported",
-      "statement": "Firewall Management Service holds no identity, credential or remote access activity of its own to baseline. It does not authenticate end users, broker sessions, or record credential use; its own API activity is recorded in CloudTrail, and the firewalls it manages keep their own access logs. The service offers no mechanism to establish or maintain baselines of identity, privileged access or remote access patterns, and no anomaly scoring against such baselines. Baselines for those activities must be built in CloudTrail Lake, GuardDuty, a SIEM or equivalent, using logs from the identity provider and the firewalls. The only baseline-like concept in the service is the approved firewall policy configuration, which is a configuration baseline, not a behavioural one, and should not be treated as satisfying this control.",
+      "status": "partial",
+      "statement": "Firewall Manager does not establish behavioural baselines of identity, credential or remote access activity; it has no identity or session telemetry of its own. What it does provide is a declarative baseline of expected network and web-facing configuration: organisation-wide policies define which WAF rules, security group rules, Network Firewall policies and DNS Firewall rule groups should apply, and the service continuously compares actual resource state against that baseline and reports deviations. That is a configuration baseline, not a behavioural one, and it covers only the resource types the policies target. Identity and credential access patterns would need to come from CloudTrail, IAM Access Analyzer, GuardDuty and identity provider logs, and remote access patterns from VPC flow logs, Network Firewall logs and VPN or Client VPN logs. Firewall Manager can help enforce that logging and protection are present in every account, which supports the collection those baselines depend on, but the baselining and anomaly comparison must be built and maintained elsewhere.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-compliance.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager security and CloudTrail logging"
+          "title": "Determining resource compliance",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-policies.html",
+          "rel": "reference",
+          "title": "Firewall Manager policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -789,17 +926,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "f1514d29-8419-4567-9f36-7eff86aa0dbd",
       "status": "partial",
-      "statement": "The service supports continuous refinement of firewall policy posture rather than of detection logic. Managed rule groups for network ACLs, security groups, WAF and DNS Firewall are updated by the provider, and AWS publishes threat intelligence through the AWS-managed rule groups and through Shield Advanced and Network Firewall threat intelligence feeds that Firewall Manager can apply across accounts. Policy compliance reporting lets an organisation measure whether controls remain enforced and adjust scope and remediation. What is absent is any evaluation of detection effectiveness itself - no testing of detection coverage, no metrics on true or false positives, no feedback loop on detection quality. Sector-specific intelligence is limited to what the provider publishes; customers cannot import their own intelligence into Firewall Manager, only into the underlying firewalls. Effectiveness evaluation must be done externally.",
+      "statement": "Firewall Manager supports refinement of preventive and configuration-detection controls rather than of behavioural detection. AWS and marketplace managed rule groups used in Firewall Manager WAF policies are updated by their publishers as threat intelligence changes, and Shield Advanced adds threat intelligence-based automatic mitigation for participating resources, so subscribing to managed rule groups gives some currency with sector and strategic threat information. Policy scope can be narrowed or widened, and compliance reports and Security Hub findings can be reviewed to see whether policies are catching what they should. However, the service offers no built-in effectiveness testing, no detection coverage metrics, no false positive or false negative analysis, and no mechanism to ingest customer threat intelligence. Evaluating whether detection is effective, and tuning it against current threat reporting, is a customer process that must draw on WAF logs, GuardDuty findings and independent testing.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-compliance.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-list.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager policy compliance"
+          "title": "AWS Managed Rules rule groups list",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-rule-groups.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-shield-advanced.html",
           "rel": "reference",
-          "title": "AWS Firewall Manager managed rule groups"
+          "title": "Using Shield Advanced with Firewall Manager",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -810,17 +949,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "7abf7603-8ebc-40ef-9153-1a56c8f00947",
       "status": "partial",
-      "statement": "AWS Network Firewall is a managed inspection service: the customer does not own the underlying instances, so encryption of the firewall endpoints themselves is handled by AWS and is not customer-configurable. What the customer can control is the traffic path. Firewall endpoints are created in customer-chosen subnets and Availability Zones, and the customer's own VPC design (private subnets, no internet gateway, VPC endpoints, security groups, route tables) determines what reaches the firewall. Logging destinations (CloudWatch Logs, S3, Kinesis Data Firehose) each support encryption at rest with customer-managed KMS keys, and TLS is used for the API and for log delivery. However, the service does not itself enforce encryption of the traffic it inspects: it can pass unencrypted protocols, and it cannot add encryption to plaintext flows. Encryption of inspected traffic is therefore a property of the applications and the customer's rule design, not of the firewall. ASD-approved algorithm selection for the data plane is not exposed to the customer.",
+      "statement": "AWS Firewall Manager is a management and policy-distribution service rather than a data store or traffic path. Its own control-plane API is reachable only over HTTPS endpoints that require TLS, and AWS documents that data at rest in its internal stores is encrypted. However, Firewall Manager does not itself encrypt the traffic or stored data of the resources it governs: whether a protected VPC, load balancer, bucket or database is encrypted, and with which algorithm, is determined by the services and keys you configure, not by Firewall Manager. Firewall Manager can help enforce that indirectly, since security policies can include encryption-related configurations for some resource types, but it does not supply the cryptography. ASD-approved algorithm selection for customer data therefore has to be assessed against each underlying service and key store.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/logging-destinations.html",
+          "href": "https://docs.aws.amazon.com/fms/",
           "rel": "reference",
-          "title": "Network Firewall logging destinations"
+          "title": "AWS Firewall Manager documentation",
+          "retrieval-status": "unreachable"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/fms/latest/userguide/what-is-fms.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "What is AWS Firewall Manager?",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -831,17 +972,25 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "a821f871-8650-4417-932a-33bb9f665582",
       "status": "partial",
-      "statement": "Firewall Management Service is a control-plane service: it distributes policy to firewall endpoints and collects logs, and it does not itself carry or inspect the organisation's application traffic between security domains. What it does provide is the mechanism to enforce domain separation at the network layer, through centrally managed firewall policies, policy inheritance across accounts and organisational units, and stateful inspection at the endpoints those policies are attached to. Inspection and verification of the traffic itself is performed by the firewall endpoints (for example AWS Network Firewall or third-party appliances), not by the management service. The management plane is reached over TLS through the console, CLI and API, and access is governed by IAM and service roles. The gap is that the service cannot inspect or verify traffic on its own; the organisation must design the domain boundaries, attach policies to the right endpoints, and verify enforcement through the logs the service aggregates.",
+      "statement": "Firewall Management Service is a control-plane service: it holds firewall policies, rule groups, and policy attachments, and pushes them to firewalls in VPCs. The data it moves between domains is policy configuration and state, not user payload, and that traffic is carried over the provider's TLS-protected service endpoints with IAM authorisation and CloudTrail logging of every API call. What the service does not do is inspect or verify the traffic it governs. It can enforce domain separation for the workloads it protects, because policy attachments are scoped per VPC and per account and can be shared across accounts through Resource Access Manager, and stateless/stateful rule groups can allow, drop, or alert on traffic crossing VPC, subnet, or egress boundaries. Inspection and verification of that traffic is performed by the firewall data plane (stateful rule actions, Suricata-compatible rules, logging to CloudWatch Logs, S3, or Firehose), not by the management service itself. Treat the control as met only when the data-plane logging and rule actions are configured and monitored.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policies-rule-groups.html",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policy.html",
           "rel": "reference",
-          "title": "Firewall policies and rule groups"
+          "title": "Firewall policies in AWS Network Firewall",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/sharing.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "Sharing Network Firewall resources with AWS RAM",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-network-firewall.html",
+          "rel": "reference",
+          "title": "What is AWS Network Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -852,17 +1001,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "123a23d5-83f0-462b-880d-54c98c26961a",
       "status": "partial",
-      "statement": "Firewall Manager does not back itself up. Its configuration is recoverable only to the extent you capture it: policy definitions, resource-set definitions, and the association of policies to accounts and OUs can be read through the Firewall Manager APIs and re-created, and the same definitions can be held as code in a repository so they can be redeployed. AWS Backup does not cover Firewall Manager as a resource type, so there is no managed backup plan for it. Restoration validation is therefore a customer process: periodically redeploy the captured definitions into a test account or a separate organisation and confirm the resulting policies and compliance state match expectations. Firewall Manager's own compliance dashboard shows drift against policy, which helps detect configuration loss but is not a restoration test. Treat this as partial: the service supports capture and redeployment, but the backup, retention and validation workflow is built and proven by you.",
+      "statement": "Firewall Manager does not back up anything itself. What can be done natively is to treat the policy configuration as code: retrieve policies, policy scopes and resource sets via the Firewall Manager API (for example GetPolicy, ListPolicies, GetAdminAccount) and store the output in version-controlled infrastructure-as-code, then redeploy with PutPolicy and AssociateAdminAccount if the configuration is lost. That gives a reproducible definition, but it is a customer-built export and restore process, not a service feature, and it does not cover the compliance history or the state of member accounts. Restoration must be validated by the organisation, for example by rebuilding policies in a non-production account and confirming they reattach to the intended resources. Firewall Manager offers no scheduled backup, no restore function and no restore-testing capability, so the control is only partly supportable and depends on an external pipeline.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/aws-backup/latest/devguide/whatisbackup.html",
+          "href": "https://docs.aws.amazon.com/fms/2018-01-01/APIReference/Welcome.html",
           "rel": "reference",
-          "title": "What is AWS Backup?"
+          "title": "AWS Firewall Manager API reference",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-api-permissions-reference.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-get-started.html",
           "rel": "reference",
-          "title": "Firewall Manager API permissions reference"
+          "title": "Getting started with AWS Firewall Manager",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -873,17 +1024,19 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "9ead094a-c7de-478d-bba8-8fcd25e81017",
       "status": "partial",
-      "statement": "AWS Firewall Manager is a delegated administrator service: the Firewall Manager administrator account applies policies across accounts and resources in an AWS Organization, and the scope of what that administrator can do is bounded by the policies it creates and the accounts it is scoped to. Least privilege for the service itself is delivered through IAM: identity-based policies on the Firewall Manager administrator, resource-level conditions, and the requirement that the account be designated as administrator via Organizations. However, Firewall Manager does not itself enforce minimum access for users of the protected resources; it only governs firewall configuration. Minimum access for people and workloads must be implemented with IAM policies, permission boundaries, SCPs and IAM Identity Center permission sets, which are separate services. Firewall Manager's own policy scoping (per-account, per-resource-tag, per-region) limits blast radius of firewall changes but is not a substitute for access minimisation.",
+      "statement": "Firewall Management Service is an AWS service that centralises firewall policy across accounts and organisational units, and its own access is governed by IAM rather than by anything inside the service. Least privilege for the service itself is achievable natively: IAM identity-based policies can be scoped to specific actions (for example creating or editing a policy versus only associating one), and resource-level conditions can restrict which policies or policy types an operator may touch. AWS Organizations service control policies provide a further ceiling on what any principal in a member account can do with the service. However, the service does not itself evaluate a user's role or job function; it only enforces whatever IAM and SCP configuration the organisation builds. Achieving minimum access therefore depends on the customer designing role-based IAM groups, permission boundaries and SCPs, and on reviewing them. The service supplies the enforcement points but not the role model, so this is partial.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-prereq.html",
+          "href": "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsfirewallmanager.html",
           "rel": "reference",
-          "title": "Firewall Manager prerequisites"
+          "title": "Actions, resources, and condition keys for AWS Firewall Manager",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-security-iam.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/",
           "rel": "reference",
-          "title": "Firewall Manager and IAM"
+          "title": "AWS Firewall Manager Developer Guide",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -894,17 +1047,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "a4cd1c17-b5d0-487c-94f4-59d3f8f33fbf",
       "status": "partial",
-      "statement": "AWS Network Firewall, which is what this service manages, is a stateful, managed firewall that you attach to VPC subnets through firewall policies and rule groups. It gives you zone boundaries between subnets and VPCs, and it can drop inbound traffic by default with stateless default actions set to drop and stateful rule groups that only allow approved sources and ports. It also logs flows and alerts, which supports the monitoring half of the requirement. What it does not do is decide your zones for you: segmentation design, route table structure, and which paths are authorised remain customer responsibilities. It also only sees traffic that is routed through the firewall endpoints, so traffic that bypasses them, such as VPC peering paths or gateway endpoints, is not covered unless you design for it. Treat this as a strong enforcement and logging mechanism inside a segmentation architecture you must define and maintain.",
+      "statement": "AWS Network Firewall, the engine behind this managed service, gives you stateful, zone-aware filtering at VPC boundaries: you attach it to subnets via firewall policies, and each policy holds stateless rule groups (evaluated first, with a default drop action) and stateful rule groups expressed in Suricata-compatible syntax or domain lists. You can therefore define which CIDRs and ports may enter each zone, log every flow to CloudWatch Logs, S3 or Firehose for monitoring, and use separate policies per VPC or per subnet tier to reflect differing trust levels. What the service does not do is decide your zone model: subnet segmentation, route table design, transit gateway attachments and security group baselines remain your design work, and the firewall only sees traffic that routing actually steers through the firewall endpoints. Traffic that bypasses the endpoint, such as same-subnet flows or paths not routed to the firewall, is unfiltered. Treat this as a strong enforcement and logging mechanism inside a segmentation architecture you must build and maintain.",
       "links": [
+        {
+          "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-logging.html",
+          "rel": "reference",
+          "title": "Logging network traffic from AWS Network Firewall",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-policies-rule-groups-basics.html",
           "rel": "reference",
-          "title": "Firewall policy and rule group basics"
+          "title": "Firewall policies and rule group basics",
+          "retrieval-status": "live"
         },
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
           "rel": "reference",
-          "title": "What is AWS Network Firewall"
+          "title": "What is AWS Network Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -914,7 +1075,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "I can't produce a control mapping for \"Firewall Management Service\" as stated, because that name doesn't identify a specific product or provider, and ISM control applicability depends on what the service actually does (central policy management for cloud-native firewalls, a managed NGFW appliance, or a hosted console for on-premises devices). Rather than guess, I'd need the provider and product name. In general terms, a firewall management service is relevant to ISM areas covering gateway and network filtering, event logging and monitoring, configuration and change control, cryptographic protection of management channels, and provider/agency responsibility split for outsourced services. I can map those once the service is identified.",
+      "summary": "I can't map a \"Firewall Management Service\" to ISM controls without knowing which service you mean — the ISM control set that applies depends heavily on what the service actually does (central policy management for cloud-native firewalls, a managed NGFW appliance, a WAF/egress proxy, or a cloud-native firewall construct in a specific platform). The applicable ISM controls also depend on the classification of the data and the deployment model. Please confirm the provider and product name, the platform it runs on, and the intended use (e.g. centralised rule management across accounts, traffic inspection, egress control). I can then give you regulator, control ID and cloud-specific applicability per control.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -924,22 +1085,12 @@
       ]
     },
     "service_overview": {
-      "summary": "A firewall management service centrally defines, deploys and audits network traffic rules across accounts and VPCs, typically via policy-as-code, hierarchical rule inheritance, automated remediation and logging to a central account. It is used with VPC networking, load balancers, VPN/Transit Gateway, logging and SIEM, and CI/CD pipelines. Security relies on delegated administration with least privilege, change control and peer review of policy, separation of duties between policy authors and approvers, encrypted and access-restricted logs, alerting on rule changes, and guardrails that prevent protection being disabled. Note that the service governs rule intent only; enforcement, inspection and DDoS absorption depend on the underlying firewall and network controls, and it cannot itself satisfy ISM controls without organisational process.",
+      "summary": "A Firewall Management Service centrally administers network firewall policies and rule sets across accounts and VPCs, typically through a delegated administrator model, with policy inheritance, rule grouping, and logging of rule hits and traffic. It is used alongside VPC networking, load balancers, NAT gateways, and centralised logging/security tooling. Hardening rests on restricting who can create or modify policies, separating administration from workload accounts, enforcing policy inheritance so local overrides are blocked, enabling flow and alert logging to a protected destination, and monitoring configuration changes. Note that it governs firewall configuration only; it does not itself inspect or block traffic, so detection and prevention depend on the underlying firewall and on the logging pipeline you build.",
       "links": [
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/firewall-management.html",
           "rel": "reference",
-          "title": "AWS Network Firewall firewall management (central policy)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall-manager/",
-          "rel": "reference",
-          "title": "Azure Firewall Manager overview"
-        },
-        {
-          "href": "https://cloud.google.com/firewall/docs/firewall-policies-overview",
-          "rel": "reference",
-          "title": "Google Cloud hierarchical firewall policies"
+          "title": "AWS Firewall Manager documentation"
         },
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -949,42 +1100,32 @@
       ]
     },
     "service_levels": {
-      "summary": "Firewall Management Service is a managed control-plane service, so the vendor's service-level agreement covers the availability of that management plane (console, APIs, policy distribution) rather than the data-plane firewalls or your workloads. Typical vendor SLAs commit to a monthly uptime percentage with service credits as the sole remedy; they do not state an RTO or RPO, and they exclude customer misconfiguration, third-party or internet failures, and force majeure. Disaster recovery is supported only indirectly: the service is regional, and resilience depends on your own multi-region or multi-zone design, policy backups and export of configuration. Treat vendor SLAs as one input to your availability and DR planning, not as evidence that ISM availability, backup or recovery-time controls are met.",
+      "summary": "Firewall Management Service is a managed control-plane service, so the vendor's service-level agreement covers the availability of the management console and API endpoints, not the data-plane traffic inspection performed by the firewall appliances or gateway endpoints you deploy. The SLA typically commits to a monthly uptime percentage with service credits as the sole remedy; it is not a guarantee of recovery time or recovery point. RTO and RPO are therefore customer-defined and must be met through your own architecture: multi-zone or multi-region policy deployment, configuration export and version control, and tested failover. The SLA does not address disaster recovery of policy state or logs; those depend on the logging and backup options you enable. Assess the SLA as a commercial availability commitment only, and document separately how RTO/RPO are achieved.",
       "links": [
         {
           "href": "https://aws.amazon.com/service-terms/",
           "rel": "reference",
-          "title": "AWS service terms and SLAs"
+          "title": "AWS Service Terms (includes SLA references)"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/legal/",
+          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/resiliency/",
           "rel": "reference",
-          "title": "Microsoft licensing and service level agreements"
-        },
-        {
-          "href": "https://cloud.google.com/terms/sla",
-          "rel": "reference",
-          "title": "Google Cloud service level agreements"
-        },
-        {
-          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
-          "rel": "reference",
-          "title": "ACSC Information Security Manual"
+          "title": "Azure Well-Architected resiliency guidance"
         }
       ]
     },
     "cost_control": {
-      "summary": "Firewall Management Service (AWS Firewall Manager) is a policy-management layer, not a compute service: it has no instances to suspend or shut down, so there is no \"stop the instance to save money\" lever. Cost is driven by two things: a per-policy monthly fee per Region, and the underlying resources it governs (WAF web ACLs, Shield Advanced subscriptions, VPC security groups, Network Firewall endpoints). Options: (1) delete unused policies and scope policies to only the accounts/Regions you need, since each policy in each Region is billed; (2) avoid Shield Advanced unless required, as it carries a substantial subscription; (3) for Network Firewall, the real cost driver is endpoint hours and data processing — reduce by consolidating VPCs, using a centralised inspection VPC, and deleting unused endpoints; (4) use AWS Budgets/Cost Anomaly Detection and tagging to monitor. Security implications: deleting policies removes guardrails and can leave resources non-compliant or unprotected; Shield Advanced removal drops DDoS cost protection and response support; removing Network Firewall endpoints removes traffic inspection. Suspension is not supported — you can only remove policies or resources, which is a security regression, so change control and compensating controls are needed.",
+      "summary": "Firewall Management Service (AWS Firewall Manager) is a control-plane service: it has no instances to suspend or shut down, and its own charge is a flat per-policy, per-region monthly fee plus a per-account fee, so cost control means limiting policy scope and the resources policies govern. Options: scope policies to fewer accounts, OUs or regions; use security-group, WAF, Shield Advanced and Network Firewall policies selectively rather than org-wide; rely on AWS Organizations SCPs to bound what is managed; and monitor spend via Cost Explorer and budgets. The underlying firewalls (Network Firewall endpoints, WAF ACLs) are the real cost drivers and can be scaled down or deleted, but doing so removes enforcement. Security implication: reducing scope or removing policies creates coverage gaps and weakens ISM monitoring and gateway controls, so any change should be risk-assessed and documented.",
       "links": [
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/aws-firewall-manager-pricing.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-pricing.html",
           "rel": "reference",
           "title": "AWS Firewall Manager pricing"
         },
         {
-          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-policies.html",
+          "href": "https://docs.aws.amazon.com/waf/latest/developerguide/fms-chapter.html",
           "rel": "reference",
-          "title": "Working with Firewall Manager policies"
+          "title": "AWS Firewall Manager documentation"
         },
         {
           "href": "https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html",
@@ -994,14 +1135,8 @@
       ]
     },
     "performance": {
-      "summary": "I can't assess this reliably: \"Firewall Management Service\" is not a uniquely identifiable cloud service, and I won't invent tuning options. Performance levers depend entirely on which product is meant — a managed firewall policy console (e.g. AWS Firewall Manager, Azure Firewall Manager) has almost no throughput knobs of its own, because data-plane capacity sits with the underlying firewalls, gateways or security appliances it configures. If you confirm the provider and product, I can describe documented scaling and configuration options and their security trade-offs. Note that any tuning guidance describes what the service can support, not evidence that a live deployment meets an ISM control.",
-      "links": [
-        {
-          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
-          "rel": "reference",
-          "title": "ACSC Information Security Manual"
-        }
-      ]
+      "summary": "I can't assess this one reliably: \"Firewall Management Service\" isn't a specific, identifiable cloud service, and performance tuning is highly provider- and product-specific. Generic levers that typically apply are: right-sizing the management plane (instance/endpoint tier), scaling out management nodes or using a distributed/HA deployment, increasing inspection throughput via dedicated data-plane appliances or autoscaling firewall fleets, enabling hardware/accelerated networking, tuning session/logging pipelines (sampling, batching, offloading logs), and caching or bypass rules for trusted high-volume flows. Each has security trade-offs: bypass and sampling reduce visibility, log offload can break immutability/retention, and autoscaling can widen attack surface and complicate rule consistency. Please name the exact vendor service so I can map documented options and ISM implications.",
+      "links": []
     }
   }
 }

@@ -42,6 +42,8 @@ import json
 import os
 import subprocess
 import sys
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+import check_links  # noqa: E402 - local module, path set above
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -223,6 +225,15 @@ def _models():
             description="One finding per ISM control id you can speak to."
         )
 
+    class LinkFix(BaseModel):
+        model_config = ConfigDict(extra="ignore")
+        control_id: str = Field(alias="controlId")
+        href: str
+
+    class FixResponse(BaseModel):
+        model_config = ConfigDict(extra="ignore")
+        fixes: list[LinkFix] = Field(default_factory=list)
+
     class NoteResponse(BaseModel):
         model_config = ConfigDict(extra="ignore")
 
@@ -231,7 +242,7 @@ def _models():
         )
         links: list[Link] = Field(default_factory=list)
 
-    _MODELS = (Link, Finding, ControlResponse, NoteResponse)
+    _MODELS = (Link, Finding, ControlResponse, NoteResponse, FixResponse)
     return _MODELS
 
 
@@ -471,7 +482,7 @@ def assess_control(
             for cid in permitted
         }
 
-    _, _, ControlResponse, _ = _models()
+    _, _, ControlResponse, _, _ = _models()
     response = _invoke_structured(
         llm,
         ControlResponse,
@@ -514,7 +525,7 @@ def assess_note(llm, prompt: dict, service: str, dry_run: bool) -> dict:
             ),
             "links": [],
         }
-    _, _, _, NoteResponse = _models()
+    _, _, _, NoteResponse, _ = _models()
     response = _invoke_structured(
         llm,
         NoteResponse,
@@ -527,6 +538,71 @@ def assess_note(llm, prompt: dict, service: str, dry_run: bool) -> dict:
         "summary": " ".join(response.summary.split()),
         "links": clean_links(response.links),
     }
+
+
+def verify_links(llm, requirements: list[dict], service: str,
+                 docs_root: str | None, dry_run: bool) -> tuple[int, int]:
+    """Fetch each citation once, offer one repair round, record what happened.
+
+    The audit measured 17.3% of citations dead and none had ever been fetched. A
+    link that 404s at write time is cheap to fix while the statement is in context,
+    and expensive to discover a month later — so each distinct href is checked
+    here, dead ones get exactly one chance to be replaced from the service's own
+    documentation root, and the outcome is recorded on the link.
+
+    Returns (checked, still_dead).
+    """
+    hrefs = sorted({
+        link["href"] for req in requirements for link in req.get("links", [])
+        if link.get("href", "").startswith("http")
+    })
+    if not hrefs or dry_run:
+        return (0, 0)
+
+    status = {h: check_links.check(h)["status"] for h in hrefs}
+    dead = [h for h in hrefs if status[h] not in check_links.LIVE]
+
+    if dead and docs_root:
+        _, _, _, _, FixResponse = _models()
+        listing = "; ".join(dead)
+        response = _invoke_structured(
+            llm, FixResponse,
+            [
+                {"role": "system", "content": CONTEXT},
+                {"role": "user", "content":
+                    f"These documentation links for {service} do not resolve: {listing}.\n"
+                    f"For each one, give the URL of an existing page under {docs_root} that "
+                    "supports the same claim. If you do not know one, omit that control. "
+                    "Do not invent a path."},
+            ],
+        )
+        for fix in getattr(response, "fixes", []):
+            href = (fix.href or "").strip()
+            if href.startswith("http") and check_links.check(href)["status"] in check_links.LIVE:
+                for req in requirements:
+                    for link in req.get("links", []):
+                        if link.get("href") in dead and req.get("control-id") == fix.control_id:
+                            link["repaired-from"] = link["href"]
+                            link["href"] = href
+                            status[href] = 200
+
+    still_dead = 0
+    for req in requirements:
+        for link in req.get("links", []):
+            href = link.get("href", "")
+            if not href.startswith("http"):
+                continue
+            code = status.get(href)
+            if code is None:
+                code = check_links.check(href)["status"] if link.get("repaired-from") else code
+            if code in check_links.LIVE or code == 200:
+                link["retrieval-status"] = "live"
+            elif code == 404:
+                link["retrieval-status"] = "dead"
+                still_dead += 1
+            else:
+                link["retrieval-status"] = "unreachable"
+    return (len(hrefs), still_dead)
 
 
 def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict, dry_run: bool,
@@ -819,6 +895,12 @@ def main() -> int:
             print(f"  ERROR: {e}")
             continue
 
+        roots_for_verify = docs_roots().get(slug)
+        checked, dead_links = verify_links(
+            llm, requirements, title, roots_for_verify, args.dry_run
+        )
+        if checked:
+            print(f"  links: {checked} checked, {dead_links} still dead after one repair round")
         out = RESULTS_DIR / f"{slug}.json"
         if args.dry_run:
             # A dry run exists to price a run, not to produce a corpus. Writing
