@@ -56,6 +56,31 @@ means one specific thing:
 readers: a wording-only edit moves no uuid. `scripts/check_docs.py` proves this
 page and the READMEs still describe the tools.
 
+## Updating a catalogue end to end
+
+`scripts/update_catalogue.py` is the entry point; it exists because regenerating
+alone stopped being enough when D9 moved citations into back-matter:
+
+```bash
+scripts/.venv/bin/python scripts/update_catalogue.py --all              # local check
+scripts/.venv/bin/python scripts/update_catalogue.py --provider aws --audit
+scripts/.venv/bin/python scripts/update_catalogue.py --all --refresh    # vendor drift
+```
+
+Order and why each step is there:
+
+1. `--refresh` fetches the live service lists and stages drift. Off by default — it
+   produces a draft pull request, which is a reviewed act, not a side effect.
+2. `derive_docs_roots.py` — a service added by a refresh has no documentation root,
+   so its assessment prompt falls back to guessing paths.
+3. `check_links.py` re-reports from the committed measurements, so CI needs no
+   network; `--audit` fetches what nothing has measured yet and turns `unknown`
+   into a fact. An unaudited URL never publishes as `live`.
+4. `regenerate_<provider>.py` writes the back-matter resources, the retrieval
+   status on each citation, and the metadata stamp.
+5. `check_gate.py` proves it. A new service with no description fails here by
+   design — the sentence is written by a human, not the workflow.
+
 ## Document metadata: published, last-modified, version
 
 OSCAL's `metadata.published` and `metadata.last-modified` say when the document was

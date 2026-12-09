@@ -67,6 +67,9 @@ scripts/
   extract_ism.py                   deterministic id index from the vendored ISM
   check_docs.py                    guard: docs name real scripts, flags and paths
   check_links.py                   audit the links the model cites (see docs/link-health.md)
+  derive_docs_roots.py             derive each service's documentation root from its live citations
+  oscal_links.py                   citations as back-matter resources (D9)
+  update_catalogue.py              one command: roots, audit, regenerate, gate
   refresh_services.py              fetch live service lists, report drift (AWS/Azure/GCP)
   stage_services_if_changed.py     stage a service refresh only when it really changed
   assess-with-llm.py               LLM assessment of AWS/Azure/GCP services against ACSC ISM
