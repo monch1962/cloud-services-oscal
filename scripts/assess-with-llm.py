@@ -402,7 +402,21 @@ def _invoke_structured(llm, schema, messages):
     raise RuntimeError("structured output unavailable — " + " | ".join(errors))
 
 
-def control_prompt_text(prompt: dict, service: str, candidates: dict[str, dict]) -> str:
+def docs_roots() -> dict[str, str]:
+    """slug -> the documentation root derived from that service's live citations.
+
+    Advisory: a service with no root gets the prompt it always had, so this can
+    land before the roots exist and a service whose citations were all dead is not
+    pushed towards a tree nobody verified (D9, G1).
+    """
+    path = REPO_ROOT / "data" / PROVIDER / "docs-roots.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text())
+
+
+def control_prompt_text(prompt: dict, service: str, permitted: dict[str, dict],
+                        docs_root: str | None = None) -> str:
     """The question, plus the control statements the answer must address.
 
     ISM statement prose is supplied as context for the model only. It is never
@@ -418,8 +432,15 @@ def control_prompt_text(prompt: dict, service: str, candidates: dict[str, dict])
         "",
     ]
     for cid in prompt["control-ids"]:
-        c = candidates[cid]
+        c = permitted[cid]
         lines.append(f"- {cid}: {c['statement']}")
+    if docs_root:
+        lines += [
+            "",
+            f"Documentation for this service lives under {docs_root} — cite only pages "
+            "under that root. If a fact is not documented there, say so in `gap` rather "
+            "than inventing a page: a citation that 404s is worse than a stated gap.",
+        ]
     return "\n".join(lines)
 
 
@@ -430,7 +451,8 @@ def note_prompt_text(prompt: dict, service: str) -> str:
 
 
 def assess_control(
-    llm, prompt: dict, service: str, candidates: dict[str, dict], dry_run: bool
+    llm, prompt: dict, service: str, candidates: dict[str, dict], dry_run: bool,
+    docs_root: str | None = None,
 ) -> dict[str, dict]:
     """Returns control-id -> finding, restricted to the prompt's mapped ids."""
     permitted = {cid: candidates[cid] for cid in prompt["control-ids"]}
@@ -455,7 +477,7 @@ def assess_control(
         ControlResponse,
         [
             {"role": "system", "content": CONTEXT},
-            {"role": "user", "content": control_prompt_text(prompt, service, permitted)},
+            {"role": "user", "content": control_prompt_text(prompt, service, permitted, docs_root)},
         ],
     )
 
@@ -518,6 +540,7 @@ def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict
     merged: dict[str, dict] = {}
     notes: dict[str, dict] = {}
     calls = 0
+    roots = docs_roots()
 
     for prompt in prompts["prompts"]:
         scope = prompt.get("applies-to")
@@ -526,7 +549,7 @@ def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict
             continue
         print(f"  · {prompt['name']}")
         if prompt["kind"] == "control":
-            findings = assess_control(llm, prompt, service, candidates, dry_run)
+            findings = assess_control(llm, prompt, service, candidates, dry_run, roots.get(slug))
             calls += 1
             for cid, finding in findings.items():
                 entry = merged.setdefault(
