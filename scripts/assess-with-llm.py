@@ -44,6 +44,7 @@ import subprocess
 import sys
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 import check_links  # noqa: E402 - local module, path set above
+import ism_source  # noqa: E402
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -306,7 +307,7 @@ def has_vendor_controls(component: dict) -> bool:
     long tail carries nothing to compare it with.
     """
     return any(
-        not str(ci.get("source", "")).startswith("../data/ism/")
+        not ism_source.is_ism(ci.get("source", ""))
         for ci in component.get("control-implementations", [])
     )
 

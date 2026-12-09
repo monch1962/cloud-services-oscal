@@ -43,7 +43,14 @@ PROWLER_PATH = REPO_ROOT / "data" / "aws" / "prowler-checks.json"
 PROWLER_REF = "../data/aws/prowler-checks.json"
 ROLLUPS_PATH = REPO_ROOT / "data" / "aws" / "prowler-rollups.json"
 ASSESSMENTS_DIR = REPO_ROOT / "data" / "aws" / "assessment-results"
-ISM_REF = "../data/ism/ISM_catalog.json"
+# Published URL, not the path inside our clone: a consumer outside this repo has
+# to be able to follow the provenance claim (see ism_source.py). Imported here
+# because these constants are defined above the helper-import block.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ism_source  # noqa: E402
+
+ISM_REF = ism_source.PUBLISHED
+ISM_VENDORED = ism_source.VENDORED
 
 # Labels for the descriptive assessment prompts, rendered into component remarks.
 # The same five across providers, so the remarks read identically everywhere.
@@ -442,6 +449,7 @@ def build_ism_ci(slug: str, result: dict) -> dict:
     return {
         "uuid": v4(f"aws:{slug}:ci:ism"),
         "source": ISM_REF,
+        "props": [{"name": "vendored-copy", "value": ISM_VENDORED}],
         "description": (
             "LLM-generated assessment against ACSC ISM controls this service bears "
             "on. Machine opinion about documented capabilities, not a vendor "

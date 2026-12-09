@@ -33,6 +33,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
+import ism_source
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_URL = "https://github.com/usnistgov/OSCAL/releases/download/v1.2.3/oscal_component_schema.json"
 SCHEMA_CACHE = REPO_ROOT / "data" / "oscal_component_schema.json"
@@ -155,7 +157,7 @@ def ism_ids_resolve(doc: dict) -> tuple[bool, list[str]]:
     errs = []
     for comp in doc["component-definition"]["components"]:
         for ci in comp.get("control-implementations", []):
-            if not str(ci.get("source", "")).startswith("../data/ism/"):
+            if not ism_source.is_ism(ci.get("source", "")):
                 continue
             for req in ci.get("implemented-requirements", []):
                 cid = req.get("control-id", "")
@@ -402,7 +404,7 @@ def requirement_shape(provider: str, doc: dict, regen) -> tuple[bool, list[str]]
         ism = [
             ci
             for ci in comp.get("control-implementations", [])
-            if str(ci.get("source", "")).startswith("../data/ism/")
+            if ism_source.is_ism(ci.get("source", ""))
         ]
         if not ism:
             continue
@@ -504,7 +506,7 @@ def main() -> int:
 
         iv, ierrs = ism_ids_resolve(doc)
         has_ism = iv and any(
-            str(ci.get("source", "")).startswith("../data/ism/")
+            ism_source.is_ism(ci.get("source", ""))
             for comp in doc["component-definition"]["components"]
             for ci in comp.get("control-implementations", [])
         )

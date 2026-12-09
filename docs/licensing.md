@@ -94,8 +94,12 @@ vendoring is permitted and the obligation is attribution, recorded in
 2. **Control identifiers** — `ism-1182`, `ism-principle-pro-08` — cited in the
    AWS component-definition by LLM-generated requirements. Identifiers are facts
    under rule 1, so citing them needs no more than attribution, which the
-   control-implementation's `source` (`../data/ism/ISM_catalog.json`) and this
-   file provide.
+   control-implementation's `source` and this file provide. That `source` is the
+   ACSC's published catalogue URL, not the path to our copy: a path inside this
+   clone resolves for us and for nobody else, which left the provenance claim
+   unverifiable in the artefact that exists to carry it. Which local copy the
+   requirements were derived from is recorded as a `vendored-copy` prop on the same
+   control-implementation.
 
 `check_gate.py` enforces the separation mechanically: `ism-prose-free` fails if
 any ISM statement of 60 characters or more appears verbatim in a scaffold, and

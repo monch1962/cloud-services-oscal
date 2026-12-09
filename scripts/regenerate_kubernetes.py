@@ -43,6 +43,7 @@ VERSION = "0.1.0"                     # seed only; live value is in the sidecar
 META_PATH = DATA / "document-metadata.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import document_metadata  # noqa: E402 - local helper, path set above
+import ism_source  # noqa: E402 - where the ISM control-implementation points
 import oscal_links  # noqa: E402 - citation helpers (D9)
 
 # Primary source URI per domain: the document that owns the listed controls.
