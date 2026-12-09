@@ -473,3 +473,57 @@ because it gives no pre-merge feedback.
 4. A dialect cannot be made tri-state — CloudFormation with macros is untested
    here — in which case that adapter ships with declared attribute coverage
    instead of implied completeness.
+## D9 — citations become back-matter resources, and link health is reported not forced
+
+**Status:** decided, not yet implemented. **Date:** 2026-12-09.
+
+**Decision.** A requirement's citations move out of inline `links` and into
+`back-matter.resources`, one resource per distinct URL, referenced from the
+requirement by `href: "#<resource-uuid>"` with `resource-fragment` when the claim
+depends on a page section. Each resource carries `rlinks` (with `media-type`) and
+props recording what the audit found: `retrieval-status` (`live` | `dead` |
+`unreachable`), `retrieved-on`, and the HTTP status when it is not 200. A gate check
+then holds two lines that the OSCAL schema cannot: every `href` is https, on a
+declared documentation host, free of whitespace, and every `rel` is in a declared
+vocabulary.
+
+**Why.** OSCAL 1.2.3 describes `link.href` as "a resolvable URL reference to a
+resource" and then cannot enforce it: `href` is a URI string, so a 404 validates
+happily. The corpus proves the gap — 6,517 distinct URLs, 1,129 dead (17.3%), with
+`learn.microsoft.com` at 36.9% and `cloud.google.com` at 30.2%, and 18.1% of
+requirements citing at least one dead link. An audit that lives only in a report
+rots the moment the corpus grows; a retrieval status carried on the resource is a
+fact a consumer can query. `rel` has the same shape of problem as `implementation-status`
+had in D6: it is a token, not an enum, so this corpus was free to emit `remediation`,
+which is not an OSCAL-defined relationship and which nothing caught.
+
+**Consequences.** (a) The document grows by one resource per distinct URL; identical
+citations dedupe across services, so the AWS catalogue's 3,535 distinct URLs become
+3,535 resources rather than 9,404 inline links. (b) A dead citation is visible in the
+artefact instead of implied by it, and a requirement left with no live source says so.
+(c) Back-matter resources are addressable: a consumer can enumerate every source a
+catalogue rests on without walking every requirement. (d) The gate gains a check that
+is deterministic and network-free, so CI never depends on a vendor's availability.
+(e) `remediation` is retired unless it is mapped to an OSCAL relationship, and the
+reasoning is recorded here rather than in a commit message.
+
+**Rejected.** (a) Bulk prefix repair — applying `aws-` turns 17 dead AWS URLs live,
+but it substitutes a page nobody read for one the model chose, which manufactures the
+appearance of support; permitted only with a title match as evidence. (b) Delete every
+dead citation — a dead link is not an unsupported statement, and deletion destroys the
+pointer a reader could have repaired. (c) Gate on reachability — CI would fail on a
+vendor's outage, and a 403 from a WAF would read as a defect in our document. (d)
+Leave links inline and rely on the audit report — the report is a snapshot, and the
+corpus changes weekly. (e) Keep one citation per service from the vendor data only —
+a service-overview page cannot support a claim about a specific configuration.
+
+**What would reopen this.** Any one of:
+
+1. An OSCAL release makes reachability expressible in the model itself, so a `link`
+   can carry a validated status without a custom prop.
+2. A consumer turns out to require inline hrefs — a tool that follows links without
+   resolving back-matter — in which case the resources stay and inline links return
+   alongside them.
+3. The retrieval status proves unstable enough that a stale `live` misleads: then it
+   is moved out of the document into the audit report, and the document carries only
+   the citation.
