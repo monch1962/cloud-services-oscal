@@ -24,13 +24,23 @@ LINK_HEALTH = REPO_ROOT / "data" / "link-health.json"
 
 
 def root_of(url: str) -> str:
-    """The directory a documentation page sits in, e.g. /aws-backup/latest/devguide/."""
+    """The directory a documentation page sits in.
+
+    Depth is per documentation architecture, because they are not the same shape and
+    one rule for all three produced a regression rather than a saving:
+      AWS     /kms/latest/developerguide/what-is-kms.html -> /kms/latest/developerguide/
+      Google  /alloydb/docs/ha-overview                   -> /alloydb/docs/
+      Docs    /en-us/azure/storage/common/x-overview      -> /en-us/azure/storage/
+    Microsoft's pages are leaves invented inside a *product* tree, so pinning the
+    model to a subfolder below the product made it invent more leaves, not fewer:
+    measured, Azure's dead citations rose from 18% to 23% after the first rule.
+    """
     parts = urlparse(url)
     segments = [s for s in parts.path.split("/") if s]
-    # The last path segment is the page; the root is what contains it. A fixed
-    # three-segment rule looked right for AWS (/service/latest/guide/page) and
-    # wrong for Google (/service/docs/page -> it kept the page name).
-    keep = segments[:-1] if len(segments) > 2 else segments
+    if parts.netloc == "learn.microsoft.com" and len(segments) >= 3:
+        keep = segments[:3]  # /en-us/<azure|entra|...>/<product>/
+    else:
+        keep = segments[:-1] if len(segments) > 2 else segments
     if not keep:
         return f"{parts.scheme}://{parts.netloc}/"
     return f"{parts.scheme}://{parts.netloc}/" + "/".join(keep) + "/"
@@ -77,6 +87,7 @@ def main() -> int:
         roots: dict[str, str] = {}
         hollow: list[str] = []
         contentious: list[str] = []
+        microsoft: list[str] = []
         for slug, counts in per_service.items():
             if not counts:
                 hollow.append(slug)
@@ -93,6 +104,15 @@ def main() -> int:
                     break
             if chosen is None:
                 contentious.append(slug)
+            elif "learn.microsoft.com" in chosen:
+                # Measured, twice: pinning the model to a Microsoft product tree
+                # made it invent more leaf pages, not fewer. applicationinsights
+                # (no root) went 49 -> 5 dead citations while communication (with a
+                # root) went 49 -> 56 and then 45 once its root was removed. The
+                # constraint helps where documentation is a stable directory tree
+                # (AWS, Google) and hurts where pages are inferred from a product
+                # name. Write-time verification still applies.
+                microsoft.append(slug)
             else:
                 roots[slug] = chosen
         out = REPO_ROOT / "data" / provider / "docs-roots.json"
@@ -102,6 +122,8 @@ def main() -> int:
             print(f"  no live citation, so no root: {len(hollow)} service(s): {', '.join(hollow[:6])}")
         if contentious:
             print(f"  only shared roots, so no root: {len(contentious)} service(s): {', '.join(contentious[:6])}")
+        if microsoft:
+            print(f"  Microsoft documentation, so no root: {len(microsoft)} service(s)")
     return 0
 
 

@@ -131,6 +131,29 @@ links has not made citations support their claims, and reaching that needs a
 different lever from a reachability audit — the model should cite the page that
 states the claim, or record a gap.
 
+## Documentation roots are a per-provider judgement, and Microsoft's was wrong
+
+The derived root (D9, G1) helps where documentation is a stable directory tree. It
+hurts where it is not, and Microsoft's is not: measured twice.
+
+| service | with a root | root removed |
+|---|---|---|
+| `communication` | 56 dead | **45** |
+| `redhatopenshift` | 49 dead | **39** |
+| `applicationinsights` | — (no root) | **5** from 49 |
+
+Widening the root to the product directory first (`/en-us/azure/storage/` rather
+than a subfolder) moved the five worst Azure services from 263 dead citations to
+179, but the service with **no** root at all did best — it went from 49 to 5. So the
+constraint itself was the problem, not its depth: a model told "cite only inside
+this product tree" invents leaves inside that tree, which is exactly Microsoft's
+failure mode, and the repair round inherits the same constraint.
+
+`derive_docs_roots.py` therefore emits **no root for `learn.microsoft.com`**: 78 of
+87 Azure services are unconstrained, 8 have only shared roots, 2 point at non-Learn
+hosts. AWS (101) and Google (19) keep theirs. Write-time verification and the repair
+round still apply to every provider, because those are the parts that worked.
+
 ## What this does not license
 
 **Do not repair the links mechanically.** Applying the `aws-` prefix turns 17 dead
