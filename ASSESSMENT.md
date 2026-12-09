@@ -249,3 +249,14 @@ reviewed like code because it decides what the assessment asks.
   number is the catalogue's own control coverage, not a limit of the tool.
 - **Cost.** One call per prompt per service — 20 calls, or 21 for a data store —
   and statement quality is a function of the model.
+- **Do not compare implemented rates across providers.** The rate is
+  `implemented` / requirements, and three things push it around: coverage
+  composition (GCP's 19 services are broad platform services; AWS's 102 include
+  many narrow ones), the boundary between `implemented` and `partial` (which the
+  model sits on for most of these controls), and sampling. Measured: the same
+  prompt, service and rubric returned `implemented` 6 times in 6 for AWS IAM's
+  ism-1508 when asked directly, and `partial` in two full pipeline runs. At
+  temperature 0.05 one sample decides a boundary judgement, and each requirement
+  records one sample. The per-provider percentages are comparable within a
+  provider over time — not between providers.
+
