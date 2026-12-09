@@ -349,3 +349,127 @@ Read the clock at build time — `fresh` becomes unprovable. (c) Derive the date
 git history — not reproducible outside a clone, and wrong for an uncommitted rebuild.
 (d) Stamp only on release — the catalogue would still lie between releases, which is
 when it is read.
+
+## D8 — Instance assessment is five seams, not a converter
+
+**Status:** decided, not yet implemented. **Date:** 2026-12-09.
+
+**Decision.** Turning IaC into OSCAL JSON for one deployed service instance is four
+jobs wearing one name: parsing a dialect, mapping controls to resource attributes,
+judging, and placing the result in a document. Each gets its own layer, its own
+contract and its own gate:
+
+1. **Dialect adapter** — one per dialect, and the only dialect-specific code. In:
+   `terraform show -json` on a plan or a state, a CloudFormation template plus
+   `describe-stack-resources`, or ARM JSON from `bicep build`. Out: pivot records.
+   Contract: every property value is `value`, `unknown` or `absent`. These formats
+   are not resource graphs, they are programs — Terraform leaves unresolved values
+   in `after_unknown`, CloudFormation carries `Ref`/`Fn::If`/`Fn::Sub` and
+   parameters, ARM carries `[parameters('x')]`, `copy` loops, `condition` and
+   inlined child resources. Evaluating each dialect is the real cost, and it
+   belongs here.
+2. **Pivot** — a versioned canonical resource graph: id, provider, account or
+   subscription or project, region, canonical type, parent edges, property bag
+   (tri-state), and provenance (source digest, dialect, commit, run). Deliberately
+   thinner than OSCAL, because it has to outlive three dialect churns.
+3. **Crosswalk** — committed data, not code: one row per (statement-id, resource
+   type) giving the attribute path, the predicate, and the attributes that count as
+   evidence. Governed like any other control content (D1): a row must cite a
+   statement id that resolves in the vendored catalogue.
+4. **Evaluator** — applies the crosswalk to pivot records and returns one outcome
+   per (statement-id, resource) in `satisfied`, `not-satisfied` or `undetermined`.
+   No clock, no network, deterministic.
+5. **Emitter** — SSP inventory, assessment plan, assessment results. It writes what
+   the evaluator decided and decides nothing itself.
+
+This composes options **O4** (placement), **O6** (crosswalk over a pivot) and
+**O3** (engine predicates) from the six-hats review of 2026-12-09, with **O1** and
+**O2** as two runs of the same pipeline. O5 and O8 were rejected.
+
+**Why.** Measured facts force the shape:
+
+- `finding.target.type` is a closed enum of `statement-id` and `objective-id`
+  (OSCAL 1.2.3). A resource cannot be a target type, so per-resource truth must
+  exist before a finding is written. An engine that returns only "check X passed"
+  cannot fill that chain, which is why a policy engine is a source of predicates
+  and not of documents.
+- Instance identity rides on `observation.subjects[]` → `subject-reference`, whose
+  `type` enum includes `inventory-item`, and on
+  `system-implementation.inventory-items` in the SSP. The chain is: inventory item
+  uuid seeded from resource identity; one observation per (statement, resource)
+  with `methods` (`EXAMINE` for a plan or template read, `TEST` for a deployed
+  probe) and `relevant-evidence` pointing at the evaluated artefact; one finding
+  per (statement, instance) linking those observations back.
+- The vendored ISM catalogue (1.1.2, `data/ism/ISM_catalog.json`) has 1,192
+  controls, exactly one `statement` part each (`<control-id>_smt`), no objective
+  parts and no statement sub-parts. The only honest target type for this baseline
+  is therefore `statement-id`; `objective-id` needs objectives we do not have and
+  must not invent (D1).
+- `assessment-results` requires `import-ap` with an `href`, and the plan's
+  `reviewed-controls` is the denominator that makes an absent finding readable.
+  Without it, "no finding" and "never assessed" are the same document.
+- `finding.target.status.state` is binary. `undetermined` therefore emits an
+  observation and no finding, with the reason in props; it is never recorded as
+  `not-satisfied`, which would claim a failure nobody observed.
+- A plan run and a deployed run are one pipeline against two adapters with
+  different write rights: the plan run is advisory and every unknown is
+  `undetermined`; only the deployed run may write `satisfied`. Drift is a prop on
+  the inventory item comparing the two.
+
+**Gates.** (a) *Tri-state*: a fixture whose attribute is unknown at plan time must
+produce `undetermined`, and the run fails if it produces `satisfied`. (b)
+*Crosswalk residency*: every statement id resolves in the vendored catalogue and
+every resource type in the fixture corpus has a row. (c) *Identity stability*: a
+prose-only change moves no uuid; a resource re-addressed by a module move gets a new
+one, which is documented rather than suppressed. (d) *Placement*: the reference
+validator passes on all three document types, with a locally resolvable `import-ap`
+href — a URL source makes the verdict inconclusive, not green. Note that the SSP
+schema requires only `uuid` and `control-id` on `implemented-requirement` while the
+constraint tier rejects one with no `by-component`, so a JSON-Schema pass certifies
+nothing. (e) *Negative test*: removing one control's configuration flips exactly one
+finding and its diff touches nothing else. (f) *Contract count*: every
+(statement-id, resource type) pair in scope yields one finding or one undetermined
+observation, never a silent skip.
+
+**Consequences.** (a) The work is three adapters, one pivot schema, one crosswalk
+file, one evaluator and one emitter — not one converter per dialect. (b) A wrong
+mapping and a wrong parser fail different gates, which is the point of the seams.
+(c) The catalogues are unchanged in kind: capability claims stay in
+component-definitions, and no instance data enters them — measured, neither
+`implementation-status` nor `by-components` occurs anywhere in that schema (D6).
+(d) The emitted documents are stamped 1.2.3 while statement ids resolve against the
+1.1.2 ISM catalogue, and that difference is recorded in provenance rather than
+smoothed over. (e) An unmatched resource type fails the run; `undetermined` per
+resource is for a value we could not resolve, not for a type nobody modelled.
+
+**Sequence.** First slice: three statements already mapped in
+`data/aws/assessment-prompts.json`, one Terraform plan holding an S3 bucket and a
+KMS key, one deliberate violation. It must produce an SSP inventory item, a plan
+and a results document that validates, a uuid set that is byte-stable on re-run
+apart from metadata, and exactly one finding flipping on the violation.
+CloudFormation is then an adapter, Bicep third with `what-if` for predicted values.
+A POA&M is a later workflow against `not-satisfied`, never an edit to the results.
+
+**Rejected.** (a) One converter per dialect that also owns control semantics — one
+failure mode whose causes are indistinguishable. (b) Results straight from IaC with
+no SSP and no plan — findings with no subjects and no denominator. (c) IaC emitted
+as an SSP, the state read as the statement (O5, net −0.46) — an implementation claim
+read as a verdict. (d) A model mapping IaC to control assertions (O8, net −0.92) —
+not reproducible, and the D5 lesson. (e) Adopting an existing pipeline end to end
+(O3, net +0.42): C2P, complyctl and CATS all start from a policy document or a
+verdict, and none reconstructs per-resource identity from a Terraform plan. (f)
+Assessing deployed state only (O2, net +2.33 on its own) — the highest-scoring
+single option, kept as the authoritative run but rejected as the whole answer
+because it gives no pre-merge feedback.
+
+**What would reopen this.** Any one of:
+
+1. A consumer requires resource-level findings, so `target-id` can no longer be a
+   statement id and the finding and status vocabulary change — a D6 amendment.
+2. The ISM gains objective parts, making `objective-id` available and changing
+   finding granularity.
+3. A plan-time read proves unreliable for the attributes the crosswalk depends on,
+   degrading the plan run to linting.
+4. A dialect cannot be made tri-state — CloudFormation with macros is untested
+   here — in which case that adapter ships with declared attribute coverage
+   instead of implied completeness.
