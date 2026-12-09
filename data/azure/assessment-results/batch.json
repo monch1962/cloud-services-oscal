@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:17:17Z",
+    "generated": "2026-12-09T11:21:29Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "53142b23-5959-4d8a-a19e-9011ed2d563d",
-      "status": "partial",
-      "statement": "Azure Batch does not decrypt or inspect TLS traffic itself; it is a compute orchestration service and has no gateway or proxy function. Inspection is achievable only by routing pool node egress through Azure Firewall with TLS inspection enabled, which requires a user-defined route on the pool subnet pointing to the firewall private IP, a firewall policy with TLS inspection and the appropriate destination rules, and the firewall's intermediate CA certificate installed in the node trust store so the nodes accept the re-signed certificates. Batch offers no native hook to inject that certificate, so it must be done through a pool start task, a custom VM image, or a mounted certificate store. Traffic that Batch nodes send to the Batch service endpoint and to Azure Storage over the private endpoint is not decrypted by the firewall. Traffic from the Batch service to nodes (the Batch node agent) is Microsoft-managed and cannot be inspected. So the control is only partly supportable and depends entirely on customer configuration.",
+      "status": "not-supported",
+      "statement": "Azure Batch has no gateway or proxy of its own that terminates and decrypts TLS, and it exposes no setting to decrypt traffic between pool nodes, between nodes and the Batch service, or between clients and the Batch API. Batch endpoints are TLS-terminated by the platform and the payload is not available to the customer for inspection. Azure Firewall with TLS inspection can decrypt and inspect traffic that you route through it from pool nodes, but that is a property of the firewall and the routing you build, not of Batch, and it only covers egress you have forced through the firewall. Traffic to the Batch service over private endpoints, and node-to-node traffic inside the subnet, is not decrypted by any Batch capability. There is no compensating native mechanism, so this control cannot be met by Azure Batch itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-custom-images",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Create a pool with a custom image"
+          "title": "Create an Azure Batch pool in a virtual network",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection-configuration",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection",
           "rel": "reference",
-          "title": "Azure Firewall TLS inspection configuration"
+          "title": "Azure Firewall TLS inspection",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,22 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "d7a395ee-e205-43e0-be51-bc66ed9e5f7e",
       "status": "partial",
-      "statement": "Azure Batch is a job scheduling and compute orchestration layer; it holds no durable customer data store of its own. The data that matters sits in the linked storage account (input/output files, resource files), in Azure Key Vault or Managed HSM for encryption keys, and in the Batch account metadata (job, task and pool definitions, environment settings, container registries). Batch does not provide a media sanitisation capability or a sanitisation procedure. What it does offer is deletion telemetry: the Batch account diagnostic settings can stream categories such as audit and service logs to a Log Analytics workspace, an event hub or a storage account, and Azure Activity Log records control-plane deletions of pools, jobs, certificates and the account itself. Those records evidence that deletion occurred but say nothing about how underlying media was treated. Soft delete and purge protection are not Batch features; they belong to Key Vault, Managed HSM and storage. Cryptographic erasure is achievable only indirectly, by deleting a customer-managed key in Key Vault that Batch uses for pool disk encryption, which renders the encrypted pool OS disks unreadable. A documented sanitisation procedure therefore has to be authored by the organisation and cover the storage account, key material and Batch metadata separately; Batch supplies the logging substrate, not the procedure.",
+      "statement": "Azure Batch is a job scheduler: it holds no durable customer data store of its own. Job, task and pool metadata lives in the Batch account (backed by the provider's storage), while task input and output files sit in customer-owned Azure Storage or on compute nodes' temporary disks. Batch therefore offers no media sanitisation capability of its own and no deletion audit trail for job or task metadata. What it does give you is the ability to control the lifecycle of the underlying media: pool nodes can be configured to be reimaged or removed on task completion, and node disks are ephemeral by design. Sanitisation of the storage accounts and disks that actually hold the data must be handled by those services (Storage soft delete, blob versioning, key deletion) and by your own documented procedures. Batch cannot evidence that sanitisation occurred.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-pool-node-error-checking",
           "rel": "reference",
-          "title": "Batch diagnostic logs"
+          "title": "Batch pool and node error checking",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/disk-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-and-pools",
           "rel": "reference",
-          "title": "Create a pool with disk encryption enabled"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
-          "rel": "reference",
-          "title": "Monitor Azure Batch"
+          "title": "Azure Batch nodes and pools",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,22 +69,25 @@
       "control-id": "ism-0400",
       "uuid": "39bce742-fa3c-403f-bd54-26e000e36acf",
       "status": "partial",
-      "statement": "Azure Batch has no environment concept of its own: a Batch account is a regional container for pools, jobs and tasks, and nothing inside it distinguishes dev, test, staging or production. Segregation is therefore built from Azure's general constructs, and Batch supports each to a degree. Separate subscriptions give the strongest boundary, including separate quotas, separate Batch accounts and separate storage accounts for application packages and output; separate management groups let you apply different policy and RBAC above them. Resource groups separate the Batch account, storage account and key vault, but a resource group is only a management and RBAC boundary, not a data boundary, and a principal with rights at subscription scope crosses it. Separate virtual networks isolate pool nodes, but only for pools configured with a virtual network; pools using Batch-managed networking share the service's infrastructure. Separate user-assigned managed identities keep pool and job credential material distinct. None of this is enforced by Batch itself, and a single Batch account can host pools for several environments, so the boundary depends on how you deploy and on policy you apply.",
+      "statement": "Azure Batch has no environment concept of its own: a Batch account is a regional resource that holds pools, jobs, tasks, certificates and application packages, and it does not distinguish dev, test, staging or production. Segregation therefore has to be built from the surrounding Azure constructs. Separate subscriptions give the strongest boundary, since quotas, role assignments, policy and the Batch account itself are scoped per subscription; management groups let you apply policy and access hierarchy across subscriptions but do not themselves separate data. Resource groups separate the Batch account and its linked storage account administratively but share the subscription's limits and any subscription-wide role assignments. Separate virtual networks keep pool nodes in distinct address spaces, though a pool's user subscription mode and public IP settings must be configured deliberately. None of these prevent a person with broad rights in the tenant from reaching both environments, and Batch does not enforce separation itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/accounts",
           "rel": "reference",
-          "title": "Batch accounts and quotas"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-management-solutions",
-          "rel": "reference",
-          "title": "Batch management solutions and resource organisation"
+          "title": "Batch accounts and quotas",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Create a pool with a virtual network"
+          "title": "Create a Batch pool in a virtual network",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
+          "rel": "reference",
+          "title": "Azure management groups",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,22 +98,25 @@
       "control-id": "ism-0430",
       "uuid": "436f91ad-d8e5-4538-96f5-9cdec0da303a",
       "status": "partial",
-      "statement": "Azure Batch has no service-level switch that suspends a user's access to the service. Access is governed by Microsoft Entra ID (or shared keys, or a Batch account's own user accounts for the deprecated Batch-native model), so removing a person's legitimate need is done by removing their role assignments on the Batch account or its resource group, or by disabling their Entra ID account. That takes effect on the next token acquisition or refresh, not on sessions already established, and it does not touch shared-key access, which is not attributable to a user. Disabling public network access on the Batch account, or using private endpoints with a deny-by-default firewall, can cut off a whole network path quickly and is reversible, but it is a blunt instrument that affects every user and every client, including legitimate automation. Deleting or regenerating the account's shared access keys invalidates all key-based clients at once and is reversible only by redistributing new keys. Azure Policy can deny new deployments but does not remove existing access. The organisation must run the joiner/mover/leaver process and key custody itself.",
+      "statement": "Azure Batch has no service-level switch that suspends a user's access to the service itself. Access is mediated by Microsoft Entra ID for the control plane and by Batch account keys or Entra ID for the data plane. Removing a user from the Entra ID tenant, or from the roles that grant Batch permissions (such as Contributor on the account, or the Batch data-plane roles), takes effect on the next token acquisition, but tokens already issued remain valid until expiry, so removal is not instantaneous. Shared-key access is not tied to a user at all: anyone holding the account key retains access until the key is regenerated, and regeneration affects every consumer of that key. Disabling public network access or restricting the account to private endpoints blocks new connections but does not revoke credentials, and re-enabling is a single setting change. Deleting the Batch account is the only hard stop and is not quickly reversible. Same-day removal therefore depends on customer identity lifecycle processes acting on Entra ID and on key custody, not on a Batch feature.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-authentication-options",
-          "rel": "reference",
-          "title": "Batch account authentication options"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
           "rel": "reference",
-          "title": "Create a Batch account and configure network access"
+          "title": "Create a Batch account",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
+          "rel": "reference",
+          "title": "Use private endpoints with Azure Batch accounts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -122,17 +127,18 @@
       "control-id": "ism-0445",
       "uuid": "24489737-756e-4c9f-ba69-06fad71e2000",
       "status": "partial",
-      "statement": "Azure Batch does not define its own privileged account type; privileged access to a Batch account is granted through Azure RBAC role assignments on the account, its resource group or the subscription. The provider's documented option is to keep administrative duties on separate identities: assign the built-in Batch Contributor or Contributor role to a dedicated administrative identity, and give day-to-day users narrower roles such as Batch Reader or a custom role limited to job and task submission. Microsoft Entra ID supports separate privileged accounts and Privileged Identity Management can make assignments eligible and time-bound. What the service cannot do is enforce that a given human uses a dedicated account: nothing in Batch or Azure RBAC prevents a person holding a privileged assignment from also using that same identity for ordinary work. That separation depends on customer identity governance, conditional access policy and process.",
+      "statement": "Azure Batch has no privileged account model of its own. Administrative authority over a Batch account comes from Azure RBAC: Owner, Contributor, Reader, plus the service-specific roles Batch Account Contributor, Batch Account Reader, Batch Job Submitter, Batch Job Reader and Batch Job Task Reader, and the Batch Node Management role used by the service to manage pool nodes. Whether a person holds a dedicated privileged identity is decided by Microsoft Entra ID and the customer's identity governance, not by Batch. Batch does support the separation itself: a job submitter role can be granted without any pool or account management rights, and Entra ID Privileged Identity Management can make Contributor or Batch Account Contributor eligible rather than permanent. The gap is that Batch cannot enforce that a privileged identity is used only for privileged duties; that depends on conditional access, PIM policy and account hygiene configured elsewhere.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Batch role-based access control"
+          "title": "Azure Batch RBAC built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -143,12 +149,19 @@
       "control-id": "ism-1030",
       "uuid": "941975f6-87a6-4025-8c6b-4f1075c6efee",
       "status": "not-supported",
-      "statement": "Azure Batch is a job scheduling and pool orchestration service; it does not provide a network intrusion detection or prevention system, and Microsoft does not document any NIDS/NIPS capability within the Batch service itself. Network traffic to and from pool nodes traverses the customer's virtual network, so inspection would have to come from a separate service such as Azure Firewall with IDPS, a network virtual appliance, or Azure Network Security Perimeter, deployed and configured by the customer. Batch's own network controls (private endpoints, virtual network injection, node communication mode) restrict and segment traffic but do not inspect it for rule violations or generate intrusion alerts. Any claim that Batch satisfies this control would be incorrect; the control must be met by a network security service in front of or around the Batch deployment.",
+      "statement": "Azure Batch is a compute job scheduling service and does not include a network intrusion detection or prevention system, and Microsoft does not document one as part of the service. Batch pools sit in a customer subnet and their traffic is subject to whatever network controls the customer places around that subnet, but Batch itself neither inspects traffic nor generates alerts for traffic that breaches a firewall ruleset. The nearest documented options are Azure Firewall with its IDPS feature, or a third-party NVA deployed in a hub or inspection subnet, positioned by the customer in the traffic path. Those are separate services with their own logging and alerting; they are not a Batch capability, and placing them correctly relative to the perimeter is a customer design decision.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/network-security",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Azure Batch network security best practices"
+          "title": "Batch pool network configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium IDPS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -159,12 +172,13 @@
       "control-id": "ism-1139",
       "uuid": "1f397c84-deda-4568-96c8-057d0891bebd",
       "status": "partial",
-      "statement": "Azure Batch accounts expose a minimum TLS version setting that can be raised to TLS 1.2, and the Batch service endpoints negotiate TLS 1.2 with clients that support it. Batch does not offer a documented setting to require TLS 1.3, and the service's supported maximum is TLS 1.2, so the strictest available configuration is to pin the account to TLS 1.2 and ensure clients and the node agent use it. Because the control asks for the newest TLS version and Batch's ceiling is 1.2, the service can only partly satisfy it; the residual risk must be accepted or mitigated by the customer's own assessment of TLS 1.2 as the current approved floor.",
+      "statement": "Azure Batch service endpoints accept TLS 1.2 and above; TLS 1.0 and 1.1 are not supported for the Batch data-plane and management-plane APIs, so the latest widely deployed version is the floor rather than an option. However, Batch does not provide a customer-facing setting to require TLS 1.3 or to pin a minimum version per account, and the TLS version used for traffic between the Batch service and compute nodes, and between nodes and linked storage, is governed by those other resources and by the platform rather than by a Batch control. Customers should set the minimum TLS version on the associated storage accounts and any Key Vault used for customer-managed keys, and should verify with their Microsoft account team which TLS versions are in use for node-agent channels. Treat this as partially met: the service excludes obsolete versions but does not let you enforce the newest one.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-api-basics",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Azure Batch API and service endpoints"
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -175,17 +189,19 @@
       "control-id": "ism-1175",
       "uuid": "dd98281f-a83b-4fff-8557-5666485ce80c",
       "status": "partial",
-      "statement": "Batch has no concept of privileged user accounts of its own; privileged access is held through Azure RBAC roles on the Batch account and through the customer's identity provider. Preventing those accounts from reaching the internet, email and web services is therefore an identity and endpoint control, not a Batch capability. Batch contributes by removing the need for administrators to reach the service over the internet: with public network access disabled and private endpoints in place, administration happens from a private segment, and Azure Bastion or a jump host can be used so that administrative sessions do not originate from internet-connected workstations. Conditional Access policies in Azure AD can restrict where privileged identities may sign in from. Batch does not enforce internet, email or web restrictions on the humans holding those accounts, and cannot do so.",
+      "statement": "Batch pool nodes have no interactive privileged user by default; tasks run under configured user identities, and node remote login (RDP/SSH) is off unless you explicitly enable it. Where it is enabled, outbound internet from the node is controlled by NSG rules and user-defined routes to Azure Firewall, so you can deny internet, email and web egress from the pool subnet while permitting only the Batch service endpoints and approved destinations. Batch accounts with public network access disabled and Private Link in place remove the need for nodes to reach the public Batch endpoint. Gaps: Batch does not manage privileged accounts or their internet access; enforcement is entirely at the network layer (NSG/Firewall) and at identity level in Entra ID, and a node with a public IP and no egress restriction would still have internet access. Batch also requires outbound access to Azure Storage and other dependencies unless private endpoints are used for each.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-aad-auth",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Authenticate Batch service solutions with Active Directory"
+          "title": "Batch VNet and outbound requirements",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-no-public-ip",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Batch accounts"
+          "title": "Batch pools without public IP addresses",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -196,17 +212,17 @@
       "control-id": "ism-1263",
       "uuid": "b709b3a8-2144-43c1-a367-9419821ddfe9",
       "status": "partial",
-      "statement": "Batch has no concept of a per-application administrator account. Administrative rights over a Batch account are expressed as Azure RBAC assignments, and the provider's documented pattern is to scope them to the individual Batch account rather than to the subscription, so that an administrator of one Batch application does not hold rights over others. Custom roles can be defined with only the actions that application's administration needs, and Microsoft Entra ID can hold a distinct identity per application. The gap is that uniqueness of the account is a property of how the customer creates and assigns identities, not something Batch enforces; a single identity can be granted administration over many Batch accounts, and the service will not detect or block that. Note also that Batch pool nodes are managed by the service and are not administered through individual server application accounts.",
+      "statement": "Batch does not administer individual server applications in the sense the control describes; it runs tasks and applications inside pool nodes, and the closest analogue is per-application or per-pool administrative authority. Azure RBAC lets you scope Batch Account Contributor, Batch Job Submitter and the reader roles to a single Batch account or resource group, so a group can be given administrative rights over one application's Batch estate without touching others. However, Batch defines no role that is unique to a single application, and it cannot require that the identity used for that administration is distinct from identities used elsewhere. Achieving unique per-application privileged accounts is a customer identity design task using separate Entra ID accounts or PIM assignments; Batch only provides the scoping granularity that makes it practical.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview#resource-groups",
+          "rel": "reference",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Batch role-based access control"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
-          "rel": "reference",
-          "title": "Azure custom roles"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -217,12 +233,13 @@
       "control-id": "ism-1369",
       "uuid": "ad7b51ef-ea63-463a-b930-b2abe25649d7",
       "status": "partial",
-      "statement": "Azure Batch's TLS endpoints support AES-GCM cipher suites as part of the TLS 1.2 negotiation, and the service's documented cipher preference includes AES-GCM variants. Batch does not, however, publish a customer-configurable cipher suite policy: there is no Batch account setting that restricts negotiation to AES-GCM only or removes CBC suites. The customer can influence the negotiated suite only indirectly, through the TLS stack of the client or the pool node operating system image, and through Azure Front Door or Application Gateway if those are placed in front of a custom front end. For the Batch control-plane and data-plane endpoints themselves, AES-GCM use is a provider-side property rather than a customer-enforced control.",
+      "statement": "Azure Batch does not expose any cipher-suite configuration. The TLS cipher suites negotiated on Batch endpoints are determined by the Azure front-end platform, which prefers AEAD suites including AES-GCM variants, but the customer cannot select, restrict or audit the suite list for a Batch account. For traffic to linked resources the customer does control the suite indirectly: Azure Storage and Azure Key Vault support minimum TLS version settings and, for storage, the option to restrict to specific cipher suites is not available either. The practical position is that AES-GCM is used in practice for the platform-terminated connections but cannot be enforced or evidenced from Batch configuration alone. Customers needing proof should rely on platform documentation and, where required, on a customer-side proxy or private endpoint path that they can inspect.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/tls-cipher-suites",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
           "rel": "reference",
-          "title": "TLS cipher suites supported by Azure"
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -233,22 +250,19 @@
       "control-id": "ism-1385",
       "uuid": "1b890146-f17e-4537-a687-d32657ff2af3",
       "status": "partial",
-      "statement": "Batch itself has no administrative plane separate from the account control plane, so segregation of administrative access is achieved by combining Batch settings with other Azure services. Disabling public network access and using private endpoints means the Batch account is only reachable from a private network segment. Pool nodes can be placed in a dedicated subnet with no public IPs, and the BatchNodeManagement service tag restricted to the region or to specific addresses. Administrative access to nodes is not exposed by Batch: there is no inbound RDP or SSH path to pool nodes, and remote login is not a supported administration route. Operators administer through the Azure portal, CLI or API from a segregated management segment, which in practice means Azure Bastion or a jump host in a dedicated subnet, plus privileged identity controls. Batch does not provide its own administrative jump path or session broker, so the segregation depends on the customer's network design and identity configuration.",
+      "statement": "Batch administration is performed through the Azure control plane and the Batch account endpoint, not through a host OS. Segregation is achieved by disabling public network access on the Batch account, restricting it to Private Link private endpoints in a dedicated management subnet, and reaching the Azure portal or CLI from an isolated administrative network. Azure Bastion provides browser/RDP-SSH access to jump hosts in that management VNet without exposing them to the internet, and Azure Firewall or NSGs restrict what the admin subnet can reach. Batch pool nodes can be reached for troubleshooting via node remote login only if you enable it, and that path should be constrained by NSG rules to the admin subnet. Gaps: Batch has no built-in administrative-plane segregation or privileged access workstation concept; the isolation depends on VNet design, private DNS, and conditional access on the Azure control plane, which are separate services. Batch node remote login, if enabled, opens a management path you must firewall explicitly.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-no-public-ip",
-          "rel": "reference",
-          "title": "Create a Batch pool with no public IP addresses"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Batch accounts"
+          "title": "Private connectivity to Batch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -259,17 +273,19 @@
       "control-id": "ism-1416",
       "uuid": "08714941-b18c-4097-8536-f8deca348e49",
       "status": "partial",
-      "statement": "Batch does not install or manage a host-based software firewall on pool nodes. The node agent image is Microsoft-managed and customers cannot add a host firewall product to it as part of the pool configuration; the only supported customisation is a start task, which is not a supported mechanism for enforcing a host firewall policy. What Batch does support is network-level filtering around the nodes: network security groups on the pool subnet, Azure Firewall for egress, and the BatchNodeManagement service tag to constrain inbound management traffic. These are network controls, not a software firewall on the server. If the organisation's requirement is specifically a host-based firewall on each server, Batch pool nodes cannot satisfy it and the workload would need to run on infrastructure where the customer controls the operating system image and can install and manage that agent.",
+      "statement": "Batch pool nodes are Azure VMs running a Batch-supported OS image, so the host-based firewall is the OS firewall (Windows Defender Firewall or iptables/nftables on Linux), which you configure via a Batch start task or VM extension; Batch does not supply or manage a host firewall itself. For the platform side, NSGs attached to the pool subnet and the private endpoint subnet act as a distributed packet filter, and Azure Firewall provides stateful, application-aware filtering for egress from the pool subnet via user-defined routes. Batch's own service has no software firewall to configure. Gaps: nothing in Batch enforces an approved-application allowlist on nodes; that requires OS-level firewall policy plus application control, delivered through custom images or extensions, and Batch does not report on host firewall compliance.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Create a Batch pool in a virtual network"
+          "title": "Batch pool networking and NSGs",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -280,22 +296,25 @@
       "control-id": "ism-1431",
       "uuid": "33f2ff21-1901-4aea-b9e0-bdbd52af92cc",
       "status": "partial",
-      "statement": "Azure Batch is a control-plane plus compute-pool service: jobs and tasks are submitted to the Batch account endpoint, and pool nodes pull work from the Batch service rather than receiving inbound connections from the internet. That architecture limits the attack surface, but the ISM control is largely a discussion and agreement item rather than a product feature. Microsoft publishes DDoS Protection, Azure Monitor alerting and Service Health as the mechanisms for capacity, monitoring and notification, and Azure DDoS Protection Standard provides cost protection credits for scaling costs incurred during an attack. What the service does not supply is a documented statement of Batch's own capacity to absorb a volumetric attack, nor pre-agreed thresholds for disabling functionality or pre-approved response actions; those must be negotiated with Microsoft (account team, support plan) and recorded in the organisation's own DoS response plan. Upstream scrubbing is handled by Azure's edge and DDoS Protection, not by Batch itself.",
+      "statement": "Azure Batch is a job scheduler: it pulls work from your pools and calls out to other services (storage, Key Vault, ACR, databases) rather than exposing a public data plane that third parties can flood. The documented throttling levers are pool sizing (fixed, autoscale formulas, or the newer pool-level scaling with a maximum node count), job and task quotas, per-account and per-subscription Batch quotas, and the ability to cap concurrent tasks per node. Those limits protect downstream services from runaway fan-out, but they are capacity controls, not rate limiters on the backend's API, so a burst of tasks can still saturate a downstream service. For the Batch account itself, the control plane is fronted by Azure's shared edge protection and DDoS Protection Standard can be enabled on the virtual network hosting pool nodes; Front Door does not apply because Batch has no public HTTP endpoint to front. The discussion items in this control (cost exposure, notification thresholds, pre-approved actions, upstream blocking arrangements) are contractual and operational matters for your Microsoft account team and support plan, not service features, so they must be settled outside the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/application-insights",
           "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Monitor Batch with Application Insights",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-quota-limit",
+          "rel": "reference",
+          "title": "Azure Batch service quotas and limits",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison",
-          "rel": "reference",
-          "title": "Azure DDoS Protection SKU comparison"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -306,22 +325,19 @@
       "control-id": "ism-1436",
       "uuid": "8e0c3c16-6dc3-4ffd-bc81-9f15e7fbaa75",
       "status": "partial",
-      "statement": "Batch accounts, pools and the compute resources behind them are deployed into a subscription, resource group and virtual network chosen by the customer, so segregation from internet-facing workloads is achievable through subscription and network design: place Batch pools in a dedicated VNet or subnet, use private endpoints for the Batch account and linked storage, and keep public network access disabled where the SDK/portal path allows. Batch also supports user subscription mode, which puts pool VMs and their network exposure entirely in the customer's subscription. However, Batch does not itself enforce segregation: there is no built-in concept of a protected tier, and the Batch account endpoint remains a public regional service endpoint unless private endpoint and public network access restrictions are configured. The control is therefore met only through customer architecture, not by a Batch capability.",
+      "statement": "Batch accounts, pools and jobs are separate resources, so a critical workload can be given its own Batch account, its own virtual network and subnets, and its own node pools, keeping it apart from workloads that are more exposed or more likely to attract attack traffic. Pool nodes can be placed in a dedicated subnet with network security groups and no public IPs, and the Batch account can be restricted to private endpoint access with public network access disabled, which removes the shared public surface. What Batch does not provide is any automatic segregation: isolation depends entirely on how you lay out accounts, networks and pools, and the Batch service itself runs on shared regional infrastructure that you cannot partition. Segregation is therefore achievable by design but is a customer architecture decision rather than a service-enforced boundary.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Batch account configuration and network access"
+          "title": "Create a pool with a virtual network",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Batch accounts"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
-          "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Use private endpoints with Azure Batch accounts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -332,17 +348,25 @@
       "control-id": "ism-1508",
       "uuid": "64558d89-d4b5-4db6-bf40-acf9d770c8b8",
       "status": "partial",
-      "statement": "Privileged access to Batch is limited through Azure RBAC combined with Privileged Identity Management. Batch account and pool administration rights can be held as eligible assignments in PIM, requiring activation with justification, approval, ticket reference and a bounded duration, and PIM can require MFA or conditional-access authentication at activation. Access reviews and PIM audit history give evidence of who held elevated rights and when. Scope can be narrowed to a resource group or a single Batch account so that an administrator is not privileged across the whole subscription. The limitation is that PIM governs Azure control-plane roles only: it does not gate the credentials a user holds inside a pool, nor the Batch node agent's own access, and the built-in Batch roles are broad enough that a PIM-activated Batch Contributor still carries more privilege than many duties require. Combining PIM with custom, narrowly scoped roles is a customer design decision.",
+      "statement": "Privileged access to a Batch account is governed by Azure RBAC and can be constrained in several ways. Owner, Contributor and Batch Account Contributor can be withheld from day-to-day staff and granted only to a small administrative group, ideally at the narrowest scope that works (the Batch account or its resource group rather than the subscription). Custom roles can exclude privileged operations such as pool creation, certificate operations, or account key listing, leaving administrators with read-only or job-management rights. Privileged Identity Management can make eligible, rather than permanent, any of these role assignments, with approval, justification, ticket reference, MFA on activation, and a maximum activation duration, so standing privileged access is removed. Two gaps matter: Batch account keys and shared key credentials bypass RBAC entirely, so anyone holding a key has full data-plane control regardless of role, and the keys must be rotated or the account configured to require Microsoft Entra ID authentication; and PIM eligibility requires Microsoft Entra ID P2 licensing. The service supports the controls; whether privileged access is genuinely minimal depends on key handling and assignment hygiene by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-application-security",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Batch security and compliance best practices"
+          "title": "Azure Batch RBAC",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
+          "rel": "reference",
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "Configure PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -353,17 +377,25 @@
       "control-id": "ism-1509",
       "uuid": "1310dbae-0f64-4d81-916a-fd460ee2e168",
       "status": "partial",
-      "statement": "Privileged actions against a Batch account are recorded in the Azure Activity Log as control-plane operations (for example pool creation, certificate or key changes, account key regeneration, role assignments), and these entries can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting for central retention and querying. Batch also emits its own diagnostic logs for pool and job lifecycle events and service-level audit records. The gap is that the Activity Log is per-subscription and only captures control-plane operations; data-plane activity such as job and task submission by an application using account keys or Entra tokens is not a privileged-access event in the Activity Log and must be captured through Batch diagnostic settings or application-side logging. Central logging is therefore achievable but requires the customer to configure diagnostic settings and a central workspace, and to decide which Batch log categories count as privileged.",
+      "statement": "Batch itself does not emit a privileged-access audit trail. Privileged actions on a Batch account (role assignments, account key regeneration, pool and certificate changes, node user creation) are recorded by the platform in the Azure Activity Log and, where diagnostic settings are configured, forwarded to a Log Analytics workspace, storage account or event hub. Entra ID sign-in and audit logs capture the identity-side privileged events, and PIM records activation and approval events in its own audit log. Batch's own diagnostic logs cover job, task and pool service events but are not a privileged-access record. Central logging is therefore achievable, but only by the customer enabling diagnostic settings on the subscription, the Batch account and the identity tenant, and by ensuring the destination is in a separate, access-controlled subscription. Nothing is on by default beyond the Activity Log's short retention.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "rel": "reference",
+          "title": "Entra ID audit logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -374,17 +406,19 @@
       "control-id": "ism-1511",
       "uuid": "f2d1f9a8-81f7-4794-a839-3c3b2bc3639d",
       "status": "partial",
-      "statement": "Azure Batch does not perform backups of its own configuration or job state, so retention and criticality alignment must be designed by the customer. The practical pattern is to treat Batch account, pool, job and schedule definitions as code in a version-controlled repository with retention matching business continuity requirements, and to back up the linked storage account with Azure Backup using a policy whose schedule and retention are set to the data's criticality. Batch account deletion is not recoverable through soft delete; there is no soft-delete or purge-protection feature for Batch accounts, unlike Key Vault or Storage. Resource locks and Azure Policy deny effects reduce accidental deletion but are not a retention mechanism. The gap is that no native Batch capability ties backup frequency or retention to business criticality.",
+      "statement": "Batch provides no native backup scheduling, retention or business-criticality tiering for its own objects. Retention and frequency must be designed per data store: Azure Backup policies with daily/weekly/monthly/yearly retention for storage accounts and VMs, storage account redundancy and soft delete for blobs and containers, and version control with tagged releases for the templates and scripts that define Batch pools, jobs and schedules. Batch job and task history is retained only for the service's own limited window and is not a backup. Meeting the control requires the customer to map each Batch-dependent data set to a backup policy and retention period, and to keep the infrastructure-as-code definitions under a retention regime of their own. Batch's documented options support this only indirectly.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-architecture",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
           "rel": "reference",
-          "title": "Azure Backup architecture"
+          "title": "About Azure VM backups",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
           "rel": "reference",
-          "title": "Azure Batch best practices"
+          "title": "Soft delete for blobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -395,17 +429,19 @@
       "control-id": "ism-1574",
       "uuid": "b840a15e-551f-4333-ad2f-d91e4148c970",
       "status": "partial",
-      "statement": "Batch itself is largely stateless, so the portability question turns on the artefacts around it. Job, task and pool definitions are retrievable through the Batch control-plane API and can be exported as JSON, and the Batch applications packages and resource files live in a linked storage account that can be copied out with standard storage tooling. Output data written to that storage account is portable in the ordinary sense. What Batch does not provide is a built-in export or backup facility: there is no account-level snapshot, no configuration backup service, and no documented decommissioning export path. Reconstructing a Batch environment elsewhere means scripting the read of pool, job and task definitions and re-creating them, and any state held only in node local disks or in job-manager metadata is lost. Container images, Key Vault keys and storage contents must be migrated through their own services. Contractual arrangements therefore need to name the linked storage account, the key vault and the container registry explicitly, and should not assume Batch supplies a data export guarantee. Microsoft's standard service terms and the Microsoft Products and Services Data Protection Addendum are the relevant contractual instruments, and they do not commit to a Batch-specific export format.",
+      "statement": "Batch does not store customer data in a portable form of its own; the data that matters for backup, migration and decommissioning is in the linked Azure Storage accounts and any attached disks, and those are portable through standard Azure Storage tooling and export. Batch job and task definitions can be exported as JSON and recreated in another account or region, and pool configuration is likewise declarative. However, Batch has no native backup, snapshot or bulk-export facility for job history, task state or run records, and no contractual data-portability commitment is made by the service itself. Portability of the substantive data therefore depends on the storage layer and on your own export procedures, and the contractual documentation must be negotiated separately with Microsoft.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-api-basics",
           "rel": "reference",
-          "title": "Batch API basics"
+          "title": "Azure Batch API basics",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/rest/api/batchservice/",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-diagnostics",
           "rel": "reference",
-          "title": "Azure Batch REST API"
+          "title": "Azure Batch diagnostic logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -415,18 +451,20 @@
     {
       "control-id": "ism-1579",
       "uuid": "f7771aa1-08a1-435a-acd3-3d052aec6d23",
-      "status": "partial",
-      "statement": "Batch supports autoscale formulas on pools, which adjust dedicated and spot node counts from pool metrics such as pending tasks, active tasks and node state, and fixed-scale pools can be resized on demand. Azure Monitor can raise alerts on pool node counts and pending task metrics, and Batch pool resize and node allocation events can drive automation. What Batch does not do is scale the regional core quota or the subscription-level Batch account quota for you: those are fixed limits raised by support request, so a genuine demand spike can be capped by quota rather than by the autoscale rule. There is also no native capacity-planning or demand-forecasting feature; the discussion and verification of provider scaling behaviour is a customer exercise. Testing: run a load test that submits a burst of tasks, confirm the formula scales out to the intended node count, watch for quota-related allocation failures, and record the time to reach steady state; repeat with a deliberately low quota to confirm the failure mode is detected.",
+      "status": "implemented",
+      "statement": "Batch pools support autoscale formulas that evaluate a user-written formula against pool, node and job metrics on a schedule, adjusting dedicated and spot target node counts; fixed-scale pools can also be resized on demand via the API or CLI. Formulas can reference sample-based metrics such as pending tasks, active tasks and node states, and can be bounded by minimum and maximum node counts so growth is capped. The provider's documented options let you test this: run a load test that queues tasks faster than they complete, observe the target node count and node allocation over time, and confirm the formula reacts to the metric you intended; use the pool's resize and autoscale evaluation history and Azure Monitor metrics for node counts to verify behaviour. Note that autoscale reacts to demand on the pool, not to regional capacity shortages — if the subscription or region lacks quota or capacity, scale-out fails, so quota headroom must be verified separately as part of capacity planning.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-automatic-scaling",
           "rel": "reference",
-          "title": "Automatic scaling of nodes in a Batch pool"
+          "title": "Automatic scaling of compute nodes in a Batch pool",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-quota-limit",
           "rel": "reference",
-          "title": "Azure Batch service quotas and limits"
+          "title": "Batch service quotas and limits",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -437,17 +475,25 @@
       "control-id": "ism-1580",
       "uuid": "29560878-0cc9-495d-8c8f-1212cb63cf5c",
       "status": "partial",
-      "statement": "Azure Batch pools can be created with a virtual network and subnet in a chosen availability zone, and when a pool is not zone-pinned the Batch service spreads compute nodes across the zones of the region where the subscription and region support it. That gives zone-level placement of the compute that runs jobs, but Batch does not automatically move a running task or a pool to another zone when a zone fails: a zone-pinned pool stays in its zone, and recovery means the customer's job scheduler or orchestration re-submits work to a pool in a surviving zone. Batch itself is a regional control plane with no customer-selectable zone-redundant or geo-redundant replica of pool state, and there is no paired-region failover built into the service. Automatic transition between zones is therefore a customer architecture pattern (multiple zone-pinned pools plus a scheduler that fails over), not a Batch feature. Testing: deliberately pin pools to single zones, then simulate loss of a zone by draining or deleting that pool and confirming the scheduler moves work to the other zone's pool within the agreed recovery time; record the observed failover time.",
+      "statement": "Azure Batch is a regional service. Within a region, a pool can be created with a virtual network and a user-assigned or Batch-managed public IP configuration, and when the pool is associated with a virtual network in a region that has availability zones, Batch supports zonal allocation: you can specify a single zone for a pool, or, for pools without a public IP address (simplified node communication), specify multiple zones so nodes are spread across zones. Batch does not itself provide a zone-redundant control plane or automatic failover of a pool between zones; a pool pinned to one zone stays there, and if that zone is lost the pool's nodes are lost. Automatic transition therefore depends on the customer architecting multiple pools across zones (or a multi-zone pool) plus a job/queue design that tolerates node loss, and on the Batch account's regional pairing for disaster recovery rather than zone failover. Batch accounts are regional and do not support cross-region replication of pools, jobs or job schedules; recovery in a paired region requires redeploying the account and pools from templates.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/availability-zones",
           "rel": "reference",
-          "title": "Azure Batch and availability zones"
+          "title": "Azure Batch and availability zones",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-pool-node-error-checking",
           "rel": "reference",
-          "title": "Reliability in Azure Batch"
+          "title": "Batch pool and node error checking",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-batch",
+          "rel": "reference",
+          "title": "Reliability in Azure Batch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -457,18 +503,26 @@
     {
       "control-id": "ism-1581",
       "uuid": "8f72a58f-10c7-4b42-a3d3-540b7eb47705",
-      "status": "partial",
-      "statement": "Batch emits platform metrics to Azure Monitor, including pool node counts by state, task counts by state, and pool resize and node-related metrics, and these can be charted, alerted on and queried. Batch diagnostic settings can route service and audit logs to a Log Analytics workspace, and Batch account and pool events can be captured. This gives near-real-time visibility of capacity and pool health, but it is monitoring of the Batch workload, not of the end-to-end online service: availability of the application the customer runs on the nodes, and of any front end, must be monitored separately. Alert rules also have an evaluation and notification delay, so it is not truly continuous. Testing: verify each metric and log category is actually arriving in the workspace, then break something deliberately (delete a pool, force a resize failure, stop a node) and confirm the alert fires and the notification reaches the on-call channel within the expected interval.",
+      "status": "implemented",
+      "statement": "Batch emits platform metrics to Azure Monitor, including dedicated and spot node counts, idle, running and offline node counts, task and job counts by state, and pool resize and autoscale events; these can be charted, alerted on with metric alert rules, and queried in Log Analytics where diagnostic settings are enabled. Batch also exposes pool and node state through the API and the pool's autoscale evaluation history, and Batch account and pool resource health is surfaced through Azure Resource Health and Service Health. Alert rules on node count versus target, on pools dropping below a minimum node count, and on job or task backlog growth give continuous near-real-time monitoring of capacity and availability. Testing is by deliberately triggering conditions — for example pausing scale-out, draining nodes or stopping a pool — and confirming alerts fire and reach the intended action group; alert rule state and fired-alert history in Azure Monitor provide the evidence.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Overview of alerts in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-diagnostics",
+          "rel": "reference",
+          "title": "Batch diagnostic logs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -479,17 +533,19 @@
       "control-id": "ism-1586",
       "uuid": "5afb4a48-4d22-4883-923d-bf0c96e2c154",
       "status": "partial",
-      "statement": "Azure Batch produces diagnostic logs for the Batch account (service logs and audit logs) that record control-plane operations such as pool, job and task creation, and these can be sent to a Log Analytics workspace, a storage account or an event hub via diagnostic settings. Pool nodes can also emit their own logs and metrics to Azure Monitor through the Azure Monitor agent or Batch node diagnostics. However, Batch does not produce a data transfer log that records imports and exports of data. There is no native record of files uploaded to or downloaded from pool nodes, of storage data plane reads and writes performed by tasks, or of volumes moved. To record data movement you need Azure Storage diagnostic logs (for blob and file data plane access), network flow logs from network security groups or Azure Firewall, and application-level logging built into the tasks themselves. Those are separate services and customer-built correlation, so the control is only partly met by Batch's own capabilities.",
+      "statement": "Batch produces diagnostic logs that can be sent to a Log Analytics workspace, a storage account or an event hub, and activity logs record control-plane operations on the Batch account. Pool and job task output, including files a task uploads to Azure Storage, is not captured by Batch logging, and Batch does not log the content or volume of data moving in or out of pool nodes. To get a record of imports and exports you must combine Batch diagnostic settings with storage account logging for the linked storage accounts, network flow logs or firewall logs for node egress, and your own application-level logging inside tasks. Batch also offers no built-in data loss prevention or content classification. The result is a set of sources you can assemble into a transfer record, not a native transfer log, so this is partial.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-diagnostics",
+          "rel": "reference",
+          "title": "Enable diagnostic logging for Azure Batch",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage",
-          "rel": "reference",
-          "title": "Monitor Azure Blob Storage"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -500,22 +556,25 @@
       "control-id": "ism-1591",
       "uuid": "c71c4196-680d-4d6f-b6e4-fe9dae8597d3",
       "status": "partial",
-      "statement": "For malicious activity, the fastest levers on a Batch account are: disabling the account's public network access or tightening its firewall to deny the offending source, which takes effect for new connections within minutes and is easily reversed; regenerating the primary or secondary shared access key, which cuts off key-based clients immediately but requires redistributing keys to legitimate users; and revoking the user's Entra ID sessions and role assignments, which stops new token use but leaves already-issued access tokens valid until expiry. Batch itself provides no per-user kill switch, no session listing and no way to terminate a running task or pool on a per-user basis; job and task termination is a separate administrative action. Azure Policy deny assignments can block changes but cannot withdraw existing access. Detection is also outside Batch: the service emits activity and diagnostic logs, but the organisation must feed them to Microsoft Sentinel or another SIEM and run the response playbook.",
+      "statement": "For suspected malicious activity, the fastest Batch-specific levers are regenerating the primary or secondary account access key, which invalidates shared-key credentials immediately for the regenerated key, and disabling public network access or applying a network rule set that denies all client traffic, which cuts off new connections while leaving the account and its pools intact for quick restoration. Neither is a per-user control: key rotation affects all shared-key consumers, and network denial does not stop a caller that already holds a valid Entra ID token from reaching the control plane through an allowed path. Revoking a user's Entra ID sessions and refresh tokens is the mechanism that actually terminates that user's access, and it is performed in Entra ID rather than in Batch. Azure Policy deny assignments can block new deployments but do not remove existing access or stop data-plane operations. There is no Batch-native kill switch that suspends a single principal's access as soon as practicable.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-authentication-options",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
           "rel": "reference",
-          "title": "Batch account authentication options"
+          "title": "Azure Batch account keys and regeneration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
+          "title": "Azure Batch network access and private endpoints",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -526,22 +585,24 @@
       "control-id": "ism-1610",
       "uuid": "cc44d8b8-61e8-4f99-8cb4-305a8bd3dd5a",
       "status": "partial",
-      "statement": "Azure Batch has no emergency-access mechanism of its own. Break-glass access to a Batch account is achieved through the Azure control plane: a dedicated Entra ID account with standing Owner or Contributor rights on the Batch account and its supporting resources (storage, key vault, networking), excluded from conditional access and MFA-reset workflows, with credentials held offline. Privileged Identity Management can instead provide time-bound emergency activation of eligible roles, but PIM activation still depends on Entra ID and the Azure portal or CLI being reachable, so a genuinely independent break-glass account is normally retained alongside it. Customer Lockout is a subscription-level setting that suppresses Microsoft-initiated just-in-time access to customer data; it is not an access path for the organisation and does not substitute for one. Documenting and periodically testing the procedure, including that the break-glass identity can still administer Batch pools, jobs and linked storage, is a customer process that Azure does not perform for you.",
+      "statement": "Azure Batch has no emergency-access mechanism of its own. Break-glass access to a Batch account is really access to the control plane (Entra ID identities, RBAC role assignments, subscription and resource group scope) and to the data plane (the Batch account keys, and the compute nodes' OS and node-level credentials). Microsoft documents break-glass accounts and PIM emergency activation for Entra ID roles, and customer lockout (now the Customer Lockbox approval workflow) for provider access, but none of these are Batch features and none of them produce the documented, tested procedure the control asks for. The organisation must write the procedure itself, covering which identities are held out of normal conditional access and PIM flows, how Batch account keys are recovered or rotated, and how node access is regained, and must re-test it whenever the identity, subscription or Batch account structure changes. Batch offers no built-in test or attestation of emergency access.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/secure-access-to-nodes",
           "rel": "reference",
-          "title": "Create a Batch account"
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-activate-your-roles",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Activate Azure resource roles in PIM"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -552,17 +613,25 @@
       "control-id": "ism-1649",
       "uuid": "4301dddf-9a6e-4274-81f4-3e6709455f2e",
       "status": "partial",
-      "statement": "Just-in-time administration for Batch is achievable by making Azure RBAC assignments for Batch account and pool administration eligible rather than permanent in Privileged Identity Management, with activation requiring justification, optional approval, a maximum activation window and re-authentication. Because Batch administration is entirely control-plane Azure RBAC, PIM covers it without any Batch-specific configuration. The gap is that PIM does not extend to the data plane: it cannot time-bound a user's ability to run tasks on pool nodes, nor the credentials or certificates used inside a pool, and it does not govern the Batch service's own management of nodes. Standing access inside pools, and any long-lived account keys or shared key credentials used to reach the Batch account, remain outside JIT control unless the customer removes them in favour of Entra ID authentication and short-lived tokens.",
+      "statement": "Just-in-time administration for Batch is delivered by Microsoft Entra Privileged Identity Management, not by Batch itself. Batch role assignments (Owner, Contributor, Batch Account Contributor, or custom roles) can be made eligible in PIM with a bounded activation window, approver requirement, justification, and MFA, so administrative rights over pools, nodes and certificates exist only while activated. PIM also provides activation history and access reviews for these assignments. Two caveats: PIM requires Entra ID P2 for the users concerned, and it governs only Azure control-plane role assignments. Batch account keys are not PIM-governed, so a key holder retains standing administrative access to the data plane irrespective of PIM; the account should be configured to disable shared key authentication and require Entra ID tokens, or keys must be rotated under a separate controlled process. Batch also has no native session-level or time-boxed elevation of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-aad-auth",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Authenticate Azure Batch services with Microsoft Entra ID"
+          "title": "Azure Batch RBAC",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
+          "rel": "reference",
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -572,13 +641,18 @@
     {
       "control-id": "ism-1689",
       "uuid": "d1e89d35-7720-403d-a2ff-cb2968ed60d8",
-      "status": "not-applicable",
-      "statement": "This control concerns logging on to unprivileged operating environments with a privileged account. Azure Batch is a managed job scheduling service: customers do not hold operating system accounts on the Batch service itself, and the control plane is reached only through Azure Resource Manager and the Batch APIs using Microsoft Entra identities, not through an OS logon. There is therefore no unprivileged operating environment belonging to Batch into which a privileged account could log on. The one place operating systems do appear is pool nodes, where the customer chooses the image and the node agent runs; whether a privileged account can reach those nodes is a property of the pool configuration and the customer's own node access arrangements, not of the Batch service's account model, and should be assessed against the compute platform in use.",
+      "status": "not-supported",
+      "statement": "Batch has no operating-environment boundary that could be used to block a privileged account from logging on to unprivileged environments. Pool nodes are customer-managed compute: the customer chooses the image, the OS and the logon method, and interactive logon to nodes is governed by the node's own OS configuration, SSH keys or RDP, not by Batch. Batch's control plane (the account, pools, jobs and tasks) is reached through the Azure Resource Manager and Entra ID, and Azure RBAC does not restrict an identity from also holding rights in other subscriptions or tenants. Preventing a privileged account from being used against unprivileged environments therefore has to be enforced with Entra ID conditional access, PIM and separate accounts, or with OS-level policy on the nodes. Batch itself offers no mechanism and no compensating control for this.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-api-basics",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Batch service workflow and resources"
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-and-pools",
+          "rel": "reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -589,17 +663,19 @@
       "control-id": "ism-1707",
       "uuid": "e2e5308e-d401-4443-9ed3-01b1a286e809",
       "status": "partial",
-      "statement": "Azure Batch has no backup administrator role and no backup data of its own, so the control has to be met at the storage and backup layers. In Azure Backup, the Backup vault and Recovery Services vault support resource locks and multi-user authorisation, which requires a second privileged approver before a destructive operation on backup data can proceed; this is the documented way to keep backup administrators from unilaterally deleting backups. For blob data, immutability policies and legal holds prevent deletion even by storage account owners, and Azure Policy can deny removal of those policies. However, a subscription Owner or User Access Administrator can still change role assignments and remove locks unless the customer restricts that, so the separation is only as strong as the tenant's role design.",
+      "statement": "Batch has no backup administrator role and no backup-specific separation of duties. Protection of backups depends on the surrounding services: Recovery Services vault resource locks and the Backup vault's immutable vault setting, which blocks disabling immutability or reducing retention even for owners, plus Azure RBAC separation between backup operators and subscription owners, and storage immutable policies that cannot be shortened once locked. Resource locks (CanNotDelete) on the Batch account, storage accounts and vaults stop deletion but can be removed by anyone with owner or user access administrator rights, so they are not a barrier against a determined privileged account. Batch's own control plane roles (Contributor, Batch Account Contributor) allow pool and job deletion with no backup-role exclusion. The control is only partly met, and only for backups held in storage or a vault.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Lock your Azure resources to protect them from changes",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
-          "rel": "reference",
-          "title": "Multi-user authorisation for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -609,18 +685,14 @@
     {
       "control-id": "ism-1735",
       "uuid": "edf17971-a662-411c-870f-c2b3f9be508f",
-      "status": "not-supported",
-      "statement": "Batch exposes no media destruction capability and no attestation of physical destruction. Compute nodes are Azure-managed virtual machines; when a pool is deleted or scaled in, the node's OS and temporary disks are released back to the platform and handled under Microsoft's own datacentre media handling, which the customer neither controls nor receives per-node evidence of. There is no Batch setting to request disk shredding, no certificate of destruction, and no way to force a node's local disk to be overwritten before release. The closest available measure is preventive rather than destructive: enabling disk encryption on the pool with a customer-managed key means that once the key is deleted and its Key Vault soft-delete retention and purge protection windows have elapsed, the residual ciphertext on released disks is cryptographically unusable. That is cryptographic erasure of the data, not destruction of the media, and it depends on Key Vault, not Batch. Organisations needing destruction evidence for media holding sensitive information must exclude Batch node local disks from that scope by keeping sensitive data off them, or rely on the platform provider's own destruction assurances obtained contractually.",
+      "status": "partial",
+      "statement": "Batch compute nodes use temporary local disks whose contents are discarded when the node is reimaged or removed from the pool, and pool configuration allows nodes to be deallocated or deleted automatically once tasks finish. That is a disposal path, but it is not destruction of media in the ISM sense: the underlying physical host is reused by the provider, and Batch exposes no mechanism to destroy or verify destruction of a disk. For data that must be destroyed rather than sanitised, the practical lever is cryptographic erasure of the customer-managed keys protecting the storage accounts and disks that hold Batch inputs and outputs, which is performed in Azure Key Vault, not in Batch. Batch itself provides no destruction capability and no record of it.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/disk-encryption",
-          "rel": "reference",
-          "title": "Azure Batch pool disk encryption"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-and-pools",
           "rel": "reference",
-          "title": "Batch nodes and pools"
+          "title": "Azure Batch nodes and pools",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -631,17 +703,19 @@
       "control-id": "ism-1781",
       "uuid": "bd313206-0c64-4b27-968f-5e2d3f603ad1",
       "status": "partial",
-      "statement": "Batch control-plane and data-plane traffic to the Batch service endpoints is encrypted with TLS, and pools can be deployed into a customer virtual network with private endpoints so that traffic to the Batch account and to linked Storage does not traverse the public internet. Network security groups on the pool subnet and on private endpoint subnets restrict which hosts can reach the nodes and the endpoints. The gap is that Batch does not encrypt all traffic between pool nodes by default: inter-node communication on a pool, and traffic from tasks to non-TLS data sources, is the customer's responsibility. Encryption of that traffic depends on the workload, on the node image, and on any overlay the customer configures, so the control is only partly supported by the service itself.",
+      "statement": "Batch supports network isolation that materially reduces exposure: pools can be deployed into a customer virtual network with a specified subnet, network security groups can restrict inbound and outbound traffic to and from nodes, and private endpoints with Azure Private Link can be used for the Batch account so that the Batch API is reachable only over the private network. Public network access can be disabled on the account. Traffic on those private paths is still TLS-protected by the service. The limitation is that Batch does not encrypt all node-to-service communication under customer control: some outbound traffic from nodes to the Batch service and to Azure Storage for application packages and output files traverses Microsoft's network and is encrypted by the platform, but the customer cannot configure the cryptography or force every path through a customer-managed encrypted tunnel. Where strict requirements apply, customers should combine private endpoints, NSGs, and storage firewall rules, and consider a forced-tunnelling or firewall-proxy design for node egress.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Create a pool with a virtual network"
+          "title": "Create a pool with a virtual network",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Batch accounts"
+          "title": "Use private endpoints with Batch accounts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -652,17 +726,19 @@
       "control-id": "ism-1852",
       "uuid": "1e3600af-61e0-4b87-bd83-89ebd13e9ac2",
       "status": "partial",
-      "statement": "Unprivileged Batch users can be constrained with Azure RBAC read-only roles such as Reader or a custom role limited to listing accounts, pools and jobs, assigned at the narrowest scope that covers the accounts they work with. Where users need to submit jobs but not alter infrastructure, a custom role containing only the job and task submission actions provides that separation. However, Batch does not offer a native per-job or per-pool authorisation model for control-plane callers, and the built-in roles do not distinguish job submission from pool management, so the boundary between unprivileged and privileged use must be drawn by the customer in custom role definitions. Access to pool nodes and to task data is controlled separately through pool user accounts, node access settings and storage permissions, not through the caller's Azure role.",
+      "statement": "Unprivileged Batch users, typically those who only submit and monitor jobs and tasks, can be limited using the Reader role for visibility and a custom role granting only the job, task and pool read operations plus job/task submission, without pool creation, node management, or certificate access. Scoping these assignments to a single Batch account or resource group keeps users away from other workloads in the subscription. Batch Data Contributor and Batch Contributor are broader than an unprivileged user needs and should not be used for this purpose. The limitation is that Batch does not offer resource-level scoping below the account, so a user permitted to submit jobs can submit them to any pool in that account, and can read job and task output for other users' work in the same account. Separating tenants of work into distinct Batch accounts is the documented way to achieve finer separation. The mechanism exists; the customer must design the role definitions and account boundaries.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-application-security",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Batch security and compliance best practices"
+          "title": "Azure Batch built-in roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -673,17 +749,19 @@
       "control-id": "ism-2124",
       "uuid": "02a55b83-0af0-452c-8957-065df35e726b",
       "status": "partial",
-      "statement": "Batch is a Microsoft-operated service, not a third-party provider accessing your systems, so the control's framing of provider access needs translating. What is relevant is the network path into the Batch account and the path from Batch into your resources. Batch supports private endpoints and public network access can be disabled on the account, so the account's control and data plane can be restricted to approved source addresses inside your virtual network. Pool nodes can be deployed without public IP addresses and placed in a delegated subnet. However, Batch does not offer time-window restrictions on access — there is no scheduled or just-in-time enablement of the account endpoint — and Microsoft's own support and service access to the platform is governed by the Microsoft Online Services Terms and the compliance program, not by per-request approval from you. So source-address restriction is achievable, time-window restriction is not, and provider-side access is not something Batch exposes for your approval.",
+      "statement": "Microsoft's own administrative access to the Batch service is governed by Microsoft's personnel and third-party access controls, not by anything configurable in a Batch account; an organisation cannot restrict Microsoft support engineers to nominated source addresses or time windows through Batch. What the organisation can control is its own access paths and the provider access it grants: private endpoints and public network access settings on the Batch account restrict where the control plane is reachable from, and customer-initiated support requests and just-in-time access approvals are handled through Azure support and Entra PIM rather than Batch. Batch has no per-account setting that limits provider access to approved management tools or time windows. Treat the provider-side portion as inherited assurance and the network restriction as the part Batch can actually enforce.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
-          "rel": "reference",
-          "title": "Create a Batch pool in a virtual network"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Batch accounts"
+          "title": "Use private endpoints with Batch accounts",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
+          "rel": "reference",
+          "title": "Batch security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -694,17 +772,19 @@
       "control-id": "ism-2125",
       "uuid": "4835ee72-57bb-40bf-971e-5b6056323eee",
       "status": "partial",
-      "statement": "Microsoft's own access to a Batch account for support is governed by Customer Lockbox, which requires organisation approval before a Microsoft engineer can access customer data, and by the audit records Microsoft produces for that access. Customer Lockbox approvals and requests are surfaced in the Activity Log and can be exported to the organisation's own workspace, giving an independent record the provider cannot alter. However, Customer Lockbox covers only interactive data-access requests raised through the support workflow; it does not cover all provider-side operational activity, and Microsoft's internal platform logs are not exposed to the customer. Timely analysis of the exported records is entirely a customer responsibility, typically via Log Analytics alert rules or a SIEM. Batch diagnostic logs of job and task activity supplement this but do not record provider access. Full independent logging of every provider action is not achievable from within Azure.",
+      "statement": "For Microsoft's own support access, Customer Lockbox gives the organisation an approval gate and produces an audit record of each request in the Activity Log, which the customer can export to a destination Microsoft support staff cannot alter. That satisfies the independence requirement for provider access to Batch data. However, Batch has no customer-side logging of Microsoft's internal platform operations beyond what Customer Lockbox and the Activity Log expose, and Customer Lockbox requires the organisation to enable it and to route the records to its own SIEM. Timely analysis is entirely a customer responsibility: Batch provides no anomaly detection for provider access, so the organisation must build alerting on Lockbox and Activity Log events. Note also that Customer Lockbox does not cover every support scenario, and Batch account keys held by the customer are outside its scope.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -715,17 +795,19 @@
       "control-id": "ism-2138",
       "uuid": "d0a4851f-fb04-4eef-8f37-5fffd357a9ed",
       "status": "partial",
-      "statement": "Azure Batch does not create application registrations or OAuth consents in your tenant on its own. The identity model is: a user-assigned or system-assigned managed identity attached to the Batch account (used by the service to reach storage, Key Vault, ACR and similar), and the Batch service principal in Microsoft's own tenant, which is not yours to review. Pool nodes can also be given a managed identity, and the Batch node agent communicates with the Batch service using account keys or Entra ID depending on pool configuration. What Batch gives you for the review requirement is inventory and evidence, not enforcement: Entra ID sign-in and audit logs record consent grants and credential additions, and the Azure Activity Log records role assignments made to the Batch account identity. There is no Batch-native report of which consents or permissions are excessive, and no scheduled review. The six-monthly review, the judgement of excess, and revocation of unused registrations must be run as a separate Entra ID governance process covering the Batch account identities and any app registrations your own tooling uses to call the Batch data plane.",
+      "statement": "Azure Batch itself does not create application registrations or OAuth consents in your tenant. The Batch resource provider is a first-party Microsoft service; when you create a Batch account you are not prompted to consent to a multi-tenant application on the organisation's behalf. The identities that matter are the ones you create: the user-assigned managed identities attached to pools, and any service principal or app registration used for control-plane automation (ARM deployments, CLI, CI/CD). Those are ordinary Entra objects, so the six-monthly review of consents and permissions is performed with Entra ID tooling (enterprise app permissions, sign-in logs, access reviews), not with anything Batch provides. Batch offers no inventory of which identities are attached to which pools, no last-used reporting for those identities, and no way to revoke a consent. The review is therefore a customer process spanning Batch and Entra; Batch only supplies the attachment points.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-aad-auth",
           "rel": "reference",
-          "title": "Create a Batch account and configure identity"
+          "title": "Authenticate Batch service solutions with Active Directory",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/managed-identity-pools",
           "rel": "reference",
-          "title": "Configure managed identities in Batch pools"
+          "title": "Configure managed identities in Batch pools",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -736,22 +818,25 @@
       "control-id": "ism-2143",
       "uuid": "7b44fb47-0312-4dfe-9273-d59dabfb36d7",
       "status": "partial",
-      "statement": "Batch supports distinct credentials per environment through several mechanisms, but it does not enforce uniqueness. Each Batch account has its own shared-key credentials, and you can disable shared-key authorisation so callers must use Microsoft Entra ID, which lets you give each environment its own service principal or managed identity with access scoped to that account only. Pools can be assigned a user-assigned managed identity, and tasks can run under that identity or under a per-pool certificate or per-task user, so compute in one environment need not hold another environment's secrets. Batch application packages and start tasks can reference Key Vault, allowing per-environment secrets. The limits: Batch does not detect or prevent reuse of the same identity or key across accounts, and the account keys are shared secrets that work against the whole account, so they must be rotated and kept out of code. Where a single identity is granted access to several Batch accounts, uniqueness is a design decision you must make and monitor, not a service guarantee.",
+      "statement": "Batch supports distinct credentials per environment only through the identity and secret services it integrates with. A Batch account can use a system-assigned or user-assigned managed identity to reach linked storage, Key Vault and other resources, so each environment's Batch account can hold its own identity rather than sharing one. Batch account keys are shared secrets at the account level: the primary and secondary keys are not per-user or per-environment, and anyone holding a key has full account access, so keys must not be copied between environments. Batch supports Microsoft Entra ID authentication for the control plane and for pool node communication, which avoids distributing account keys. Application packages and start tasks can pull secrets from Key Vault at node start, but the pool's identity must be scoped to that environment's vault. Batch does not issue per-task credentials or rotate secrets for you; that remains a customer configuration task.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-aad-auth",
           "rel": "reference",
-          "title": "Authenticate Batch service solutions with Entra ID"
+          "title": "Authenticate Batch service solutions with Active Directory",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/managed-identity",
           "rel": "reference",
-          "title": "Disable shared key authentication on a Batch account"
+          "title": "Configure managed identities in Batch pools",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/managed-identity-pools",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Configure managed identities in Batch pools"
+          "title": "Batch security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -762,17 +847,19 @@
       "control-id": "ism-2146",
       "uuid": "38fd03dd-e82f-4cdd-90e3-05ddd915ed33",
       "status": "partial",
-      "statement": "Batch supports two credential types and treats them very differently. Managed identities (system- or user-assigned, on the account and on pools) are the recommended path and carry no static secret, so there is nothing to revoke; removing the identity or its role assignment ends access. The legacy path is shared key authentication: the Batch account has two access keys that grant full control of the account's data plane, and pool nodes can be configured with a certificate or key to talk to the service. Those keys are static, long-lived, and are not automatically expired. Batch lets you regenerate either key and disable shared key authentication entirely on the account, which is the documented way to eliminate the static credential. Batch does not detect unused keys, does not enforce rotation, and does not revoke keys on a schedule. So the capability to revoke exists and is straightforward, but the trigger — knowing a credential is no longer required — is a customer process, and any keys embedded in your own job code or deployment scripts are outside Batch's visibility.",
+      "statement": "Batch accounts can be configured to use Entra ID authentication for the control plane and for the Batch service endpoints, and shared-key authentication can be disabled on the account, which removes the account access keys as a static credential. Pool nodes can be given user-assigned managed identities so workloads obtain tokens rather than stored secrets. However, Batch does not revoke credentials for you: it does not detect unused account keys, unused managed identities, or stale certificates, and it does not report on which pools still hold an identity. Disabling shared-key auth is an account-level switch that breaks any client still using keys, so it must be sequenced. Certificates and secrets that you place on nodes or in linked Key Vaults remain your responsibility to rotate and remove. The capability to eliminate static credentials exists; the lifecycle enforcement is a customer process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-create-portal",
           "rel": "reference",
-          "title": "Batch account keys and shared key access"
+          "title": "Create a Batch account",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/managed-identity-pools",
           "rel": "reference",
-          "title": "Managed identities for Batch pools"
+          "title": "Configure managed identities in Batch pools",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -782,23 +869,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "cb4df0d4-0b08-4b19-9250-62493c161787",
-      "status": "partial",
-      "statement": "Batch does not issue or manage end-user sessions or refresh tokens; authentication artefacts belong to Microsoft Entra ID. Revoking a user's sign-in sessions and refresh tokens, and forcing reauthentication, is done in Entra ID (revoke sessions, or disable the account), and conditional access can require a compliant device or block high-risk sign-in. Batch honours the resulting tokens but cannot itself revoke them, and an access token already issued remains usable against the Batch data plane until it expires. Batch-native account users, if still in use, have no session revocation at all beyond deleting the user or rotating the account keys. Shared-key authentication has no session concept: the only revocation is regenerating the key, which affects every client using it. So the control is met only by combining Entra ID revocation with the organisation's own process for rotating Batch keys and removing Batch-native users.",
+      "status": "alternative",
+      "statement": "Azure Batch does not issue or manage end-user sessions, refresh tokens or authentication artefacts of its own; it accepts Microsoft Entra ID tokens for the control plane and for data-plane calls where Entra ID authentication is configured. Revocation is therefore performed in Entra ID: revoking refresh tokens and sessions for a user, or requiring reauthentication, invalidates the ability to obtain new tokens, and Conditional Access signals such as a device falling out of compliance or a high-risk sign-in cause the next token request to fail. The limit is that an access token already issued to a Batch client remains usable until it expires, so revocation is not immediate for in-flight tokens; short token lifetimes and continuous access evaluation reduce but do not eliminate that window. Where shared-key authentication is used instead of Entra ID, there is no session to revoke and the only remedy is regenerating the account key, which is not per-user. Batch itself provides no mechanism to enumerate or terminate active sessions.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-account-authentication-options",
-          "rel": "reference",
-          "title": "Batch account authentication options"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -809,17 +893,19 @@
       "control-id": "ism-2151",
       "uuid": "f56f54e6-c728-4229-addb-f007f2bb3092",
       "status": "partial",
-      "statement": "Azure Batch itself has no backup or immutability feature. Immutability has to come from the storage layer: the Batch account's linked storage account can use version-level or container-level immutability policies with legal hold or time-based retention, and Azure Backup recovery points in a Recovery Services vault can be locked so they cannot be shortened or deleted. Neither mechanism is enabled by default, and neither protects the Batch account object, its pools, jobs or task metadata. So a technically enforced immutability mechanism can be applied to the data that Batch reads and writes, but not to the Batch service configuration itself. Note also that Batch-managed storage for job preparation and output is not automatically covered by any immutability policy.",
+      "statement": "Azure Batch itself has no backup product and no immutability mechanism for its own configuration. Immutability has to be supplied by the storage layer that holds the artefacts: Azure Storage immutable blob policies (time-based retention, optionally with legal hold) on the storage account holding Batch application packages, resource files and job output, and Recovery Services vault immutability for any Azure Backup items. Batch pools, jobs, tasks and schedules are not covered by any immutable store; they are only reproducible from infrastructure as code held in a repository with its own retention and immutability controls. So the control is met only for the data that lives in storage, and only once the customer configures the policy with a retention period at least as long as the required backup retention. Batch's own service state is not immutably protected.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -830,17 +916,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "0b64d89c-bee0-41d7-bd42-743f0273a913",
       "status": "partial",
-      "statement": "Azure Batch emits control-plane activity to the Azure Activity Log and, when diagnostic settings are configured on the Batch account, resource logs covering pool, job, task and node lifecycle events, plus audit logs for account-level changes. These can be routed to a Log Analytics workspace, storage account or event hub, and from there into Microsoft Sentinel or forwarded to an external SIEM. Batch also surfaces node-level and task-level telemetry through the Batch service and, for pools using the Batch node agent, through Azure Monitor metrics. The gap is that Batch does not itself provide centralised collection, tamper protection or retention: those depend on the customer configuring diagnostic settings, choosing an immutable or locked destination, and setting retention. Batch does not log operating system events inside pool nodes; that requires the VM extension or agent configuration on the nodes themselves, which is outside the Batch service's own logging.",
+      "statement": "Azure Batch emits control-plane activity to the Azure Activity Log automatically, and Batch diagnostic settings can route service logs and metrics to a Log Analytics workspace, a storage account, or Event Hubs for central collection. Batch account logs cover pool, job and task lifecycle events and API operations; node-level and container-level telemetry is not produced by Batch itself and must be gathered from the underlying VMs or AKS nodes via Azure Monitor agent, VM insights or container insights. Protection against alteration or deletion depends on the destination: workspace retention and immutability, storage account immutability policies and legal hold, and resource locks on the workspace or storage account. Batch does not provide its own tamper-proof log store, so retention and integrity are properties of the chosen sink plus customer configuration, not of the Batch service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -851,27 +939,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "45690223-7bd5-4d85-8467-4dbac1ce36ce",
       "status": "partial",
-      "statement": "Microsoft Defender for Cloud can raise alerts on Batch-related resources where the underlying compute (virtual machines and scale sets in the pool) is covered by Defender for Servers, and Defender for Resource Manager and Defender for Cloud control-plane detections cover suspicious management operations against the Batch account. Microsoft Sentinel can ingest Batch diagnostic logs and Activity Log data and apply analytics rules and entity behaviour analytics to detect unexpected pool creation, node reimaging, or anomalous job submission patterns. Azure Monitor alert rules on Batch metrics and log queries can trigger on threshold breaches. None of this is automatic: Batch has no built-in anomaly detection of its own, and the analysis depends on the customer authoring or enabling rules, tuning them, and staffing a response process. Batch does not analyse task payload behaviour or application-level anomalies inside containers or node processes.",
+      "statement": "Azure Batch itself does not analyse behaviour; it emits control-plane activity into the Azure Activity Log and, when diagnostic settings are configured, job, task and pool lifecycle events and node-level logs into a Log Analytics workspace, storage account or event hub. Anomaly analysis is then performed by other services: Defender for Cloud (which can raise alerts on suspicious Batch-related activity and on the underlying compute), Microsoft Sentinel analytics rules over the ingested Batch and Activity Log data, and Activity Log alert rules for specific operations such as pool deletion, certificate or key changes, or job submission spikes. Entra ID Protection contributes risk detections for the identities used by Batch applications and users. None of this is on by default and none of it is Batch-native detection, so the control is only partly met by the service itself and depends on the customer enabling diagnostics, writing analytics, and triaging alerts in a timely manner.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-diagnostics",
           "rel": "reference",
-          "title": "Batch diagnostic logs"
+          "title": "Batch diagnostic logs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Monitor Azure Batch"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
-          "rel": "reference",
-          "title": "Microsoft Sentinel overview"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -883,17 +969,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "6da0c465-3681-40ce-9300-573a16717cd9",
       "status": "partial",
-      "statement": "Batch supports baselining of identity and access activity only indirectly. Entra ID sign-in and audit logs, and Azure Activity Log records of Batch management operations (pool creation, certificate addition, account key regeneration, job/task submission), can be collected and baselined in Log Analytics or Sentinel. Entra ID Protection risk detections apply to the identities used to administer Batch and to Batch's own service principals, not to the compute nodes' local accounts. Batch has no native notion of a behavioural baseline: it does not learn normal job submission volumes, node pool scaling patterns or task command lines, and it does not record interactive logons on nodes unless the customer enables guest-level logging or Defender for Servers. Remote access baselines for nodes (RDP/SSH) must be built from VM-level telemetry, not from Batch.",
+      "statement": "Batch provides the raw material for identity, privileged-access and remote-access baselines but does not establish them. Control-plane operations (pool creation, certificate and key operations, job and task submission, node user creation) are recorded in the Activity Log; Batch diagnostic logs capture task and node events; node remote access via SSH or RDP is not brokered by Batch and must be baselined from the VM/network layer. Identity baselines for the Entra ID service principals, managed identities and user accounts that drive Batch can be built from Entra ID sign-in and audit logs, with Entra ID Protection risk detections and Sentinel watchlists or anomaly rules used to compare against a learned or curated baseline. The customer must define what normal looks like, maintain it as pools and identities change, and accept that Batch has no built-in behavioural baseline of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/security-controls-policy",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/monitor-batch",
           "rel": "reference",
-          "title": "Azure Policy regulatory compliance controls for Azure Batch"
+          "title": "Monitor Azure Batch",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
           "rel": "reference",
-          "title": "Entra ID Protection risk detections"
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -904,22 +992,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "57824d8d-7e4b-494c-8a6a-19f61cf16511",
       "status": "partial",
-      "statement": "Batch itself provides no detection-tuning or threat-intelligence capability. Effectiveness evaluation and refinement happen in the consuming services: Microsoft Sentinel analytics rules can be tested against historical Batch and Activity Log data, tuned, and version-controlled; Defender for Cloud continuously updates its detection logic and threat intelligence without customer action; Sentinel threat intelligence connectors and matching analytics can incorporate sector indicators. Microsoft publishes Batch security baselines and Azure Policy regulatory compliance mappings that can be used to review coverage. The gap is that none of this is Batch-specific assurance: Microsoft does not publish detection efficacy metrics for Batch, and the customer must run its own validation exercises (for example, simulated anomalous pool or credential operations) to demonstrate that the composed pipeline actually detects them.",
+      "statement": "Batch offers no detection-tuning capability of its own; effectiveness evaluation happens in the consuming platforms. Sentinel provides analytics rule health, incident metrics, fusion and threat-intelligence connectors (including Microsoft and third-party TI feeds) so rules can be measured and refined against current and sector-specific intelligence. Defender for Cloud supplies its own continuously updated detections and secure score recommendations. Activity Log alert rules can be reviewed and adjusted as baselines change. The customer is responsible for running detection coverage reviews, testing rules against known-good and simulated activity, and feeding sector intelligence into Sentinel; Batch contributes telemetry but no evaluation or refinement mechanism, so the control is only partly supported by the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/security-baseline",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-custom",
           "rel": "reference",
-          "title": "Azure security baseline for Azure Batch"
+          "title": "Sentinel analytics rules",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/understand-threat-intelligence",
           "rel": "reference",
-          "title": "Security alerts in Microsoft Defender for Cloud"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
-          "rel": "reference",
-          "title": "Built-in analytics rules in Microsoft Sentinel"
+          "title": "Threat intelligence in Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -930,17 +1015,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "a33196f0-6cb2-48a6-ad65-28183bd2d341",
       "status": "partial",
-      "statement": "Azure Batch encrypts stored data by default: pool and job metadata, task files and node disks are protected with platform-managed keys, and Batch pools can be configured to use customer-managed keys held in Azure Key Vault (including Managed HSM-backed keys) for the Batch account's data. In transit, the Batch service endpoints and the node agent communication use TLS, and the Batch account can be set to require a minimum TLS version. The gap is that Batch does not expose a single switch that guarantees ASD-approved algorithms end to end: the customer must enforce TLS 1.2 minimum on the account and storage, and must separately secure the application traffic between tasks and their data sources. Batch also does not itself encrypt inter-node traffic on a pool unless the workload or the underlying infrastructure does so.",
+      "statement": "Azure Batch encrypts stored data by default: pool and job metadata, task files and node disks are protected with platform-managed keys, and the Batch account can be configured to use a customer-managed key held in Azure Key Vault (including Managed HSM-backed keys) for the account-level data. Compute node OS and temporary disks are encrypted by the underlying VM platform, with host-based encryption or disk encryption sets available per pool. In transit, the Batch service endpoints and the node agent use TLS, and storage traffic can be forced to HTTPS. The gap is that Batch does not expose a single switch that guarantees ASD-approved algorithms end to end: the customer must select TLS 1.2+ on storage accounts and other linked resources, and some internal node-to-service channels are not customer-configurable. Batch also does not itself encrypt application payloads, so any data the customer sends through task command lines or environment variables is only as protected as the customer makes it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-customer-managed-key",
           "rel": "reference",
-          "title": "Use customer-managed keys with Batch accounts"
+          "title": "Use customer-managed keys with Batch accounts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
-          "title": "Azure Batch security best practices"
+          "title": "Azure Batch security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -951,22 +1038,25 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "bc239612-46ba-47bd-a67f-e02ed3222407",
       "status": "partial",
-      "statement": "Azure Batch gives you several documented ways to constrain and inspect traffic crossing between security domains, but none of them inspect or verify content on their own. Batch pools can be deployed with no public IP addresses, using user subscription or Batch-managed private networking, and the Batch account can be restricted to private endpoint access with public network access disabled. Network security groups on the pool subnet and on the private endpoint subnet restrict which destinations pool nodes and the account endpoint can reach, and Azure Firewall or an NVA can be forced as the egress path via user-defined routes. Azure Firewall with TLS inspection can decrypt and verify outbound flows from pool nodes where the client trusts the inspection CA. The gap is that Batch itself performs no inspection or verification of inter-domain traffic, and the Batch service control plane endpoints reached over the private endpoint are Microsoft-managed and not subject to your firewall. Achieving the control depends on customer-built routing, firewall policy and CA trust on the nodes.",
+      "statement": "Azure Batch gives you several documented ways to constrain and inspect traffic crossing a security domain boundary, but none of them is a single end-to-end control. A Batch account can be created with public network access disabled and reached only through private endpoints, so pool nodes and management clients talk to the Batch service over the Azure backbone rather than the internet. Pool nodes can be placed in a virtual network subnet with network security groups and user-defined routes, and outbound node traffic can be forced through Azure Firewall or an NVA for filtering. Batch also supports simplified node communication mode, which removes the need for nodes to reach each other or the Batch service on inbound ports. What Batch does not do is inspect or verify the content of that traffic itself; inspection depends on the firewall or NVA you route through, and the customer must design the subnet, route and rule set. Treat this as partial: the plumbing exists, the inspection and verification outcome is a customer-built configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/network-security-groups",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Azure Batch network security groups"
+          "title": "Create an Azure Batch pool in a virtual network",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/private-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Use private networking with Azure Batch"
+          "title": "Use private endpoints with Azure Batch accounts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/simplified-node-communication",
           "rel": "reference",
-          "title": "Azure Firewall TLS inspection"
+          "title": "Simplified node communication mode",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -977,17 +1067,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "85545e33-97cd-4378-88f4-d1e9c5e42ba6",
       "status": "partial",
-      "statement": "Azure Batch does not provide a native backup or restore capability for Batch accounts, pools, jobs, task state or node images. Recovery of the service configuration depends on the customer keeping the account, pool and job definitions in infrastructure as code and redeploying them; recovery of data depends on the linked storage account being backed up separately with Azure Backup or storage replication. Restoring a deleted Batch account creates a new account with a new identity, so any dependent configuration must be re-pointed. Validation of restoration is entirely a customer process: Batch offers no restore-testing feature, and the documented recovery path is redeployment rather than restore. Resource locks reduce the chance of deletion but do not constitute a backup.",
+      "statement": "Batch does not back itself up. What can be backed up is the surrounding estate: the storage accounts holding application packages, input and output data (via Azure Backup for blobs or storage account replication), and the code and templates that define pools, jobs and schedules. Restoration of a Batch environment is a rebuild from infrastructure as code rather than a restore of service state, and validation of that rebuild is a customer process — Batch offers no restore-testing or point-in-time recovery for pools or jobs. Azure Backup does provide restore validation tooling for the storage and VM items it protects. The control is therefore only partly supportable: the mechanism exists for data and configuration artefacts, but the proof-of-restore obligation for the Batch service configuration rests entirely on customer-run rebuild exercises.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-dataprotection-faq",
           "rel": "reference",
-          "title": "Lock resources to prevent changes"
+          "title": "Azure Backup FAQ",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/accounts",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/best-practices",
           "rel": "reference",
-          "title": "Batch accounts overview"
+          "title": "Azure Batch best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -998,22 +1090,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "a24f6bfc-a9c7-4f61-a258-d67a0f111a68",
       "status": "partial",
-      "statement": "Azure Batch supports least privilege through Azure RBAC, but the built-in roles are coarse. The Batch Contributor role grants broad management of Batch accounts and pools, and the Batch Account Contributor role covers account-level operations; neither maps neatly to a narrow job-submission or pool-read duty. Finer separation is achievable with custom role definitions built from Batch control-plane actions (for example read-only on accounts and pools, or job and task submission without pool management), assigned at management group, subscription, resource group or individual Batch account scope so that a user's reach is bounded to the accounts they need. Two gaps remain: the data-plane operations a user performs inside a pool (running tasks on nodes) are governed by the pool's own identity and node access settings rather than by the caller's Azure role, and the built-in roles cannot express per-pool or per-job granularity. Achieving minimum access therefore depends on custom role design and scope discipline by the customer, not on the service alone.",
+      "statement": "Azure Batch supports least privilege through Azure RBAC, but the granularity is coarser than the principle implies. Batch exposes a small set of built-in roles: Batch Contributor (full management of pools, jobs, tasks and certificates, but not the account itself), Batch Account Contributor, Batch Service Contributor, and Batch Data Contributor, plus the generic Reader and Owner. These can be assigned at management group, subscription, resource group, or individual Batch account scope, so a team can be confined to one account or one resource group. Custom role definitions can be built from Batch resource-provider operations to narrow further, for example allowing job and task submission without pool creation or certificate access. However, Batch has no per-pool or per-job RBAC scope: anyone with Contributor on the account can act on every pool and job in it. Where that granularity is required, the customer must split workloads across separate Batch accounts and assign roles per account. The service provides the mechanism; the actual minimum-access design and its ongoing review remain customer responsibilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-application-security",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Batch security and compliance best practices"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-user-accounts",
-          "rel": "reference",
-          "title": "Run tasks under user accounts in Batch"
+          "title": "Azure Batch built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "RBAC scope overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1024,22 +1119,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "3f3cfc00-887c-4b02-af27-fb874225af92",
       "status": "partial",
-      "statement": "Azure Batch supports zone-based segmentation through several documented options. A Batch account can be created with public network access disabled and reached only via private endpoints (Microsoft.Batch/batchAccounts private endpoint connections), so the control plane and the Batch node management traffic stay on private address space. Pools can be deployed with no public IP addresses on nodes, and the BatchNodeManagement service tag can be restricted to the Azure region or to a customer-specified set of addresses. Subnets hosting pool nodes can carry network security groups, and Azure Firewall can govern egress from those subnets. What Batch does not do is define zones, decide criticality or trust levels, or monitor inter-zone flows itself; those are customer design decisions and depend on NSG flow logs, Azure Firewall logging and Azure Monitor. Batch also requires outbound access to storage, Azure AD and node management endpoints, so the outbound path must be explicitly designed rather than assumed.",
+      "statement": "Azure Batch is a regional PaaS service whose control plane (management.azure.com, the Batch account endpoint) is public by default. Batch accounts support disabling public network access and exposing the account only through Azure Private Link private endpoints, which places the Batch account endpoint inside a chosen VNet/subnet; the Batch node agent and task traffic then resolve to private IPs. Pool nodes can be deployed with no public IP addresses (public IP configuration set to none) and joined to a VNet subnet, so compute sits in a zone you define. Segmentation between zones is then expressed with NSGs on the subnet, user-defined routes, and Azure Firewall for egress inspection. Gaps: Batch does not itself define zones or enforce inter-zone policy; the Batch service has no native per-zone firewall rules of its own, and some Batch features (for example certain pool/node communication modes and the BatchExplorer/portal experience) still require reachable endpoints. Monitoring of allowed paths depends on NSG flow logs, Firewall logs and Batch diagnostic settings, which are separate services you must configure.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Create a Batch pool in a virtual network"
+          "title": "Create a Batch pool in a virtual network",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-no-public-ip",
           "rel": "reference",
-          "title": "Create a Batch pool with no public IP addresses"
+          "title": "Create a Batch pool with no public IP addresses",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Batch accounts"
+          "title": "Use private endpoints with Azure Batch accounts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1049,32 +1147,32 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Batch is a managed job-scheduling and compute-pool service, so the controls that bite hardest are around who can submit jobs and mount storage, what code runs on pool nodes, network isolation of pools, and the fact that Batch is largely a control-plane service whose data plane (nodes, disks, images) sits in your subscription. Key ISM areas: access control and privileged access, cryptography (Batch node disk encryption and TLS to storage), network (pool virtual network injection, no public IPs), event logging (diagnostic settings, audit logs), and system hardening (custom images, start tasks). Note Batch does not itself provide data classification, content inspection, or long-term log retention — those come from adjacent services.",
+      "summary": "Azure Batch is a managed job-scheduling and compute-pool service, so the controls that bite hardest are around who can submit jobs and mount storage, what code runs on pool nodes, network isolation of pools, and the fact that Batch itself is largely a control-plane orchestrator over customer-owned resources. From an Australian perspective the relevant frameworks are the ACSC ISM (governance, access control, system hardening, cryptography, monitoring, media handling), the Privacy Act 1988 APP 11 (if job data includes personal information), the Security of Critical Infrastructure Act 2018 (if the workload supports a critical infrastructure asset), and APRA CPS 234 for financial entities. I can map each control to what Batch's documented capabilities can support, but I cannot assert that any live deployment meets them.",
       "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/",
+          "rel": "reference",
+          "title": "Azure Batch documentation"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
           "rel": "reference",
           "title": "Azure Batch security best practices"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-australia-ism",
           "rel": "reference",
-          "title": "Batch pool virtual network configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-diagnostics",
-          "rel": "reference",
-          "title": "Batch diagnostic logging"
-        },
-        {
-          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
-          "rel": "reference",
-          "title": "ACSC Information Security Manual"
+          "title": "Azure ISM compliance offering"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Batch is a managed job-scheduling and compute-pool service: you define pools of VMs (or container workloads), submit jobs and tasks, and Batch handles provisioning, scheduling, retries and autoscaling. Key features include low-priority/spot nodes, autoscale formulas, start tasks, application packages, task dependencies, job release/preparation tasks, and container support. It is commonly paired with Storage (input/output and app packages), Key Vault, Log Analytics/Monitor, Entra ID, VNet/private endpoints, ACR, and Data Factory or AKS for orchestration. Security relies on Entra ID auth, RBAC, managed identities, private networking with no public IPs, NSGs, disk and pool encryption, and restricted node access.",
+      "summary": "Azure Batch is a managed job scheduler that runs large-scale parallel and high-performance computing workloads on pools of Azure VMs, including low-priority and spot nodes, with autoscaling, task dependencies, container support and job scheduling. It is commonly paired with Storage (input/output and app packages), Key Vault, Entra ID, Log Analytics/Monitor, Container Registry, ACR-backed images and Virtual Networks. Security relies on Entra ID and RBAC for control-plane access, private endpoints and no-public-IP pools with NSGs/UDRs for network isolation, user-assignment or managed identity for node auth, disk and pool encryption, Key Vault certificate references, and diagnostic logging. Note Batch does not itself enforce ISM controls; gaps include limited native data classification and no built-in MFA.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-technical-overview",
@@ -1087,9 +1185,9 @@
           "title": "Azure Batch security best practices"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/network-security-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
           "rel": "reference",
-          "title": "Batch network security best practices"
+          "title": "Create a Batch pool in a virtual network"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/private-connectivity",
@@ -1097,14 +1195,14 @@
           "title": "Use private endpoints with Batch accounts"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-virtual-network",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-aad-auth",
           "rel": "reference",
-          "title": "Create a pool with a virtual network"
+          "title": "Authenticate Batch service solutions with Entra ID"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Batch is covered by the Azure SLA for Batch, which commits to a monthly availability percentage for the Batch service endpoints (pool and job management API availability), not for the compute nodes themselves — those inherit the SLA of the underlying VM SKU or the Batch \"user subscription\" mode resources you deploy. The SLA is a service credit remedy for availability, not a disaster recovery commitment: it states no RTO or RPO, and Batch has no built-in cross-region replication of pools, jobs or task state. Recovery objectives must therefore be designed by you — paired-region redeployment, infrastructure-as-code for pools, and idempotent job submission — and validated by your own testing. Batch also depends on Storage and (optionally) Key Vault, whose separate SLAs apply to those dependencies.",
+      "summary": "Azure Batch is covered by the Azure Service Level Agreement, which commits to availability of the Batch service endpoint (typically 99.9% monthly uptime for the service itself), not to the availability of your jobs, pools or the compute nodes underneath them. It is a service-availability commitment only: it contains no recovery time objective, no recovery point objective, and no disaster recovery guarantee. Batch is largely a control-plane/orchestration service with regional scope; job and task metadata is stored by Microsoft in the region, but node VMs, storage and outputs are customer resources governed by their own SLAs. RTO/RPO must therefore be designed by you — for example multi-region pool duplication, idempotent/restartable tasks, and checkpointing outputs to geo-redundant storage — and validated by your own testing, not inferred from the SLA.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1112,49 +1210,24 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-reliability-best-practices",
           "rel": "reference",
-          "title": "Reliability in Azure Batch"
+          "title": "Reliability best practices for Azure Batch"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-service-by-category",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-service-by-region",
           "rel": "reference",
-          "title": "Azure service reliability and SLA summary"
+          "title": "Azure service availability by region"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Batch costs are driven by pool compute (VMs), so the main levers are pool sizing and lifecycle. Options: (1) fixed-size pools with autoscale formulas that scale down to zero nodes when idle; (2) low-priority/Spot nodes for non-sensitive, interruptible work; (3) pool resize to zero or pool deletion, which stops node billing (pool metadata and job records persist); (4) job schedules and task dependencies to avoid idle capacity; (5) Azure Hybrid Benefit and reserved instances for steady-state pools; (6) budgets and cost alerts. Security implications: scale-to-zero removes the node attack surface but leaves Batch account keys, storage credentials and job data in place; Spot nodes may be evicted and their disks reclaimed, so avoid them for sensitive data; autoscale formulas and pool deletion rights are privileged and should be RBAC-restricted and logged.",
+      "summary": "Azure Batch cost control centres on pool sizing and node lifecycle. Pools can be scaled manually, on a schedule, or by autoscale formulas; nodes can be set to zero or pools deleted when idle. Low-priority/Spot nodes cut compute cost but are preemptible and unsuitable for sensitive or long-running workloads. Job and task schedules, pool auto-delete, and quota limits bound spend. Reserved instances and savings plans reduce steady-state cost. Security implications: deallocated nodes lose in-memory state, so ensure no secrets persist in node disks or environment variables; autoscale formulas and pool identities are privileged configuration and should be change-controlled and logged; Spot nodes may be reclaimed mid-task, risking partial data handling. Cost controls do not themselves satisfy ISM controls; they must be paired with logging, access control and monitoring.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-automatic-scaling",
           "rel": "reference",
           "title": "Automatic scaling of nodes in a Batch pool"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-spot-vms",
-          "rel": "reference",
-          "title": "Use Spot VMs in Batch"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-cost-optimization",
-          "rel": "reference",
-          "title": "Cost optimization in Azure Batch"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/security-best-practices",
-          "rel": "reference",
-          "title": "Azure Batch security best practices"
-        }
-      ]
-    },
-    "performance": {
-      "summary": "Azure Batch throughput is tuned mainly through pool and job configuration: larger or more numerous VMs, autoscale formulas, dedicated vs spot nodes, VM size and family selection (including HPC/InfiniBand and GPU SKUs), placement groups and proximity placement groups, accelerated networking, larger OS/data disks and disk caching, container and start-task efficiency, task-level concurrency (max tasks per node), application package and container image pre-staging, and job/task scheduling patterns such as task dependencies and pool warm-up. Security implications centre on spot eviction and untrusted multi-tenant nodes, wider network exposure from accelerated networking and public IPs, data remanence on shared or reused disks, and the need to keep images, packages and secrets governed as throughput tuning often bypasses normal change control.",
-      "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-technical-overview",
-          "rel": "reference",
-          "title": "Azure Batch technical overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/batch/nodes-and-pools",
@@ -1162,24 +1235,39 @@
           "title": "Batch nodes and pools"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-automatic-scaling",
-          "rel": "reference",
-          "title": "Automatic scaling of nodes in a Batch pool"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/batch/batch-spot-vms",
           "rel": "reference",
-          "title": "Spot VMs in Batch"
+          "title": "Use Spot VMs in Batch"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-pool-account-configuration",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-quota-limit",
           "rel": "reference",
-          "title": "Batch pool and account configuration"
+          "title": "Batch service quotas and limits"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/accelerated-networking-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/batch/cost-management-billing",
           "rel": "reference",
-          "title": "Accelerated networking overview"
+          "title": "Cost management and billing for Batch"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Batch throughput is tuned mainly through pool sizing and shape: larger pools, autoscale formulas, VM sizes with more cores or faster networking, spot/low-priority nodes for cheap capacity, and placement options (availability zones, proximity placement groups) to cut latency. Task-level tuning includes larger task granularity, multi-instance tasks, and start task caching. Security implications: autoscale and spot nodes widen the blast radius and can run untrusted workloads on shared capacity; proximity placement and zone pinning affect resilience; pool-level identity, key-based or Entra auth, private endpoints, and disk encryption must be applied per pool. Batch itself cannot enforce ISM controls; you must configure and verify them.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-technical-overview",
+          "rel": "reference",
+          "title": "Azure Batch technical overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/batch-automatic-scaling",
+          "rel": "reference",
+          "title": "Automatic scaling of compute nodes in a Batch pool"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/batch/best-practices-performance",
+          "rel": "reference",
+          "title": "Batch performance best practices"
         }
       ]
     }

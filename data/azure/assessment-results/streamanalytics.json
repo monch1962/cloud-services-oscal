@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T23:28:34Z",
+    "generated": "2026-12-09T14:07:00Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,12 +23,13 @@
       "control-id": "ism-0263",
       "uuid": "7ff8ecf7-f1f8-4743-b28b-e639c13fef26",
       "status": "not-supported",
-      "statement": "Stream Analytics is not a gateway and does not decrypt or inspect TLS traffic. Its own connections to inputs and outputs are TLS-encrypted and it terminates those connections as a client; there is no documented option to have the service present its traffic to an inspection appliance for decryption. Azure Firewall with TLS inspection can decrypt and inspect traffic that traverses the firewall, but Stream Analytics jobs do not route their egress through Azure Firewall by default, and the service does not document support for being forced through a TLS-inspecting proxy. Where a job uses managed private endpoints, traffic stays on the Microsoft backbone and never reaches a firewall you control. The control therefore cannot be met by this service's native capabilities; any TLS inspection would have to be applied to other traffic in your environment, not to the job's own data flows.",
+      "statement": "Stream Analytics does not act as a gateway and does not terminate or decrypt TLS on behalf of other systems; it is a consumer of TLS connections to its inputs and outputs. There is no setting in the service to decrypt and inspect TLS traffic, and no documented option to hand traffic to an inspection appliance mid-stream. TLS inspection has to be performed by a separate component on the path, such as Azure Firewall Premium with TLS inspection or a third-party NVA, and that only works for traffic the customer can route through it. Traffic between a Stream Analytics job and a destination reached over a private endpoint or the Azure backbone does not traverse a customer-controlled inspection point, so this control cannot be met by Stream Analytics itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Managed private endpoints in Azure Stream Analytics"
+          "title": "Azure Firewall Premium features (TLS inspection)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -39,22 +40,31 @@
       "control-id": "ism-0348",
       "uuid": "f2a8b891-f14d-4f83-a4ab-9dda97317992",
       "status": "partial",
-      "statement": "Stream Analytics is a managed stream-processing service; customers do not control the underlying media, so media sanitisation procedures for the compute layer sit with Microsoft. What the customer can do natively is control the lifecycle of the data the job holds and produces. Jobs retain recent input events in a configurable window (up to seven days for compatibility-level 1.2 jobs) and can persist state to Azure Storage for long-running or stateful jobs; deleting the job removes that retained state, and deleting the job's storage account removes the checkpoints. Outputs written to Storage, SQL, Cosmos DB or Event Hubs are sanitised by those services, not by Stream Analytics. Diagnostic settings can route job deletion and other control-plane events to a Log Analytics workspace, a storage account or Event Hubs, giving an audit trail of when a job and its retained data were removed. There is no Stream Analytics-specific sanitisation procedure or certificate; the customer must document the job-deletion and output-store sanitisation steps themselves.",
+      "statement": "Stream Analytics is a managed stream-processing service, so the customer never handles the underlying media and cannot run sanitisation procedures against it. What the service does expose is a set of data-lifecycle controls the customer can configure and evidence: job outputs to Azure Storage or Data Lake can be protected with blob soft delete, container soft delete and versioning, and storage accounts can carry immutability (time-based retention and legal hold) policies; customer-managed keys in Key Vault can be revoked or deleted to render encrypted job data and checkpoints unreadable (cryptographic erasure); and job deletion removes the job definition and its transient state. Diagnostic settings can route job logs, including delete and key-operation events, to a Log Analytics workspace for retention and alerting. These support a documented disposal procedure and its audit trail, but the physical sanitisation of Microsoft-managed disks and hardware is a provider responsibility documented in Microsoft's own attestations, not something the customer configures or verifies through this service. The control is therefore only partly met by Stream Analytics alone.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Diagnostic logs for Stream Analytics"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
           "rel": "reference",
-          "title": "Reliability in Stream Analytics jobs"
+          "title": "Soft delete for blobs",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitor-and-manage-jobs-use-powershell",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-customer-managed-keys",
           "rel": "reference",
-          "title": "Monitor and manage Stream Analytics jobs"
+          "title": "Customer-managed keys for Stream Analytics",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitor-jobs",
+          "rel": "reference",
+          "title": "Monitor Stream Analytics jobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -65,17 +75,25 @@
       "control-id": "ism-0400",
       "uuid": "3d760327-3fc6-4610-a0e5-f6f51f272cd9",
       "status": "partial",
-      "statement": "Stream Analytics has no environment concept of its own: a job is a single-tenant resource whose inputs, outputs, query and identity all live in one subscription and region. Segregation is therefore achieved entirely through the surrounding Azure constructs. Separate subscriptions give the strongest boundary, since jobs, their managed identities, storage accounts and Event Hubs namespaces are all scoped to a subscription and cross-subscription access requires explicit grants. Management groups only group subscriptions for policy and RBAC inheritance; they do not contain data. Resource groups separate jobs and their deployment pipelines but share the subscription's identity and networking context, so a misconfigured role assignment can reach across them. Virtual network integration (via a Stream Analytics cluster or the newer network isolation options) restricts a job's egress to specific subnets, but it does not stop a job in one environment reading a production input if its identity is authorised. The service cannot enforce environment boundaries itself; the customer must design and police them.",
+      "statement": "Stream Analytics has no environment concept of its own: a job is a single resource whose inputs, outputs, query and identity all live in one resource group and subscription. Segregation therefore comes from the surrounding Azure constructs, and each has limits. Separate subscriptions give the strongest boundary, including separate quotas, billing and RBAC scope, but jobs in different subscriptions can still write to the same storage account or Event Hub if the connection strings allow it, so data-plane isolation must be enforced separately. Management groups only group subscriptions for policy and access; they do not isolate data. Resource groups scope RBAC and deployment, but a job can reference inputs and outputs in other resource groups, so resource-group separation alone does not prevent cross-environment data flow. Virtual network isolation applies only to jobs using the dedicated-cluster or managed-private-endpoint model; a standard streaming unit job has no VNet integration and reaches inputs and outputs over public endpoints. Managed identities are per job and can be scoped to specific resources, which helps, but a shared identity or shared connection string defeats the boundary. Nothing in the service prevents a production job from being pointed at a test Event Hub, so the separation is a design and governance obligation, not a service guarantee.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/private-endpoints",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Stream Analytics",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction",
+          "rel": "reference",
+          "title": "Azure Stream Analytics overview",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Managed identities for Azure Stream Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
-          "rel": "reference",
-          "title": "Private link and network isolation for Stream Analytics"
+          "title": "Managed identities for Azure Stream Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -86,17 +104,25 @@
       "control-id": "ism-0430",
       "uuid": "a2b84bf9-c0d3-4771-9d02-aa3f507c6c39",
       "status": "partial",
-      "statement": "Stream Analytics has no per-user access switch. Access is granted through Azure RBAC on the job resource (owner, contributor, reader, and the Stream Analytics-specific roles), so removing a person's legitimate need is done by deleting their role assignment, which takes effect immediately and is reversible by re-assigning the role. That covers control-plane access to the job definition. It does not cover data-plane paths: the job's own connections to Event Hubs, IoT Hub, Blob Storage and SQL use shared access policies or managed identities held by the job, not by the departing user, so those credentials must be rotated separately if the person had sight of them. There is no job-level 'disable access' toggle; stopping the job halts processing but does not remove anyone's ability to read or edit it. Disabling public network access or firewall rules restrict reachability, not entitlement, and are not a substitute for removing role assignments.",
+      "statement": "Stream Analytics has no service-level switch that suspends a user's access to the service itself; access is governed by Azure RBAC on the job resource plus the control-plane and data-plane endpoints. Documented options are: remove or narrow role assignments (Owner, Contributor, Stream Analytics Operator, Reader) on the job, resource group or subscription; disable public network access on the job so only private endpoint or trusted-IP traffic reaches it; and rotate or delete the job's shared access keys, which invalidates SAS tokens minted from them. Role assignment removal is immediate and reversible, but it only governs Azure control-plane access — anyone holding a job's SAS token or connection strings can still call the data-plane endpoints until those keys are rotated. Disabling public network access is a network control, not an identity control, and does not stop principals that reach the job over an approved path. Azure Policy deny assignments can block new deployments but do not remove existing access. None of these is a same-day revocation of a person's access to the service as a whole.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-create-a-job",
           "rel": "reference",
-          "title": "Stream Analytics inputs and authentication options"
+          "title": "Create a Stream Analytics job (shared access keys)",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Manage access to Stream Analytics jobs"
+          "title": "Manage access to Stream Analytics jobs",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -107,16 +133,19 @@
       "control-id": "ism-0445",
       "uuid": "c1e4f162-3ac7-42e4-92de-23b81da6e44c",
       "status": "partial",
-      "statement": "Azure Stream Analytics has no service-specific roles of its own; administration is governed by the general Azure RBAC roles (Owner, Contributor, Reader, plus narrower roles such as Stream Analytics Query Tester and the data-plane job operator roles) assigned at subscription, resource group or individual job scope. Azure RBAC and Microsoft Entra ID can support the intent of this control: a separate privileged identity can be created, given only the roles needed for Stream Analytics administration, and kept apart from day-to-day accounts. However, nothing in Stream Analytics or Azure RBAC enforces that separation. A user can hold both privileged and ordinary roles on the same identity, and the platform will not detect or block it. Meeting the control depends on the organisation's identity governance process, conditional access policy and role-assignment discipline, not on a capability of the service.",
+      "statement": "Azure Stream Analytics has no service-specific roles of its own; access is governed by the generic Azure RBAC roles (Owner, Contributor, Reader, plus narrower roles such as Stream Analytics Query Tester and the job-operator style roles Microsoft defines for the Microsoft.StreamAnalytics provider). Whether a person uses a dedicated privileged account is an identity-governance decision made in Microsoft Entra ID, not something the service enforces. Azure does let an organisation separate privileged identities from everyday ones: privileged access can be tied to a separate account, made eligible rather than permanent through Privileged Identity Management, and conditioned on strong authentication and device state through Conditional Access. Stream Analytics itself will accept any principal that holds a suitable role assignment, so the separation depends entirely on how assignments and sign-in policy are configured. Assigning Owner or Contributor at subscription scope to a broad group would defeat the intent, because those roles reach every Stream Analytics job and every other resource in the subscription.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Manage Stream Analytics resources with Azure RBAC"
+          "title": "Manage Stream Analytics access with Azure RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -127,12 +156,13 @@
       "control-id": "ism-1030",
       "uuid": "5e6be090-2d2c-4b41-804c-ecd5483440c4",
       "status": "not-applicable",
-      "statement": "Stream Analytics is a managed stream-processing service. It has no gateway role, no firewall ruleset of its own and no network segment inside a perimeter where a network intrusion detection or prevention system would sit. Its network controls are limited to private endpoint and firewall restrictions on how inputs and outputs are reached, and those are access controls rather than inspected traffic paths. There is no traffic stream for a NIDS or NIPS to monitor, so the control's subject matter does not exist here. Network intrusion detection for the surrounding Azure environment would be addressed by other services, such as Azure Firewall with IDPS or a network virtual appliance, and is outside what Stream Analytics can support.",
+      "statement": "Stream Analytics is a managed stream-processing service; it does not host or terminate a network gateway, and it exposes no customer-managed firewall or gateway boundary inside which a network intrusion detection or prevention system could be placed. Jobs consume from and emit to Event Hubs, IoT Hub, Blob Storage and similar endpoints over Microsoft-managed networking, and the customer cannot insert an inspection appliance into that path. Network-level intrusion detection for the traffic a job generates would have to be addressed at the surrounding Azure estate (for example Azure Firewall with IDPS, or Network Watcher and NSG flow logs on the customer's own subnets), not within Stream Analytics.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Private endpoints for Stream Analytics"
+          "title": "Stream Analytics and private endpoints",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -143,12 +173,13 @@
       "control-id": "ism-1139",
       "uuid": "d40c09a3-aa56-4cec-8a82-f87d9b222c21",
       "status": "partial",
-      "statement": "Stream Analytics documents TLS 1.2 as the minimum version for connections to inputs and outputs, and the service does not offer TLS 1.3 for job data paths. There is no per-job setting that pins the negotiated version to the newest available; the floor is what the service documents, and the actual version depends on what the source or sink endpoint supports. For the control's intent of using only the latest TLS version, the service can be said to enforce a modern floor but cannot be configured to require the latest version, and it cannot be raised beyond TLS 1.2 today. Customers needing TLS 1.3 on a data path must terminate it at an intermediary they control, such as an Azure Function or an Event Hubs endpoint with its own TLS configuration.",
+      "statement": "Stream Analytics does not expose a job-level setting to pin the TLS version used for its outbound connections to event hubs, IoT hubs, storage, SQL and other inputs and outputs; the version negotiated depends on the endpoint and the client library in the service. Microsoft documents that the service uses TLS 1.2 or later for its connections, and Azure platform-wide guidance is that TLS 1.0 and 1.1 are deprecated, but there is no customer-facing control to require only the newest TLS version or to block a downgrade. Customers can partially compensate by enforcing a minimum TLS version on the destination services (for example, requiring TLS 1.2 on the storage account or SQL server), which then causes the connection to fail rather than fall back. That is enforcement at the peer, not in Stream Analytics.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-tls",
           "rel": "reference",
-          "title": "TLS in Azure Stream Analytics"
+          "title": "TLS in Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -158,18 +189,14 @@
     {
       "control-id": "ism-1175",
       "uuid": "7e0edec3-3440-4de1-948e-1e76a3453181",
-      "status": "partial",
-      "statement": "Stream Analytics does not authenticate end users or govern their internet access; it authorises callers through Microsoft Entra ID and Azure RBAC on the job resource. The service can therefore support the control indirectly: with public network access disabled and a private endpoint in place, a privileged operator cannot reach the job's authoring or management endpoints from the open internet, only from inside the approved virtual network, and role assignments can be scoped so that only named accounts hold job-level privileges. What the service cannot do is stop a privileged account from browsing the web, using email or reaching other online services; that requires Entra ID Conditional Access with a compliant-network or named-location condition, Defender for Cloud Apps, and egress filtering on the user's network path. Those are separate Azure services and customer policy, so the control is only partly addressed by Stream Analytics itself.",
+      "status": "not-supported",
+      "statement": "Stream Analytics offers no mechanism to prevent a privileged user account from reaching the internet, email or web services. It is a data processing service, not a network egress control point, and it does not mediate or restrict what an administrator's browser or CLI session can reach. The only related capability is that access to the job's control plane can be constrained with Entra ID role assignments and, where configured, a private endpoint, but that governs who can manage the job, not whether the person's account can browse the web. This control must be met through the organisation's own controls: conditional access and egress filtering on administrative workstations, dedicated privileged access workstations, and network policy that denies internet access to privileged accounts except where explicitly authorised.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Access control for Azure Stream Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
-          "rel": "reference",
-          "title": "Azure Stream Analytics private link"
+          "title": "Manage access to Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -179,12 +206,20 @@
     {
       "control-id": "ism-1263",
       "uuid": "a53aaa03-bb27-4682-9733-7cea6040275b",
-      "status": "not-applicable",
-      "statement": "Stream Analytics is a fully managed platform service. Customers do not install, host or administer a server application, and there is no server operating system, database engine or middleware instance under customer control to which a per-application privileged account could be attached. The administrative surface is the Azure control plane (job creation, query definition, input/output configuration, scaling, start/stop) plus a data plane for job operations, both authorised through Microsoft Entra ID and Azure RBAC. Because the subject matter of the control, administering individual server applications, does not exist in this service, the control does not apply. Where an organisation chooses to give each Stream Analytics job its own dedicated operator identity, that is a governance decision supported by scoped role assignments, not a requirement arising from the service.",
+      "status": "partial",
+      "statement": "Stream Analytics is a managed platform service, so there are no server applications in the traditional sense and no per-application account object inside the service. Administrative separation is achieved through Azure RBAC scoping instead: a role assignment can be made on an individual Stream Analytics job, on a resource group, or on the subscription, and Microsoft's job-scoped roles (for example the query tester and job operator roles) allow a person to work with one job without holding rights over others. That supports giving distinct administrators distinct, narrowly scoped identities. The service does not, however, create or require a unique account per job, and it cannot prevent one privileged identity from being reused across many jobs. Achieving the control therefore relies on the customer's assignment design and on Entra ID account hygiene, and subscription-scope Contributor or Owner assignments would directly undermine it.",
       "links": [
         {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Azure RBAC scope overview",
+          "retrieval-status": "live"
+        },
+        {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Manage Stream Analytics access with Azure RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -194,13 +229,14 @@
     {
       "control-id": "ism-1369",
       "uuid": "54ea79cf-6d8e-4f56-bce3-0f96e39ca96a",
-      "status": "partial",
-      "statement": "Stream Analytics does not expose any cipher-suite configuration for its job connections. The TLS handshake for inputs and outputs is negotiated by the underlying Azure networking stack, which supports AES-GCM suites, but the customer cannot select, restrict or verify the suite used for a given job's connection to a given endpoint. There is no job-level or resource-level property listing permitted cipher suites. Where a job connects to a customer-controlled endpoint, the suite can be constrained at that endpoint, but that is a property of the other service, not of Stream Analytics. The control is therefore only partly addressable: AES-GCM is available in the platform's suite set, but Stream Analytics provides no mechanism to require it for its own connections.",
+      "status": "not-supported",
+      "statement": "Stream Analytics provides no documented option to select or restrict the cipher suites used for TLS connections, and no way to require AES-GCM specifically. Cipher suite negotiation is handled by the underlying platform and the remote endpoint, and the customer cannot inspect or constrain the negotiated suite for a job's connections. There is no job configuration, policy or diagnostic output that lets an assessor confirm AES-GCM was used. Where the peer service allows cipher suite restriction (for example, a storage account or SQL server with a minimum TLS version and suite policy), the customer can influence the outcome indirectly, but that is a property of the destination, not of Stream Analytics, and it cannot guarantee AES-GCM for every connection a job makes.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-tls",
           "rel": "reference",
-          "title": "TLS in Azure Stream Analytics"
+          "title": "TLS in Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -210,18 +246,14 @@
     {
       "control-id": "ism-1385",
       "uuid": "9f86865a-d666-4372-952a-c2cf53b5e445",
-      "status": "partial",
-      "statement": "Stream Analytics has no administrative plane the customer hosts, so there is no administrative network to segregate inside the service. The relevant exposure is the job's own management and authoring surface: disabling public network access on the job, combined with a private endpoint for the job, means the portal, REST and authoring traffic can be reached only from inside the customer's virtual network rather than from the internet. Administrative access to that network is then a customer responsibility, met with Azure Bastion for host administration, just-in-time access and privileged identity controls. The service does not itself provide a segregated administrative network, jump hosts or session brokering, and it cannot restrict which source addresses may use the Azure management plane for the subscription. Those elements must come from Bastion, Microsoft Entra Privileged Identity Management and Azure Policy, and the residual management-plane exposure is Microsoft-managed.",
+      "status": "not-applicable",
+      "statement": "Stream Analytics has no administrative infrastructure of its own to segregate. Job authoring and management happen through the Azure control plane (portal, CLI, ARM, REST), which is Microsoft-operated and reached over the internet with Entra ID authentication and, optionally, a private endpoint for the resource's control plane via Azure Private Link. There is no bastion host, jump server, management VM or administrative network segment belonging to the service that could be separated from a wider network. The organisation's own administrative segregation is a property of its operator workstations and management plane access, not of this service. Azure Bastion is relevant only if the organisation runs self-hosted tooling in a VM to manage jobs; it plays no part in Stream Analytics itself.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
-          "rel": "reference",
-          "title": "What is Azure Bastion?"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Azure Stream Analytics private link"
+          "title": "Private Link for Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -232,12 +264,13 @@
       "control-id": "ism-1416",
       "uuid": "71510111-5495-4298-8163-c469d84a75ed",
       "status": "not-applicable",
-      "statement": "Stream Analytics is a fully managed platform service: customers are not given workstations or servers to run it on, and there is no operating system, host firewall or agent on which a software firewall could be installed. The control's subject matter, a host-based firewall on customer-controlled endpoints, does not exist in this service. Host firewalls for the customer's own jump hosts, build agents and management workstations remain a separate obligation, and network filtering around the job's private endpoints is done with network security groups and Azure Firewall in the customer's virtual network, not with a software firewall inside Stream Analytics.",
+      "statement": "Stream Analytics is a fully managed service; the customer is not given a workstation or server on which to install or configure a software firewall, and there is no host firewall setting exposed. Inbound restriction is achieved at the service level by disabling public network access and using private endpoints, and outbound restriction is limited to what the service supports for its own connections. NSGs and Azure Firewall apply to the customer's subnets and egress paths around the service, not to a host the customer controls. The requirement for a software firewall on workstations and servers is met by the organisation's own endpoint protection and host firewall configuration on its operator and management hosts, which is outside this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Azure Stream Analytics overview"
+          "title": "Stream Analytics network security overview",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -248,22 +281,25 @@
       "control-id": "ism-1431",
       "uuid": "39a3a5a3-8749-4285-a2ca-0684ce303507",
       "status": "partial",
-      "statement": "Stream Analytics is a managed stream-processing service, so the DoS conversation splits into two parts. For the service itself, Microsoft operates the platform and absorbs volumetric attacks against the Azure front end; the customer has no capacity figures, no cost-sharing arrangement and no upstream-blocking commitments documented for the Stream Analytics endpoint specifically. What the customer can do is bound the blast radius: Streaming Units (SUs) cap throughput and cost, and the service's own throttling behaviour (input/output event limits per SU, watermark and backlog handling) means a flood of input events degrades latency rather than consuming unbounded spend. For downstream services the job writes to (Event Hubs, SQL, Storage, Cosmos DB, Functions), throttling is configured on the target service, not on Stream Analytics: Event Hubs throughput units and incoming-request limits, SQL DTU/vCore and resource governance, Cosmos DB RU/s and server-side rate limiting, Storage account egress and per-account scale targets, and Function app concurrency limits. Azure Monitor alerts on SU utilisation, watermark delay, runtime errors and output write failures give the availability monitoring and notification thresholds. Cost exposure, pre-approved shutdown actions (stop the job, scale SUs to zero) and upstream traffic-blocking arrangements must be agreed contractually with Microsoft and documented in the organisation's own DoS plan; the service does not supply them.",
+      "statement": "Stream Analytics is a managed stream-processing job service, not an internet-facing endpoint, so most of this control is a discussion item rather than a configuration item. Microsoft publishes resilience and shared-responsibility material, and Azure's platform-level DDoS protection applies to the underlying infrastructure, but Microsoft does not publish per-service capacity figures for Stream Analytics, nor a cost model for DDoS-induced charges, nor notification thresholds tied to DDoS events for this service. What the service does offer is throttling of downstream consumers: Streaming Units cap the job's throughput, output batching and backpressure settings limit how hard a job pushes into Event Hubs, SQL, Storage or Cosmos DB, and query partitioning spreads load. Availability alerting is available through Azure Monitor metrics and activity log alerts, but the customer must define thresholds. Pre-approved actions, shutdown thresholds and upstream traffic-blocking arrangements must be agreed contractually with Microsoft and documented by the organisation; the service itself does not supply them.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Stream Analytics job metrics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-scale-jobs",
-          "rel": "reference",
-          "title": "Scale Stream Analytics jobs"
+          "title": "Monitor Stream Analytics job",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-streaming-unit-consumption",
           "rel": "reference",
-          "title": "Understand and adjust Streaming Units"
+          "title": "Understand and adjust Streaming Units",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -274,17 +310,19 @@
       "control-id": "ism-1436",
       "uuid": "e0d3d13f-373a-471d-a230-92a846324c7f",
       "status": "partial",
-      "statement": "Stream Analytics has no network perimeter of its own to segment: it is a PaaS job that pulls from inputs and pushes to outputs, with no inbound listener, public IP or VNet-injected data path that an attacker can target directly. Segregation therefore has to be achieved in the resources around it. The job can be placed in a dedicated resource group and subscription, and its inputs and outputs can be restricted to private endpoints and firewall rules so that only the job's managed identity reaches them. Where the job must reach a service that is exposed to the internet, that service should sit behind its own Front Door/WAF and DDoS-protected VNet rather than sharing infrastructure with the streaming pipeline. Note the limits: Stream Analytics does not support VNet integration or private endpoints for its own management plane, and the job's outbound connections to inputs and outputs originate from Azure's shared address space, so IP allow-listing on the target is coarse. Isolation is achieved by subscription and identity separation, not by network controls on the service itself.",
+      "statement": "Stream Analytics jobs are not directly addressable from the internet; they consume from Event Hubs, IoT Hub or Storage inputs and write to outputs, so the service itself presents no public attack surface to segregate. Segregation is therefore achieved by the customer's architecture: placing the job in a dedicated resource group and subscription, using separate Event Hubs namespaces or IoT Hubs for internet-facing ingestion versus internal traffic, and applying virtual network integration and firewall rules on the inputs and outputs so that the more exposed ingestion tier is isolated from internal consumers. Stream Analytics supports managed private endpoints for inputs and outputs and can run in a virtual network, which helps keep the processing tier off public paths. The service does not itself enforce segregation between jobs or provide a dedicated isolated deployment; that separation is a design and governance decision the organisation must implement.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Managed identities for Stream Analytics"
+          "title": "Stream Analytics private endpoints",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-use-reference-data",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-virtual-network",
           "rel": "reference",
-          "title": "Use reference data and network access for Stream Analytics"
+          "title": "Run jobs in a virtual network",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -295,17 +333,17 @@
       "control-id": "ism-1508",
       "uuid": "1a5a3212-ea24-4d4d-8fd9-23b0d75241db",
       "status": "partial",
-      "statement": "Privileged operations on a Stream Analytics job - creating, updating the query, changing inputs and outputs, scaling streaming units, stopping or deleting the job - are controlled by Azure RBAC roles such as Stream Analytics Contributor, Contributor and Owner. These can be assigned at the narrowest practical scope (individual job or resource group) rather than subscription-wide, and custom roles can be defined to permit only the specific job actions an operator needs. Azure RBAC also supports deny assignments and conditions to further constrain privileged grants. The service itself does not distinguish privileged from unprivileged users or impose its own approval workflow; limiting privileged access to what duties require is a matter of how the customer scopes and assigns roles. Note also that a user able to edit a job's query or outputs can redirect data, so job-edit rights should be treated as privileged.",
+      "statement": "Privileged operations on a Stream Analytics job (create, update, start, stop, scale, delete, and manage its managed identity or credentials) are controlled by Azure RBAC roles such as Contributor, Stream Analytics Contributor and Owner. Custom role definitions can be built from the Microsoft.StreamAnalytics/* operations to grant, for example, only start/stop or only read plus query testing, avoiding the broad built-in roles. Scope can be narrowed to the individual job. The gap is that Azure RBAC is additive and does not by itself cap what a privileged role can do; Owner and User Access Administrator at subscription or management group scope remain highly permissive, and the Stream Analytics Contributor role can modify the job's identity and outputs, which is effectively a path to data in connected services. Limiting privileged access therefore depends on disciplined scoping, custom roles and removal of standing high-privilege assignments, which are customer configuration rather than service guarantees.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure deny assignments"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Manage Stream Analytics job access with Azure RBAC"
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -316,17 +354,19 @@
       "control-id": "ism-1509",
       "uuid": "f6b5b623-5200-48f2-a430-bc0cc834c5a4",
       "status": "partial",
-      "statement": "Privileged actions on Stream Analytics resources are recorded in the Azure Activity Log as ARM control-plane operations (job create, update, start, stop, scale, certificate and managed identity changes), and these entries flow to a Log Analytics workspace, storage account or event hub through a diagnostic setting. Job-level RBAC role assignments and PIM activations are logged in Entra ID audit and PIM logs, not in the Stream Analytics resource logs. The service's own runtime logs (operational, authoring, resource utilisation) do not record who changed the job definition. Centralisation therefore depends on the customer configuring subscription-level diagnostic settings and Entra ID diagnostic settings to a single workspace; Stream Analytics does not push privileged events anywhere by default and does not itself provide a central log store.",
+      "statement": "Privileged actions on Stream Analytics jobs (create, start, stop, scale, update query, change input/output, assign managed identity) are Azure Resource Manager operations and are written to the subscription's Activity Log, which can be exported to a Log Analytics workspace, storage account or event hub via a diagnostic setting. Job-level operational and authoring events can also be sent to Log Analytics through the job's diagnostic settings. Entra ID sign-in and audit logs, including PIM activations, are a separate stream that must be routed independently. The gap is that Stream Analytics does not itself centralise these logs: the organisation must configure the diagnostic settings and the export, and must ensure the destination is in a controlled subscription. Until that is done, privileged events exist only in the platform's default retention.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Stream Analytics jobs"
+          "title": "Monitor Stream Analytics job with Azure portal",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -337,17 +377,19 @@
       "control-id": "ism-1511",
       "uuid": "470b74bc-fc99-4738-b6a0-169061e2b4f0",
       "status": "partial",
-      "statement": "Stream Analytics does not perform backups, so retention of its configuration is a customer process. The practical native approach is to treat the job definition as code: store the ARM/Bicep/Terraform definition and query in a version-controlled repository with a retention policy matching business criticality, and redeploy from it. Checkpoint data for stateful jobs is retained according to the storage account's own lifecycle and redundancy settings. Resource locks give deletion protection but are not a backup and provide no recovery point. There is no service-level retention setting for job configuration, and no documented recovery-time or recovery-point objective for the service, so the organisation must set these from its business continuity requirements and evidence them through redeployment testing.",
+      "statement": "Stream Analytics does not perform backups, so retention is a matter of what the customer configures around it. The job definition can be retained indefinitely in source control and in a storage account with a time-based retention policy sized to business continuity requirements; the retention period is a customer decision, not a service default. Output data retention follows the sink: storage lifecycle policies, SQL or Cosmos DB retention, and Event Hubs retention settings each apply their own periods. Job metrics and logs are retained in Log Analytics or a storage account according to the workspace or account settings. There is no service-level backup schedule or retention setting for the job itself, so alignment with business criticality rests entirely on customer configuration and documentation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from deletion"
+          "title": "Immutable storage retention policies",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-job",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Manage a Stream Analytics job"
+          "title": "Monitor and troubleshoot Stream Analytics jobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -358,17 +400,19 @@
       "control-id": "ism-1574",
       "uuid": "b09e5eb3-2752-4446-98a8-0c471aa4eb56",
       "status": "partial",
-      "statement": "Stream Analytics stores almost nothing itself, so portability is largely a property of the surrounding services. The job definition is a JSON resource that can be exported and re-imported through the portal, ARM/Bicep templates, PowerShell or the REST API, which supports migration and decommissioning without losing the transformation logic. Job state and checkpoints are held in a customer-owned Azure Storage account, and outputs are written to customer-owned sinks, so the data remains under the customer's control and can be backed up or migrated using those services' own export tools. What Stream Analytics does not provide is a native backup or export of in-flight state, and there is no contractual data-portability clause specific to the service; that must be negotiated in the organisation's agreement with Microsoft and documented alongside the export procedure for job definitions and sink data.",
+      "statement": "Stream Analytics itself is a processing engine and does not store data in a portable, exportable form; the durable data lives in the sources and sinks it reads from and writes to, so portability depends on those services. What the service does provide is that job definitions are fully declarative and exportable as ARM/Bicep templates or JSON via the portal, CLI and REST API, so a job can be recreated in another subscription or tenant, which supports migration and decommissioning. Outputs written to Storage or Data Lake remain in standard formats and can be copied out with AzCopy or storage tooling. However, the service does not offer a contractual data-export or exit mechanism of its own, and the terms covering backup, migration and decommissioning without data loss must be negotiated in the organisation's Microsoft agreement and assessed against Microsoft's published compliance and data-handling documentation. Stream Analytics capabilities alone therefore only partly support this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/overview",
           "rel": "reference",
-          "title": "Reliability in Stream Analytics jobs"
+          "title": "Azure Resource Manager templates overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-job",
           "rel": "reference",
-          "title": "Manage a Stream Analytics job in the Azure portal"
+          "title": "Manage a Stream Analytics job",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -379,17 +423,25 @@
       "control-id": "ism-1579",
       "uuid": "9f1d4b53-5d78-40db-8c7a-df8c698fcf0f",
       "status": "partial",
-      "statement": "Stream Analytics scales by streaming units, which bundle CPU, memory and throughput, and the customer sets the count per job (including via the portal, ARM templates, CLI and PowerShell). Autoscale is not a native feature of the service: there is no rule that adds streaming units in response to a demand spike. Scaling is a manual or scripted change, and the documented guidance is to size for peak and to use the SU utilisation and watermark delay metrics to decide. Elasticity of the surrounding estate (Event Hubs throughput units, IoT Hub units) is provider-side and separate. Testing: replay a captured peak event load into a non-production job, record SU utilisation and watermark delay, then raise streaming units and confirm the job recovers; document the time taken to scale and whether that meets the organisation's spike response requirement.",
+      "statement": "Stream Analytics scales by streaming units, which bundle CPU and memory, and the job's scale-out behaviour is driven by the partitioning of its inputs and query rather than by a general-purpose autoscale rule engine. Customers can change streaming unit allocation manually or through automation, and the service documents how to size units against expected throughput and how to use the job's metrics to decide when to scale. There is no native rule-based autoscale that reacts to demand spikes on its own; elasticity is achieved by partitioning the query so the job can use more units, and by scripting or automating unit changes in response to monitored metrics. Capacity planning should therefore combine the documented sizing guidance with load testing at realistic event rates. Verify by running a load test that ramps input volume, watching watermark delay, backlogged input events and SU utilisation metrics, and confirming the job keeps pace after a scripted unit increase.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Stream Analytics job metrics"
+          "title": "Monitor Stream Analytics job metrics",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-scale-jobs",
+          "rel": "reference",
+          "title": "Scale Azure Stream Analytics jobs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-streaming-unit-consumption",
           "rel": "reference",
-          "title": "Understand streaming unit consumption"
+          "title": "Understand streaming unit consumption and sizing",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -400,17 +452,25 @@
       "control-id": "ism-1580",
       "uuid": "0e8f702e-c0b1-4fa2-abb7-1843afec42f1",
       "status": "partial",
-      "statement": "Stream Analytics jobs run in a Microsoft-managed compute cluster, and the customer does not choose an availability zone or pin a job to one. Zone redundancy is a property of the streaming units a job is allocated: when a job is configured with multiple streaming units, Microsoft documents that the job's processing is distributed across zones in regions that support availability zones, so a zone loss does not stop the job. There is no customer-facing switch labelled zone redundancy, and no paired-region automatic failover for the job itself. Cross-region continuity is achieved by running a second job in another region and switching producers and consumers, which is a customer-built process. Testing: stop or drain one zone's inputs in a non-production subscription and confirm the job keeps producing output and that checkpointing resumes without duplicate or lost windows.",
+      "statement": "Stream Analytics offers two distinct high-availability shapes. A streaming job can be configured with multiple streaming units and, in the Standard tier, can be deployed as a zone-redundant job so its compute is spread across availability zones within a region; the service then continues processing if a zone fails, without customer intervention. Separately, geo-redundant disaster recovery pairs a primary and secondary job in different regions, with the secondary kept in a warm state and failed over to on demand. The zone-redundant option is the one that matches automatic transition between zones, but it is limited: it applies to streaming jobs in supported regions and tiers, and it protects the job's compute rather than the state held in its inputs and outputs, so recovery still depends on the source and sink services being zone resilient. Failover between paired regions is not automatic; it is a customer-initiated action. Verify by reviewing the job's zone-redundancy setting and region support, then testing zone failure through a controlled exercise or Azure Chaos Studio fault injection and observing job continuity.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-edge",
           "rel": "reference",
-          "title": "Azure Stream Analytics overview"
+          "title": "Azure Stream Analytics documentation overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/streaming-units-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-geo-redundancy",
           "rel": "reference",
-          "title": "Understand and adjust streaming units"
+          "title": "Achieve geo-redundancy for Azure Stream Analytics jobs",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/streaming-units",
+          "rel": "reference",
+          "title": "Understand and adjust streaming units",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -421,17 +481,25 @@
       "control-id": "ism-1581",
       "uuid": "b06aa14a-b4b0-41f4-a64e-0b742f2fe500",
       "status": "implemented",
-      "statement": "Azure Stream Analytics emits metrics to Azure Monitor, including SU percentage utilisation, watermark delay, backlogged input events, input and output event counts, runtime errors and late events. Metric alerts, activity log alerts and action groups can be configured on these, and diagnostic settings can route resource logs and metrics to a Log Analytics workspace for querying and long-term retention. Job health and start/stop state are visible in the portal and via the resource health and activity log. This gives continuous, near real-time monitoring of both capacity headroom and job availability. Testing: deliberately degrade a non-production job (reduce streaming units or increase input rate) and confirm the SU utilisation and watermark delay alerts fire and reach the action group; also stop the job and confirm the availability alert triggers.",
+      "statement": "Stream Analytics emits a documented set of job metrics to Azure Monitor, including watermark delay, backlogged input events, input and output event counts, runtime errors, late events and streaming unit utilisation. These can be charted on metrics explorer, pinned to dashboards, and used as the basis for metric alert rules that notify or trigger automation when capacity or health thresholds are breached. Diagnostic settings can route resource logs and metrics to a Log Analytics workspace for querying and longer retention, and activity logs record control-plane changes such as scaling or stopping a job. Alert rules, action groups and dashboards are configured by the customer; the service supplies the telemetry but does not ship preconfigured alerts. Verify by confirming diagnostic settings are enabled, then deliberately inducing a condition such as a stopped input or a sustained backlog and checking that the alert fires and the action group notifies the intended recipients.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitor-jobs",
+          "rel": "reference",
+          "title": "Monitor and manage Stream Analytics jobs in the portal",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Stream Analytics job metrics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-set-up-alerts",
-          "rel": "reference",
-          "title": "Set up alerts for Stream Analytics jobs"
+          "title": "Monitor Stream Analytics jobs with Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -442,17 +510,13 @@
       "control-id": "ism-1586",
       "uuid": "c5d064ed-7f09-45c1-a80b-569988a2ba1e",
       "status": "partial",
-      "statement": "Stream Analytics can produce activity and diagnostic logs that record job operations, including input and output events, and these can be sent to a Log Analytics workspace, a storage account or an event hub through a diagnostic setting on the job. That gives you a record of data moving through the job and of configuration changes. What the service does not provide is a native data-transfer log that enumerates every record imported or exported, with volume and destination, in a form suitable as an audit trail of all imports and exports. Diagnostic logs are operational telemetry, not a complete transfer ledger, and record-level accounting would have to be built by the customer, for example by writing counts or markers to an output from within the query. Coverage is therefore partial.",
+      "statement": "Stream Analytics can produce diagnostic logs through diagnostic settings, including the Execution and Authoring categories, and metrics such as input/output events, watermark delay and backlog. These record that a job read from an input and wrote to an output, with resource IDs and timestamps, and can be sent to a Log Analytics workspace, storage account or event hub for retention and querying. What they do not provide is a record of the data itself: there is no per-record or per-payload transfer log, no byte-level accounting of what was exported, and no built-in report of imports and exports. The destination services' own logs (for example storage or SQL audit logs) are needed to corroborate what was actually written. So the service supports the control in part, and a complete transfer record requires correlation with the endpoints' logs.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-diagnostic-logs",
-          "rel": "reference",
-          "title": "Azure Stream Analytics diagnostic logs"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Azure Stream Analytics"
+          "title": "Monitor Stream Analytics job with diagnostic logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -463,17 +527,25 @@
       "control-id": "ism-1591",
       "uuid": "37226c99-0618-4a80-a338-355f4d31f10d",
       "status": "partial",
-      "statement": "For a suspected malicious insider or compromised account, the fastest containment is to remove the Azure RBAC role assignment on the job and, if the account itself is suspect, disable the Entra ID account, which invalidates its tokens. Stream Analytics offers no service-specific session or key revocation beyond that. The job's outbound connections to inputs and outputs are authenticated by shared access keys or managed identities configured on the job, not by the user, so revoking a user's access does not stop the job from continuing to read and write data. To cut the job off from its sources you must stop the job, rotate the shared access keys on the upstream and downstream resources, or remove the managed identity's role assignments. Disabling public network access or applying a deny Azure Policy blocks new configuration changes but does not terminate an already-running job or revoke existing credentials, so it is a guardrail rather than a containment action.",
+      "statement": "For a suspected compromise, the fastest documented levers are: remove the principal's Azure RBAC assignments on the job, resource group or subscription; rotate the job's shared access keys so any SAS token or connection string in an attacker's hands stops working; and disable public network access to cut off access from outside the approved network path. Key rotation is the only one that invalidates previously issued data-plane credentials, and it affects every consumer of the job, not just the suspected party, so it is disruptive. Role removal does not invalidate SAS tokens already issued. Azure Policy deny assignments prevent new or modified resources but do not revoke existing access. There is no Stream Analytics-specific 'suspend job access' control, and no service-native mechanism that revokes a single user's data-plane credential without rotating the shared key. Detection and the decision to act come from Microsoft Defender for Cloud, Microsoft Entra ID Protection or Microsoft Sentinel, not from Stream Analytics itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
           "rel": "reference",
-          "title": "Stream Analytics job reliability and stopping a job"
+          "title": "Azure deny assignments",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Manage access to Stream Analytics jobs"
+          "title": "Manage access to Stream Analytics jobs",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -484,17 +556,19 @@
       "control-id": "ism-1610",
       "uuid": "9b27ea76-61c0-4e17-8d26-4cf104a15cb0",
       "status": "partial",
-      "statement": "Stream Analytics itself has no break-glass construct. Emergency access to a Stream Analytics job is emergency access to the Azure control plane and data plane around it: Entra ID emergency accounts excluded from Conditional Access, PIM emergency activation with a short maximum duration and no approval, and Azure Lighthouse or PIM for Groups for provider-side access. Microsoft documents these patterns, but the documented method, its testing cadence and the record of each test are customer artefacts. The service contributes only indirectly: job-level RBAC roles, managed identities and customer-managed keys mean a break-glass identity can be scoped to a single job rather than the subscription, and ARM activity logs give evidence that a test activation actually reached the job. Nothing in Stream Analytics prompts or enforces a re-test when the surrounding identity, network or key infrastructure changes.",
+      "statement": "Stream Analytics itself has no break-glass construct. Emergency access to a Stream Analytics job is emergency access to the Azure control plane and data plane around it, so the documented method is assembled from platform services: Entra ID emergency accounts excluded from Conditional Access, PIM emergency activation with reduced approval requirements, and Azure Lighthouse or customer lockout (subscription-level deny assignments) to govern provider access. Stream Analytics contributes only the job-level pieces: stopping a job, restarting it from a checkpoint, and the job's own managed identity and access policies. The platform documents these mechanisms but does not document a test procedure for them, and nothing in Stream Analytics records that a break-glass test occurred. The organisation must write the method, run the test, and retain the evidence; the service can only be the subject of that test, not the record of it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Managed identities for Azure Stream Analytics"
+          "title": "Use managed identities to access resources in Azure Stream Analytics",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -505,17 +579,17 @@
       "control-id": "ism-1649",
       "uuid": "86bb495e-2b1e-4f57-9929-f69bbf286f9d",
       "status": "partial",
-      "statement": "Stream Analytics has no native just-in-time elevation of its own. Just-in-time administration is delivered by Microsoft Entra Privileged Identity Management, which can make eligible - rather than permanently active - the Azure RBAC role assignments (Owner, Contributor, Stream Analytics Contributor, custom roles) that grant administrative rights over Stream Analytics jobs. PIM settings include requiring approval, multi-factor authentication on activation, justification, a maximum activation duration, and access reviews and alerts for standing assignments. Activation is time-bound and the role is removed automatically at expiry. This works because Stream Analytics authorisation is entirely Azure RBAC-based, but the control is met by PIM rather than by the service, and any permanently active privileged assignment on the job bypasses it.",
+      "statement": "Stream Analytics does not provide its own just-in-time elevation mechanism. Just-in-time administration is delivered by Microsoft Entra Privileged Identity Management, which can make eligible, rather than active, any Azure RBAC role assignment on a Stream Analytics job, resource group, subscription or management group. Configuration involves marking the assignment as eligible, requiring activation with a justification, ticket reference, MFA and approval, and setting a short maximum activation duration and expiry. PIM also supports access reviews and alerts on out-of-band assignment creation. The gap is that PIM governs only Entra-backed RBAC roles; it does not gate operations performed by the job's managed identity, by connection strings or SAS keys held in the job configuration, or by anyone with standing active assignments that were never converted to eligible. Achieving just-in-time administration is therefore a customer process built on PIM, not a Stream Analytics feature.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/privileged-identity-management/pim-resource-roles-configure-role-settings",
           "rel": "reference",
-          "title": "Manage Stream Analytics job access with Azure RBAC"
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -526,15 +600,13 @@
       "control-id": "ism-1689",
       "uuid": "7a8c4259-6098-4be6-aaf1-1eec57c5e3c3",
       "status": "not-applicable",
-      "statement": "Stream Analytics exposes no operating environment that a customer logs on to. Jobs run on provider-managed compute, and customers interact only through the Azure portal, CLI, PowerShell, SDKs and REST APIs, all authenticated by Microsoft Entra ID. There are therefore no unprivileged operating environments in this service into which a privileged account could be placed, and no local administrator accounts. The related risk, that a highly privileged Azure identity is used for routine low-risk work, is addressed through Entra ID controls such as separate accounts, privileged identity management and conditional access, but those are identity-platform features rather than Stream Analytics capabilities. The control as written has no subject matter here.",
+      "statement": "This control concerns operating environments that a privileged account could log on to, such as servers and workstations. Azure Stream Analytics is a fully managed service: customers do not provision, log on to, or administer any operating system, host, or virtual machine as part of using it. Jobs are defined declaratively and run on Microsoft-managed infrastructure, so there is no unprivileged operating environment within the service that a privileged account could be used to reach. The only interactive surface is the Azure control plane and the authoring tools, which are governed by Entra ID sign-in policy rather than by anything Stream Analytics exposes. Any operating environments in the customer's wider estate that privileged accounts might reach are outside this service's boundary and must be assessed against the relevant platform.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/best-practices",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction",
+          "rel": "reference",
+          "title": "Azure Stream Analytics introduction",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -545,17 +617,25 @@
       "control-id": "ism-1707",
       "uuid": "174e4b3e-4458-4a92-9c2b-49008e237c08",
       "status": "partial",
-      "statement": "Stream Analytics has no backup objects of its own, so it cannot itself prevent privileged users from altering backups. The relevant protections sit around it: Azure resource locks (CanNotDelete, and ReadOnly) on the job and on the storage account holding checkpoints stop deletion even by subscription Owners until the lock is removed, and lock removal is itself a privileged, auditable action. Immutable blob policies on an archive container, and immutable vault with purge protection on a Recovery Services vault, prevent even privileged identities from deleting retained data before expiry. Role-based access control can separate job management from storage administration. The gap is that a subscription Owner or User Access Administrator can remove locks and role assignments, so the control depends on tight restriction of those roles and on monitoring, not on a Stream Analytics feature.",
+      "statement": "Stream Analytics has no backup administrator role and no backup store of its own, so the control has to be applied to the places where job definitions and output data are held. Azure RBAC separates control-plane roles (Owner, Contributor, Stream Analytics Contributor) from data-plane roles, and resource locks with CanNotDelete or ReadOnly can stop even Owners deleting a job or its resource group, though Owners can remove locks. For backup data, Azure Backup uses a separate set of backup-specific roles and, for Recovery Services vaults, multi-user authorisation adds a second approver for critical operations. Immutable storage retention policies on the sink storage account cannot be shortened or removed by any account, including privileged ones, once locked. The gap is that a subscription Owner can still delete the job itself unless locks and role assignments are deliberately configured.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from deletion"
+          "title": "Lock your Azure resources to protect them from changes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Azure Backup RBAC roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
+          "rel": "reference",
+          "title": "Multi-user authorisation for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -566,12 +646,13 @@
       "control-id": "ism-1735",
       "uuid": "13643ed9-9984-455d-ad08-b1511f94acc2",
       "status": "not-applicable",
-      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Stream Analytics exposes no media to the customer: there is no disk, tape or removable storage associated with a job that a customer could sanitise or destroy. Job state and checkpoints live in a customer-supplied Azure Storage account, and any output data lives in the downstream sink, so the destruction obligation attaches to those services and to Microsoft's own datacentre media handling under the Microsoft Online Services terms. Stream Analytics itself has no mechanism to destroy media because it never hands media to the customer.",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Stream Analytics holds no customer-accessible media: jobs run on Microsoft-managed compute, and the only persistent artefacts the customer controls are the job definition and the outputs written to linked storage, which are logical objects rather than media. There is no disk, tape or device in this service for a customer to destroy, and no destruction step the customer can perform or record here. Where data cannot be removed by ordinary deletion, the relevant lever in this service is cryptographic erasure through revoking or deleting the customer-managed key protecting the job, which makes the encrypted data unrecoverable without any physical destruction. Hardware end-of-life destruction is handled by Microsoft under its datacentre processes and is outside what Stream Analytics exposes.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-customer-managed-keys",
           "rel": "reference",
-          "title": "Reliability in Stream Analytics jobs"
+          "title": "Customer-managed keys for Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -582,17 +663,19 @@
       "control-id": "ism-1781",
       "uuid": "364adcdd-e634-4320-927f-f28f2383454a",
       "status": "partial",
-      "statement": "Stream Analytics encrypts data in transit using TLS for connections to supported inputs and outputs, and it can be deployed with private endpoints and virtual network integration so that job traffic to storage, Event Hubs and other resources does not traverse the public internet. Network security groups can be applied to the subnets used for that integration. However, not every input and output type supports private connectivity, and the service does not provide a blanket guarantee that all data communicated over network infrastructure is encrypted with ASD-approved cryptography: some connectors and some management or diagnostic paths are outside the customer's control, and the customer cannot inspect or enforce the cryptographic parameters of each connection. The control is met for the paths that support private endpoints and TLS, and must be assessed per connector for the rest.",
+      "statement": "Stream Analytics encrypts its connections to supported inputs and outputs using TLS, and Microsoft states that data in transit between the service and its dependencies is encrypted. However, the service does not let the customer enforce encryption for every path: a job can be configured to write to a destination that does not require TLS, and there is no job-level policy that refuses unencrypted endpoints. Network isolation options (private endpoints for the job's inputs and outputs, and firewall rules) restrict which networks traffic can traverse but do not themselves guarantee encryption. To meet the control, the customer must also enforce encryption at each source and sink, for example by disabling non-TLS access on storage accounts and requiring encrypted connections on SQL and Event Hubs. Stream Analytics supports the control but does not enforce it end to end.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/data-protection",
+          "rel": "reference",
+          "title": "Data protection in Azure Stream Analytics",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Private endpoints for Azure Stream Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-tls",
-          "rel": "reference",
-          "title": "TLS in Azure Stream Analytics"
+          "title": "Private endpoints for Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -603,17 +686,17 @@
       "control-id": "ism-1852",
       "uuid": "ea1b5a8b-6152-4436-83d4-26eaab8e91be",
       "status": "partial",
-      "statement": "Read-only access to Stream Analytics is available through the Reader and Stream Analytics Query Tester roles, and monitoring data (metrics, diagnostic logs, job status) can be exposed to users who hold only read permissions on the job or on the Log Analytics workspace receiving its diagnostics. Custom roles can be built to grant, for example, only the ability to view job configuration and metrics without any write action. Scopes can be narrowed to a single job so that a user sees only the jobs relevant to their function. The service does not provide finer-grained, per-job data filtering within a single resource beyond what RBAC scopes and custom actions allow, and access to the underlying input and output data stores is governed separately by those services' own roles, so unprivileged access must be designed across both layers.",
+      "statement": "Unprivileged users can be given the Reader role on a Stream Analytics job, or a custom role limited to read operations, so they can inspect job status, metrics and diagnostics without changing configuration. The Stream Analytics Query Tester role allows editing and testing queries in the portal without deploying them, which is a useful low-privilege role for developers. Scoping Reader to a single job or resource group rather than the subscription keeps visibility limited. The limitation is that Reader on a job exposes the full query definition and the names of inputs and outputs, and the service offers no finer-grained data-plane authorisation to hide parts of a job from a reader. Access to the underlying data in Event Hubs, storage or databases is not governed by Stream Analytics roles at all, so unprivileged access to the data itself must be restricted separately on each connected resource.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Stream Analytics diagnostic logs"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Manage Stream Analytics job access with Azure RBAC"
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -624,12 +707,13 @@
       "control-id": "ism-2124",
       "uuid": "21d34108-dfce-487f-bc34-f73b3bd3519e",
       "status": "not-applicable",
-      "statement": "This control concerns a service provider reaching into your systems through remote management tools, approved source addresses and agreed time windows. Stream Analytics is a managed data-processing service: Microsoft operates the compute that runs your jobs, but there is no remote management channel into your environment, no inbound path from Microsoft staff to your networks, and no session you approve by address or schedule. Your interaction with the service is outbound API calls to the Azure control plane and data plane, governed by Microsoft Entra authentication and Azure RBAC. The relevant provider-access controls for this service are the Customer Lockbox approval workflow and Microsoft's personnel screening, not remote-access allowlisting, so the control's subject matter does not arise here.",
+      "statement": "Stream Analytics is a data-stream processing service, not a remote administration channel into customer systems. Microsoft does not use it to reach into an organisation's environment for support or management; there is no inbound remote management path, source address list or session window associated with the service that the organisation would approve. Administrative access to the service itself is through the Azure control plane and is governed by Entra ID, Azure RBAC and, where configured, private endpoints and network rules, which are separate controls. Because the service provides no provider-side remote management access to approve or restrict, the control's subject matter does not arise here.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Configure private endpoints for Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -640,17 +724,19 @@
       "control-id": "ism-2125",
       "uuid": "f89bc96a-ddd7-4e04-926a-6772c47f1b65",
       "status": "partial",
-      "statement": "Stream Analytics has no customer lockbox support, so provider access to a job's data or definition is not gated by a customer approval workflow. Microsoft personnel access is governed by the provider's own privileged access management and is recorded in the provider's audit logs, which the organisation does not hold. What the organisation can do independently is log its own control-plane activity on the resource via the Activity Log and diagnostic settings to a workspace in a subscription the provider does not administer, and detect anomalies with Azure Monitor alerts or Microsoft Sentinel analytics rules. That covers the organisation's own access, not provider access. There is no mechanism in this service by which the organisation independently records provider access in a store the provider cannot alter, so the detection-of-provider-activity half of the control is not met by the service.",
+      "statement": "Provider access to a Stream Analytics job is provider access to the Azure subscription, so the independent logging requirement is met at the platform layer, not by the service. Microsoft documents that access by Microsoft engineers to customer data through the lockbox process is logged and that customers can review and approve those requests; customer lockbox for Microsoft Azure extends this to data-plane access. Activity Log entries for provider-initiated operations are visible to the customer. However, the logs are held in Microsoft-controlled infrastructure and the customer's copy depends on the customer having configured diagnostic export to a destination the provider cannot alter. Stream Analytics adds no independent audit trail of its own. Timely analysis is entirely a customer responsibility: the service provides no anomaly detection over provider access, so this must be built in Microsoft Sentinel or equivalent.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/access-from-customer-lockbox",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Customer lockbox access requests",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -661,17 +747,19 @@
       "control-id": "ism-2138",
       "uuid": "9d0a5476-10bb-4977-932f-65f0f2557e60",
       "status": "partial",
-      "statement": "Stream Analytics does not create application registrations or OAuth consents in your tenant on its own. The service relies on two first-party Microsoft applications in Microsoft's own tenant: the Stream Analytics resource provider, which the Azure portal and ARM clients call to create and manage jobs, and the Azure Stream Analytics Tools extension used by Visual Studio and VS Code, which authenticates the developer and then acts on the job. Granting a user the Contributor or Stream Analytics Operator role on a job or resource group is what lets those applications act, so the effective permission set is your Azure RBAC assignments rather than an admin-consented OAuth grant. Reviewing those role assignments every six months, and removing them from people and groups who no longer manage jobs, is a customer process; Azure Policy and access reviews in Microsoft Entra ID Privileged Identity Management can support it, but nothing in Stream Analytics performs the review or revokes stale access for you.",
+      "statement": "Stream Analytics does not create application registrations, service principals or OAuth consent grants in the customer tenant. Jobs authenticate to inputs and outputs through managed identities or connection strings, and the only first-party identity involved is the Microsoft service principal used for the resource provider, which is consented once when the subscription registers the namespace. Because no per-job app registration exists, there is little OAuth consent surface to review, but the control is not fully met by the service: the periodic review of any consents that do exist, and revocation of unused ones, is a customer governance activity carried out in Entra ID, not something Stream Analytics performs or reports on. The service offers no inventory of consents or unused-permission detection.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-clean-up-your-job",
           "rel": "reference",
-          "title": "Stream Analytics input authentication options"
+          "title": "Clean up your Stream Analytics job",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Managed identities for Azure Stream Analytics"
+          "title": "Use managed identities to access resources from Azure Stream Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -682,17 +770,25 @@
       "control-id": "ism-2143",
       "uuid": "b4bea15b-8c95-4948-b745-f5dadba1b13a",
       "status": "partial",
-      "statement": "Each Stream Analytics job can be assigned its own system-assigned managed identity, or a user-assigned identity, and that identity is what the job uses to authenticate to inputs, outputs and reference data. This gives per-job, per-environment credentials with no shared secret in the query or configuration, and the identity's lifetime is tied to the job. The limits are important: the identity is only unique if the customer creates a distinct job per environment and does not reuse a user-assigned identity across them; nothing in the service prevents the same user-assigned identity being attached to a development and a production job, and doing so collapses the credential boundary. Where a job must use a connection string or SAS key instead (for example some output types or reference data sources), that secret is a shared credential stored in the job configuration and must be rotated and separated by the customer. The service does not enforce credential uniqueness across environments.",
+      "statement": "A Stream Analytics job can be given a system-assigned or user-assigned managed identity, and when it authenticates to inputs and outputs with that identity there are no stored credentials in the job definition. That supports unique, non-shared credentials per job and per environment, provided each environment's job gets its own identity and the identity's role assignments are scoped to that environment's storage, Event Hubs or SQL resources. The limits are real. The service still accepts connection-string and shared access key authentication for many input and output types, and those keys are typically shared across jobs and environments, so the control depends on choosing identity-based authentication and on key rotation discipline elsewhere. A user-assigned identity can be attached to several jobs, which reintroduces sharing if it is reused across environments. The job's query and configuration are managed through the control plane with Entra ID, but any deployment pipeline service principal used to deploy jobs is itself a shared credential unless separate principals are used per environment. The service does not enforce uniqueness of identities; it only makes per-job identities possible.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs",
+          "rel": "reference",
+          "title": "Stream Analytics inputs and authentication options",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-outputs",
           "rel": "reference",
-          "title": "Stream Analytics outputs and authentication options"
+          "title": "Stream Analytics outputs and authentication options",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Managed identities for Azure Stream Analytics"
+          "title": "Managed identities for Azure Stream Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -703,17 +799,19 @@
       "control-id": "ism-2146",
       "uuid": "268a9e26-b8a2-4154-995e-68257fcd2c69",
       "status": "partial",
-      "statement": "Stream Analytics supports two credential models for reaching inputs and outputs. The preferred one is a system-assigned or user-assigned managed identity, which has no static secret in the job definition; the job is then authorised through an Azure RBAC role assignment on the target resource, and removing that assignment removes the access. The alternative is key-based or connection-string authentication, where storage account keys, Event Hubs shared access policies, Service Bus keys, SQL logins or similar secrets are stored in the job definition or referenced from Key Vault. Those secrets persist for the life of the job and are not rotated or expired by the service, so revoking them when no longer required is a customer task: delete the job or its input and output definitions, remove the Key Vault secret, and rotate the underlying key. The service gives you the means to avoid static credentials but does not enforce it or clean them up.",
+      "statement": "Stream Analytics supports managed identities for authenticating to Event Hubs, IoT Hub, Blob Storage, Data Lake, SQL and Synapse, which removes the need for static keys or SAS tokens in those connections. However, the service still accepts and stores static credentials: shared access keys and connection strings for inputs and outputs, and SQL or Synapse database credentials held in the job definition. These are stored by the platform and are not automatically rotated or expired, and deleting a job does not by itself revoke keys that were copied elsewhere. Revocation of those static credentials when no longer required is a customer action in the source or sink service, and the service provides no credential inventory or expiry reporting to support it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs",
           "rel": "reference",
-          "title": "Stream Analytics job diagnostic logs"
+          "title": "Stream data as input into Stream Analytics",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Managed identities for Azure Stream Analytics"
+          "title": "Use managed identities to access resources from Azure Stream Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -723,13 +821,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "96f7333b-443e-474d-85cd-f27b763a8f9a",
-      "status": "not-applicable",
-      "statement": "Stream Analytics does not issue its own sessions, refresh tokens or authentication artefacts to end users. Users authenticate to the Azure control plane through Entra ID, and the job authenticates to its inputs and outputs using shared access policies or a managed identity. Revocation of user sessions and refresh tokens is therefore an Entra ID function, not a Stream Analytics one, and the service exposes no session inventory or revocation interface of its own. The nearest service-level equivalent is rotating the shared access keys the job uses, which invalidates the old key for new connections, but that is credential rotation for a workload identity rather than revocation of a user's authentication artefacts. Any assessment of this control should be made against Entra ID and Conditional Access, not against this service.",
+      "status": "partial",
+      "statement": "Stream Analytics does not issue or manage end-user sessions, refresh tokens or sign-in artefacts; those belong to Microsoft Entra ID, which is where revocation must happen (revoke refresh tokens, disable the account, or require re-authentication via Conditional Access). What Stream Analytics does expose is a job-level shared access key from which SAS tokens are derived. Rotating that key invalidates every SAS token minted from it, which is the closest equivalent to revoking authentication artefacts for the job's data-plane endpoints, but it is all-or-nothing and cannot target one user. Removing RBAC role assignments stops new control-plane token use for that principal but does not revoke tokens already issued or SAS tokens already handed out. Disabling public network access blocks the path rather than revoking the credential. Device compliance and high-risk sign-in signals are evaluated in Entra ID and Conditional Access, not in Stream Analytics.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-define-inputs",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Stream Analytics inputs and authentication options"
+          "title": "Manage access to Stream Analytics jobs",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-revoke-user-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -740,17 +845,19 @@
       "control-id": "ism-2151",
       "uuid": "c9acea05-684f-49d5-ae8e-072cfd707ad3",
       "status": "partial",
-      "statement": "Stream Analytics itself has no backup artefact to make immutable. Its durable state is the job definition (query, inputs, outputs, functions, serialisation settings) and, for stateful jobs, checkpoint data held in the storage account the job is configured to use. Immutability therefore has to be applied to those stores: Azure Storage immutable blob policies (time-based retention, optionally with legal hold) can lock the checkpoint container and any archived job definitions, and Azure Backup recovery points in a Recovery Services vault can be marked immutable. Neither is a Stream Analytics setting; both are configured on the storage account or vault. Note that immutable blob policies on a container the running job writes checkpoints to will block the job's own writes and deletions, so immutability must be applied to a separate archive copy rather than the live checkpoint container. Nothing in Stream Analytics enforces immutability of its own configuration.",
+      "statement": "Stream Analytics itself has no backup artefact to make immutable. Its durable state is the job definition, which is a control-plane resource, and its outputs, which land in sinks such as Azure Storage, Azure SQL, Cosmos DB or Event Hubs. Immutability can only be enforced at those sinks: storage accounts support time-based retention and legal hold policies on blob containers, which block modification and deletion for the configured period, and Azure SQL and Cosmos DB offer their own retention mechanisms. For the job definition, the practical route is to keep it in source control and replicate it to a storage account with a locked retention policy. Nothing in Stream Analytics prevents a job's configuration from being changed or deleted, so the immutability requirement is met only by the customer choosing and configuring an immutable sink and repository.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
-          "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-job",
+          "rel": "reference",
+          "title": "Manage a Stream Analytics job",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -761,17 +868,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "f8a5758b-21c3-47de-95bd-101b433bfa06",
       "status": "partial",
-      "statement": "Stream Analytics emits control-plane activity to the Azure Activity Log automatically, and data-plane and job-runtime events (job start/stop, runtime errors, watermark delay, deserialisation and input/output failures, late events, function failures) only when a diagnostic setting is configured to send them to a Log Analytics workspace, storage account or Event Hubs. Microsoft documents the categories and the destination options, so central collection is achievable, but the setting is per-job and off by default, and nothing in the service forces it on. Protection against alteration or deletion depends on the chosen destination: workspace retention and immutability, storage immutability policies and resource locks on the workspace or storage account, not on Stream Analytics itself. Job configuration changes are captured as Activity Log administrative operations, which can be exported and retained. The service does not log the content of streaming data or query results.",
+      "statement": "Stream Analytics emits control-plane activity to the Azure Activity Log automatically, and data-plane and job-level telemetry (job health, runtime errors, watermark delay, input/output events, deserialisation and authentication failures) can be routed through diagnostic settings to a Log Analytics workspace, storage account or Event Hubs for central collection. Once in a workspace, retention is governed by workspace and table retention settings, and immutability can be added with a locked, write-once storage account or a workspace with purge protection. The gap: nothing is on by default beyond the Activity Log, so central collection depends on the customer enabling diagnostic categories per job; and Stream Analytics itself provides no tamper-proofing of its own logs, so protection against modification or deletion must come from the destination (resource locks, immutable blob storage, RBAC on the workspace).",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-diagnostic-logs",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Stream Analytics diagnostic logs",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Troubleshoot Azure Stream Analytics jobs using resource logs"
+          "title": "Monitor Stream Analytics jobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -782,22 +891,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "23457979-6887-44f7-8898-6735bb1248cc",
       "status": "partial",
-      "statement": "Stream Analytics emits job-level telemetry into Azure Monitor: resource logs (execution, authoring, and where configured, data-plane activity), metrics such as watermark delay, backlogged input events, runtime errors, deserialisation errors, and failed function invocations. These can be routed to a Log Analytics workspace and surfaced through Microsoft Sentinel analytics rules or Defender for Cloud alerts, and Azure Monitor alert rules can fire on metric or log conditions. What the service itself does not do is analyse behaviour for cyber security significance: it reports operational health, not intent. Detecting anomalous or unexpected events therefore depends on the customer building detections in Sentinel or Defender for Cloud over the exported telemetry, and on someone triaging them. Stream Analytics has no native anomaly detection, no built-in alerting on suspicious query or identity changes, and no security event classification of its own.",
+      "statement": "Stream Analytics emits job health and operational telemetry into Azure Monitor: metric alerts on watermark delay, input/output event counts, runtime errors, deserialisation errors, late events, and resource utilisation, plus activity log records for job create/update/start/stop/scale and for diagnostic setting changes. Microsoft Defender for Cloud can raise alerts for anomalous access to the job's storage and Event Hub dependencies, and Microsoft Sentinel can ingest Stream Analytics activity and resource logs and run analytics rules over them. What is missing is detection of anomalous behaviour inside the streaming logic itself: the service does not profile query semantics, so a job silently producing wrong aggregates, dropping events, or being repointed at a different input is only visible if you build the alerting. Timeliness depends entirely on how quickly you route logs to a workspace and how you tune alert rules; the service supplies signals, not analysis.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-diagnostic-logs",
           "rel": "reference",
-          "title": "Azure Monitor activity log"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitor-jobs",
-          "rel": "reference",
-          "title": "Monitor and manage Stream Analytics jobs"
+          "title": "Stream Analytics diagnostic logs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Stream Analytics jobs"
+          "title": "Monitor Stream Analytics jobs",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-set-up-alerts",
+          "rel": "reference",
+          "title": "Set up alerts for Stream Analytics jobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -809,17 +921,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "d82291f7-aa91-4850-9b19-6812d2fb1347",
       "status": "partial",
-      "statement": "Stream Analytics has no identity or credential access surface of its own beyond its managed identity and the Entra ID identities that author and manage jobs, so baselining of identity, privileged access and remote access activity is not something the service performs. What it does provide is the raw material: control-plane operations (job creation, start/stop, query edits, scaling, identity assignment, access policy changes) are recorded in the Azure activity log, and data-plane authoring operations can be captured in resource logs. Those records can be exported to Log Analytics and baselined with Sentinel or Defender for Cloud, but the baseline, its maintenance and the comparison against it are customer responsibilities. There is no native behavioural baseline, no privileged access pattern learning, and no remote access telemetry because the service exposes no interactive remote access path.",
+      "statement": "Stream Analytics has no identity or credential surface of its own for users; access is via Entra ID control-plane roles (Contributor, Stream Analytics Contributor, Reader) and the job's managed identity for data-plane access to inputs and outputs. Baselines for privileged access therefore come from Entra ID sign-in and audit logs, Entra ID Protection risk detections, and Azure activity log records of role assignment and job configuration changes, not from Stream Analytics. The service does contribute a data-plane baseline: normal input/output throughput, watermark delay, and expected input sources per job, which you can compare against with metric alerts. It does not maintain these baselines itself, does not learn normal patterns, and offers no built-in anomaly scoring for job behaviour, so establishing and maintaining the baseline is a customer activity using Azure Monitor and Sentinel.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-schema",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Azure activity log event schema"
+          "title": "Managed identities for Stream Analytics",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Monitor Stream Analytics jobs"
+          "title": "Monitor Stream Analytics jobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -830,17 +944,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "a761f48c-03ef-4961-b802-dcf5c2150267",
       "status": "partial",
-      "statement": "Stream Analytics contributes detection inputs rather than detection logic, so evaluating and refining detection effectiveness is largely outside the service. Microsoft does continuously tune the platform-level detections behind Defender for Cloud and Sentinel, and Sentinel provides threat intelligence connectors and analytics rule templates that customers can adopt and tune, including Microsoft-provided and sector feeds. However, no Stream Analytics capability measures whether a customer's detections over its telemetry are working, and the service offers no detection-coverage reporting, no simulation or red-team hooks, and no feedback loop from triage outcomes. Effectiveness testing, threat-intelligence-driven rule updates and refinement of thresholds for Stream Analytics-specific signals remain customer processes built on Sentinel and Defender for Cloud, not features of the service.",
+      "statement": "Stream Analytics itself provides no detection content to evaluate or refine; effectiveness assessment applies to the surrounding detection stack. Microsoft Sentinel supplies the mechanisms: analytics rule health and incident metrics, rule tuning and version control, threat intelligence connectors and matching analytics rules, and workbook-based coverage reporting. Microsoft Defender for Cloud provides continuous regulatory and security posture assessment that can be scoped to ISM-style controls. The service's contribution is limited to the telemetry those tools consume, and the fidelity of that telemetry depends on diagnostic settings being enabled and retained. Nothing in Stream Analytics validates whether your detections are working, and no sector-specific threat intelligence is applied to streaming job behaviour by the platform, so refinement is a customer governance process layered on top.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/regulatory-compliance-dashboard",
           "rel": "reference",
-          "title": "Defender for Cloud security posture"
+          "title": "Regulatory compliance in Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
           "rel": "reference",
-          "title": "Import threat intelligence into Microsoft Sentinel"
+          "title": "Import threat intelligence into Microsoft Sentinel",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/monitor-analytics-rule-integrity",
+          "rel": "reference",
+          "title": "Monitor analytics rule integrity in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -851,22 +973,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "d2114c8e-3d5b-4f9c-8e10-ba641be0376f",
       "status": "partial",
-      "statement": "Stream Analytics encrypts data at rest with Microsoft-managed keys by default, and customer-managed keys in Azure Key Vault (including Managed HSM-backed keys) can be used for the job's own storage of streaming data and metadata, giving an ASD-approved AES-based option with customer control of key lifecycle. In transit, jobs use TLS to inputs and outputs, and the service supports TLS 1.2 as a configurable minimum for job connections. The gap is that the control asks for encryption and authentication across all data paths, and Stream Analytics does not let you enforce a minimum TLS version or cipher suite on every connector: some input and output adapters negotiate whatever the endpoint offers, and the service does not expose cipher-suite selection at all. Authentication of data in transit is therefore dependent on the endpoint configuration rather than on a Stream Analytics control.",
+      "statement": "Stream Analytics encrypts data at rest by default with Microsoft-managed keys, and supports customer-managed keys held in Azure Key Vault (including Managed HSM-backed keys) for the job's own state and streaming data, giving an ASD-approved AES-based protection layer. In transit, jobs use TLS to inputs and outputs, and internal service-to-service traffic is encrypted. The gap is that the customer cannot select or verify the cryptographic algorithms or key strengths used for the platform-managed encryption, and cannot enforce a minimum TLS version on the job's outbound connections to sources and sinks. Encryption of data in transit to some legacy or non-TLS-capable endpoints depends on the endpoint configuration, not on Stream Analytics. So the service supports the control but does not fully satisfy it on its own.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/data-protection",
           "rel": "reference",
-          "title": "Data protection in Azure Stream Analytics"
+          "title": "Data protection in Azure Stream Analytics",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-customer-managed-keys",
           "rel": "reference",
-          "title": "Customer-managed keys in Azure Stream Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-tls",
-          "rel": "reference",
-          "title": "TLS in Azure Stream Analytics"
+          "title": "Customer-managed keys for Azure Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -877,17 +996,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "a288fa46-e7d0-4063-8e8b-5e974bc8aaad",
       "status": "partial",
-      "statement": "Stream Analytics gives you several documented ways to constrain where data crosses a boundary. Jobs can be locked to private connectivity: set the job's input and output to use managed private endpoints, and disable public network access on the job so it is reachable only through a private endpoint in your virtual network. Network security groups on the injected subnets, and Azure Firewall or an NVA on the egress path, control which destinations the job's outbound traffic may reach. What the service does not do is inspect or verify the content of that traffic itself: it is a streaming engine, not a gateway, and it offers no payload inspection, protocol validation or content filtering of its own. Inspection has to be supplied by a firewall or NVA you place in the path, and verification of the data itself is something you build into the query or downstream. Treat this as partial coverage of the principle.",
+      "statement": "Stream Analytics is a managed PaaS job engine, so the customer does not control the hosts that move data between domains. What can be controlled is the boundary of the job: input and output sources can be restricted to private endpoints (Streaming Units run in a virtual network via a dedicated subnet, or the job can be attached to a managed private endpoint for sources such as Event Hubs, Service Bus, Blob, SQL and Cosmos DB), and the job's own outbound access can be constrained by network security groups on the Stream Analytics subnet and by Azure Firewall or an NVA on the egress path. Inspection and verification of the payload itself is limited: Stream Analytics does not offer a content-inspection or proxy mode, so verification depends on the source and destination services and on the firewall in front of them. Anything crossing a domain boundary without passing through that firewall or a private endpoint is not inspected by the service.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-private-endpoints",
-          "rel": "reference",
-          "title": "Managed private endpoints in Azure Stream Analytics"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-endpoint",
           "rel": "reference",
-          "title": "Azure Stream Analytics private endpoints"
+          "title": "Private endpoints for Azure Stream Analytics",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-virtual-network",
+          "rel": "reference",
+          "title": "Run jobs in a virtual network",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -898,17 +1019,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "aec50718-9351-408a-b4f4-cbb99f9ad0c9",
       "status": "partial",
-      "statement": "Stream Analytics provides no native backup or restore feature and no restore-validation capability. What can be done natively is to keep the job definition under source control and redeploy it, and to rely on the platform's own resilience: jobs are regional resources, and a stopped or deleted job can be recreated from its JSON definition via ARM/Bicep/Terraform or the export template in the portal. Stateful job checkpoints live in the customer's storage account and are subject to that account's redundancy and backup options, not to Stream Analytics. Recovery is therefore a redeploy-and-reprocess exercise, not a point-in-time restore, and any proof of restoration has to be built by the organisation as a documented redeploy test. Azure Backup does not cover Stream Analytics jobs.",
+      "statement": "Stream Analytics is a managed streaming service with no virtual machines, disks or databases of its own to back up, and it exposes no native backup or restore feature. Recovery of a deleted job means redeploying its definition, so the proven-restore requirement depends on the customer holding the job definition (query, inputs, outputs, functions, transformation settings) in infrastructure as code or exported ARM/Bicep templates and testing redeployment. Azure Backup does not cover Stream Analytics jobs; recovery vaults protect supported workloads such as VMs, SQL in VMs, AKS and storage accounts, not this service. Restoring a job also means re-establishing checkpoint and output state, which is not captured by any backup mechanism. Regular, validated restoration is therefore a customer-built process, not a service capability.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/export-template-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-overview",
           "rel": "reference",
-          "title": "Export a template from the Azure portal"
+          "title": "Azure Backup overview - supported workloads",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-job",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-set-up-alerts",
           "rel": "reference",
-          "title": "Manage a Stream Analytics job"
+          "title": "Set up alerts for Stream Analytics jobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -919,17 +1042,18 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "d5555d4a-6b18-435c-96a9-18a041131f42",
       "status": "partial",
-      "statement": "Azure Stream Analytics has no service-specific authorisation model of its own; all access to a job, its inputs, outputs, query and runtime state is governed by Azure RBAC on the resource, plus the data-plane permissions of the storage, Event Hubs, IoT Hub and SQL resources it reads from and writes to. Azure RBAC supports least privilege through built-in roles scoped narrowly (a single Stream Analytics job, a resource group, subscription or management group), and custom role definitions can be authored to allow only specific actions such as reading job configuration or starting and stopping a job. However, the service does not enforce separation between job authoring and job operation, and several built-in roles (Contributor, Owner) are broad. Least privilege is therefore achievable but depends on the customer designing role assignments and scopes deliberately; the platform supplies the mechanism, not the outcome.",
+      "statement": "Azure Stream Analytics has no service-specific authorisation model of its own; all access to a Stream Analytics job is governed by Azure RBAC on the job resource, its resource group, subscription or management group. Built-in roles include Owner, Contributor, Reader, and the Stream Analytics-specific roles Stream Analytics Contributor (full job management but no access to the job's inputs, outputs or credentials) and Stream Analytics Query Tester (can test queries without deploying). Assignments can be scoped narrowly to a single job, which supports least privilege for job administration. However, the data plane is not covered: anyone with read access to the job can view its query, and access to the input and output resources (Event Hubs, IoT Hub, Blob, SQL, Synapse) is authorised separately by RBAC on those resources, so least privilege across the whole pipeline requires deliberate design beyond Stream Analytics itself. Nothing is enforced until assignments are made and broad defaults such as Contributor at subscription scope are removed.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-access",
           "rel": "reference",
-          "title": "Manage Stream Analytics job access with Azure RBAC"
+          "title": "Manage Stream Analytics job access with RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -940,22 +1064,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "a72f1ae5-6c62-4312-aae7-5ef465db1d48",
       "status": "partial",
-      "statement": "Stream Analytics is a managed PaaS stream-processing service, so the customer does not own the underlying hosts or their network placement; segmentation is expressed through the job's connectivity configuration rather than through zones the customer builds. A job can be attached to a virtual network via a managed private endpoint (or, for dedicated-cluster jobs, a VNet injection into a delegated subnet), which lets input and output traffic reach private-only resources such as Event Hubs, IoT Hub, Storage and SQL over Private Link. Public network access on the job can be disabled so that management and diagnostic traffic does not arrive over the internet, and Azure Policy can enforce that setting. What the service does not give you is a customer-defined zone model with monitored inter-zone paths: the platform's internal segmentation is Microsoft-managed and not visible or configurable, and the job itself has no firewall or flow-logging of its own. Zone design, NSGs, Azure Firewall and traffic monitoring must be supplied by the surrounding Azure network and by the customer's own architecture.",
+      "statement": "Stream Analytics is a managed PaaS job service, so there is no host or OS to zone. Its own network posture is controlled by the public network access setting: with it disabled, the job accepts no inbound connections from the internet, and jobs reach inputs and outputs either through private endpoints (Private Link) in a virtual network or, for some input and output types, through virtual network integration. Private endpoints give the job a private IP inside a delegated subnet, and the paired Azure service (Event Hubs, IoT Hub, Storage, SQL, Cosmos DB, Service Bus, Synapse) must also have its public endpoint closed for the path to be genuinely private. Segmentation between zones is therefore expressed through subnets, NSGs on the private endpoint subnet, and route tables or Azure Firewall for egress. What the service does not do is inspect or filter the traffic itself: it has no per-flow allow list, no NSG of its own, and no logging of denied inbound attempts. Monitoring of the private path depends on VNet flow logs and the paired services' diagnostic logs, so the control is only partly met by Stream Analytics alone.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-private-endpoints",
-          "rel": "reference",
-          "title": "Managed private endpoints in Azure Stream Analytics"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
           "rel": "reference",
-          "title": "Azure Stream Analytics private link"
+          "title": "Azure Stream Analytics private endpoints",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-vnet-injection",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-virtual-network-integration",
           "rel": "reference",
-          "title": "VNet injection for Azure Stream Analytics dedicated clusters"
+          "title": "Virtual network integration for Stream Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -965,7 +1086,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Stream Analytics is a managed stream-processing service, so the controls that bite are mostly about where data is processed and stored, who can reach the job, and what audit evidence exists. The ACSC ISM is the primary Australian baseline (cryptography, access control, event logging, data location, outsourced services). The Privacy Act 1988 APP 8 and APP 11 apply if personal information flows through the job. APRA CPS 234 applies to regulated entities, and the SOCI Act critical infrastructure rules apply where relevant. Stream Analytics supports several of these through customer-managed keys, private endpoints, managed identities and diagnostic logs, but residency and retention need design decisions.",
+      "summary": "Azure Stream Analytics is a managed stream-processing service, so the controls that bite are mostly about where data is processed and stored, who can reach the job, and what audit evidence exists. In the Australian context the ACSC ISM is the primary control set (cryptography, data location, access control, event logging, gateway/network separation), with the Privacy Act 1988 APP 8 and APP 11 governing personal information in streamed data, APRA CPS 234 for prudentially regulated entities, and the SOCI Act for critical infrastructure. Stream Analytics supports several of these through customer-managed keys, private endpoints, managed identities and diagnostic logs, but it is a processing engine, not a system of record, so retention and classification controls must be met by the sinks it writes to.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -978,9 +1099,9 @@
           "title": "Azure Stream Analytics documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-customer-managed-keys",
           "rel": "reference",
-          "title": "Managed identities in Stream Analytics"
+          "title": "Customer-managed keys for Stream Analytics"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
@@ -988,19 +1109,24 @@
           "title": "Private endpoints for Stream Analytics"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/data-error-policies",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
           "rel": "reference",
-          "title": "Stream Analytics data error policies"
+          "title": "Monitor Stream Analytics job"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
           "title": "OAIC Australian Privacy Principles"
+        },
+        {
+          "href": "https://www.apra.gov.au/cps-234-information-security",
+          "rel": "reference",
+          "title": "APRA CPS 234 Information Security"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Stream Analytics is a managed, serverless real-time analytics engine that ingests continuous event streams, runs SQL-like queries over windows of time, and writes results to sinks. Key features include streaming and reference-data joins, temporal windowing, built-in ML/UDF functions, checkpointing and exactly-once delivery, and no-cluster management. It is commonly paired with Event Hubs or IoT Hub as inputs, Blob Storage or Data Lake Gen2 for reference data, and Power BI, SQL Database, Synapse or Cosmos DB as outputs, plus Key Vault and Log Analytics. Security relies on managed identities and SAS/connection-string auth, private endpoints and VNet integration, TLS in transit, CMK encryption at rest, RBAC, and diagnostic logging — though ISM-specific assurance depends on your configuration and the Microsoft IRAP assessment scope.",
+      "summary": "Azure Stream Analytics is a managed, serverless real-time analytics engine that ingests continuous event streams, runs SQL-like queries over sliding or tumbling windows, and writes results to sinks. Key features include Event Hubs/IoT Hub input, reference data joins, stream-to-stream joins, anomaly detection functions, geospatial functions, and outputs to Power BI, SQL, Blob/Data Lake, Functions and Service Bus. It is commonly paired with Event Hubs, IoT Hub, Microsoft Entra ID, Key Vault, Log Analytics and Azure Monitor. Security relies on Entra ID managed identities for input/output authentication, private endpoints and firewall rules, TLS in transit, CMK-encrypted state storage, and diagnostic logging to a locked-down workspace. Note that ISM compliance depends on your configuration, not the service alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction",
@@ -1010,7 +1136,7 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Managed identities in Stream Analytics"
+          "title": "Managed identities for Stream Analytics"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-private-link",
@@ -1021,16 +1147,11 @@
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-customer-managed-keys",
           "rel": "reference",
           "title": "Customer-managed keys for Stream Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitoring",
-          "rel": "reference",
-          "title": "Monitor Stream Analytics with diagnostic logs"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Stream Analytics is covered by the standard Microsoft Online Services SLA framework: the Azure Service Level Agreement applies, with the Stream Analytics-specific uptime commitment (99.9% for the service) set out in the Azure SLA summary. That commitment addresses availability of the service endpoint only. It does not commit to RTO or RPO for your jobs, checkpoints or outputs. Stream Analytics has no built-in cross-region failover or geo-replication of job state; recovery depends on your design — paired-region deployment of duplicate jobs, checkpoint/state retention, and idempotent or replayable inputs and outputs. Treat the SLA as an availability statement, and document RTO/RPO from your own architecture and testing, not from the SLA.",
+      "summary": "Azure Stream Analytics is covered by the Microsoft Online Services SLA framework, with a service-specific SLA commitment for availability of the job (expressed as a monthly uptime percentage for streaming units/jobs), plus the general Azure SLA terms on support and service credits. That SLA is a financial remedy for availability, not a guarantee of recovery time or recovery point. Stream Analytics offers no built-in cross-region failover or replication of job state; checkpointing to Azure Storage or Cosmos DB lets a redeployed job resume from a checkpoint, but the achievable RTO/RPO depends on your own design (paired-region redeployment, checkpoint frequency, input retention such as Event Hubs retention or IoT Hub retention). Treat SLA, DR design and RTO/RPO as separate evidence items.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1038,54 +1159,64 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://azure.microsoft.com/support/legal/sla/stream-analytics/",
-          "rel": "reference",
-          "title": "Azure Stream Analytics SLA"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction",
           "rel": "reference",
-          "title": "Azure Stream Analytics documentation"
+          "title": "Azure Stream Analytics introduction"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-scale-jobs",
+          "rel": "reference",
+          "title": "Understand and adjust streaming units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-real-time-fraud-detection",
+          "rel": "reference",
+          "title": "Stream Analytics documentation (checkpointing and job behaviour)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance",
+          "rel": "reference",
+          "title": "Azure reliability guidance"
         }
       ]
     },
     "cost_control": {
-      "summary": "Stream Analytics is billed per streaming unit (SU) per hour while a job runs, plus data egress and any reference/blob storage. Cost levers: stop the job (no compute charge while stopped; state is retained for a limited window, so long stops lose the checkpoint and force a restart from a configured output start time); scale SU count down to the minimum the query and partitions allow (SU allocation is fixed per job, not autoscaled, though autoscale preview exists); reduce partitions/embarrassingly parallel steps; shorten retention on inputs/outputs; use Standard tier for predictable loads and only move to Dedicated when utilisation justifies it; delete idle jobs. Security implications: stopping a job halts detection/monitoring pipelines, so alerting gaps must be covered; scaling down increases latency and can drop events if input retention is exceeded; deleting a job removes its managed identity and any RBAC/private endpoint bindings, so capture configuration as code and re-verify identity, firewall and CMK settings on redeploy. Cost controls are Azure RBAC actions, so restrict who can stop/scale/delete jobs and log those operations.",
+      "summary": "Stream Analytics bills per streaming unit (SU) per hour while a job is running, plus any reference/data inputs and outputs. Cost levers: stop (not delete) a job, which halts SU billing and releases resources; scale SU count down to the minimum the query's partitioning allows; use the Standard tier for most workloads and only move to Dedicated when predictable load justifies it; shorten retention windows on outputs; and right-size outputs (Event Hubs throughput units, SQL DTUs). There is no \"deallocate\" concept — a stopped job is the equivalent. Security implications: stopping a job stops ingestion, so audit/log pipelines may go dark and monitoring gaps appear; scaling down can cause backlog and data loss if input retention expires; stopping requires Contributor-level RBAC, so restrict it and log it via Activity Log; and job credentials (managed identity or connection strings) persist while stopped, so review access and rotate secrets as part of any shutdown.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-streaming-unit-consumption",
           "rel": "reference",
-          "title": "Understand and adjust streaming units"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-plan-customize-cluster",
-          "rel": "reference",
-          "title": "Resize a Stream Analytics cluster"
+          "title": "Understand Stream Analytics streaming unit consumption"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-manage-job",
           "rel": "reference",
-          "title": "Start, stop, or delete a job"
+          "title": "Start, stop, or delete a Stream Analytics job"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-autoscale",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-scale-jobs",
           "rel": "reference",
-          "title": "Autoscale a job"
+          "title": "Scale a Stream Analytics job"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-job-reliability",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-plan-cicd",
           "rel": "reference",
-          "title": "Job reliability and checkpoint behaviour"
+          "title": "CI/CD, ARM/Bicep deployment for Stream Analytics"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Stream Analytics throughput is tuned mainly through Streaming Units (SUs) and SU V2 allocation, partitioning of inputs and outputs, embarrassingly-parallel query design, query step count and operator efficiency, input/output batching and event ordering settings, and reference data use. Scaling is manual or via autoscale/API automation. Security implications are mostly indirect: scaling widens blast radius and cost exposure, so pair it with least-privilege managed identities, private endpoints, and monitoring. Stream Analytics cannot itself enforce ISM controls; it only offers capabilities you must configure and verify.",
+      "summary": "Azure Stream Analytics throughput is tuned mainly through Streaming Units (SUs) and SU V2 allocation, partitioning of inputs/outputs to enable parallelism, embarrassingly parallel query patterns, query-level tuning (avoid unnecessary partitioning, reduce stateful operators, use native functions), input-side options such as Event Hub partition count and consumer groups, output batching and partitioning, and for the no-code/standard tiers the choice of streaming vs standard node counts. Security implications are mostly indirect: scaling out increases the attack surface and identity/credential sprawl, so managed identities, least-privilege RBAC, private endpoints and diagnostic logging should accompany any scale change. Stream Analytics cannot itself enforce ISM controls; it only offers capabilities that support them.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-streaming-unit-consumption",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/streaming-units-introduction",
           "rel": "reference",
-          "title": "Understand and adjust streaming units"
+          "title": "Understand and adjust Streaming Units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-parallelization",
+          "rel": "reference",
+          "title": "Leverage query parallelism in Stream Analytics"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-scale-jobs",
@@ -1093,14 +1224,9 @@
           "title": "Scale Azure Stream Analytics jobs"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-parallelization",
+          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-managed-identities-overview",
           "rel": "reference",
-          "title": "Leverage query parallelization"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-monitor-jobs",
-          "rel": "reference",
-          "title": "Monitor and manage jobs"
+          "title": "Managed identities for Stream Analytics"
         }
       ]
     }

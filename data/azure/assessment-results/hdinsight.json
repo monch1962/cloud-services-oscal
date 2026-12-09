@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T22:00:17Z",
+    "generated": "2026-12-09T12:37:09Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "be408ca3-ba97-47b1-a44b-5f241d95a330",
       "status": "partial",
-      "statement": "HDInsight does not decrypt or inspect TLS on its own behalf; it is a workload host, not a gateway. Inspection has to be imposed by the network path. Azure Firewall Premium supports TLS termination and inspection, and HDInsight's documented forced-tunnelling pattern routes cluster egress through a firewall or virtual appliance in a peered hub, so outbound TLS from cluster nodes can be decrypted there. Two limits matter. First, HDInsight requires a set of outbound FQDNs and, for some features, certificate pinning or non-HTTP protocols that break under interception, so the documented allow-list must be exempted from inspection and those flows remain opaque. Second, traffic between cluster nodes inside the delegated subnet, and traffic to the HDInsight resource provider, does not traverse the firewall. Inspection is therefore real for internet-bound HTTPS egress and absent for intra-cluster and management-plane traffic.",
+      "statement": "HDInsight has no native TLS interception. Azure Firewall can perform TLS inspection for traffic you route through it, but that requires the customer to provision the firewall, supply a certificate, configure the egress path from the HDInsight subnets via user-defined routes, and distribute the inspection CA to anything that must trust it. HDInsight's own service endpoints and internal cluster communication are not decrypted by the platform, and the managed resource provider traffic to the control plane is not available for inspection. Several HDInsight components also use certificate pinning or non-HTTP protocols that TLS inspection breaks, so you must scope which flows are inspected. The capability therefore exists in the surrounding network, not in HDInsight, and only for traffic you deliberately steer through the gateway.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall TLS inspection",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-restrict-outbound-traffic",
           "rel": "reference",
-          "title": "Control outbound network traffic for HDInsight"
+          "title": "Configure outbound network traffic restrictions for HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,17 +46,31 @@
       "control-id": "ism-0348",
       "uuid": "0bb65bb2-7b97-4497-83ea-0b42586739c0",
       "status": "partial",
-      "statement": "HDInsight is a managed PaaS cluster service, so the customer never handles the underlying media and cannot run sanitisation procedures against it. What the service does expose is a set of deletion and erasure levers the customer can document and operate: cluster deletion removes the cluster's managed disks and its default storage, and where the customer supplies their own storage account or metastore, disposal of that data is governed by those services' own soft delete, purge protection and lifecycle settings rather than by HDInsight. Cryptographic erasure is available indirectly: HDInsight supports customer-managed keys for disk encryption, so disabling or deleting the key in Key Vault renders the encrypted cluster disks unreadable, and Key Vault purge protection and soft delete govern whether that key can be recovered. HDInsight itself has no native deletion audit trail or sanitisation workflow, so the procedure and its evidence must be built by the customer, with deletion events captured through Azure Activity Log and diagnostic settings exported to a Log Analytics workspace. The service supports the procedure; it does not implement or evidence it.",
+      "statement": "HDInsight is a managed cluster service, so the customer never handles the underlying media: disks, VM hosts and the storage backing the cluster are sanitised by Microsoft under its own processes, and the customer cannot run or evidence a sanitisation procedure against them. What the customer can do natively is destroy data cryptographically and record it. Cluster storage can be encrypted with customer-managed keys held in Azure Key Vault; disabling or deleting the key renders the data unreadable, and Key Vault logs key deletion and rotation. Azure Storage accounts attached to the cluster support soft delete, versioning and blob immutability (time-based retention and legal hold), and diagnostic settings can route storage and Key Vault audit events, including delete operations, to a Log Analytics workspace. HDInsight's own activity log records cluster create and delete operations. These give a documented, auditable deletion trail, but the written sanitisation procedure, its approval and its periodic review remain customer obligations. Note that HDInsight does not offer a purge-protection equivalent of its own; purge protection is a Key Vault and storage-account setting.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/disk-encryption",
           "rel": "reference",
-          "title": "Customer-managed key disk encryption for Azure HDInsight"
+          "title": "Customer-managed key disk encryption for Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-monitor-health",
           "rel": "reference",
-          "title": "Azure HDInsight overview"
+          "title": "Monitor Azure HDInsight",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
+          "rel": "reference",
+          "title": "Azure Key Vault soft-delete and purge protection",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -65,22 +81,19 @@
       "control-id": "ism-0400",
       "uuid": "9ff5ebc4-9526-4dd6-ba05-9a7cad3543f8",
       "status": "partial",
-      "statement": "HDInsight has no environment-tier concept of its own; segregation is achieved entirely through the Azure constructs that host it. Separate subscriptions give the strongest boundary, since clusters, storage accounts, metastores and identities all sit inside them and Azure Policy, RBAC and cost boundaries follow the subscription. Resource groups alone are weak: they scope RBAC and policy but share the subscription's quotas, network space and service limits. Separate virtual networks isolate cluster traffic, but HDInsight clusters must reach their storage and metastores, so peering or private endpoints are usually needed and those reintroduce connectivity. Managed identities are per-cluster and cannot be shared across subscriptions' resources unless explicitly granted. Critically, HDInsight writes to external data stores — ADLS Gen2, SQL Database metastores, Key Vault — and those are where production and non-production data most often meet. Nothing in HDInsight prevents a test cluster being pointed at a production storage account; that must be prevented by policy and by separate storage accounts per environment.",
+      "statement": "HDInsight has no environment concept of its own: a cluster is just a resource in a subscription, so segregation is built entirely from Azure's surrounding constructs. Separate subscriptions give the strongest boundary, since quotas, resource providers, role assignments and Azure Policy scope all follow the subscription; management groups let you apply policy and access at a hierarchy level but do not themselves separate data planes. Resource groups give only a naming and RBAC boundary within one subscription and are easily crossed by anyone with subscription-level rights. Virtual networks isolate cluster traffic, but HDInsight clusters in the same VNet can reach each other unless you also use NSGs, service endpoints or private endpoints and separate subnets. Managed identities are per-cluster and cannot be shared across subscriptions' resources unless explicitly granted. None of this is enforced by HDInsight; the customer must design and police the separation, and a single subscription with multiple clusters remains a common and risky pattern.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org",
           "rel": "reference",
-          "title": "Azure management groups overview"
+          "title": "Resource organisation design area",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-use-data-lake-storage-gen2",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-virtual-network-architecture",
           "rel": "reference",
-          "title": "Use Azure Data Lake Storage Gen2 with HDInsight"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
-          "rel": "reference",
-          "title": "Azure HDInsight overview"
+          "title": "Azure HDInsight virtual network architecture",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +104,19 @@
       "control-id": "ism-0430",
       "uuid": "ca12dab7-bc66-4236-878b-dc9cf1751180",
       "status": "partial",
-      "statement": "HDInsight is a managed big-data platform whose cluster access is governed by Microsoft Entra ID (for Enterprise Security Package clusters, including Apache Ranger policies), local cluster admin credentials, SSH keys, and the storage and metastore credentials the cluster uses. Removing a person's legitimate access is done in Entra ID by disabling the account or removing group membership, which takes effect on the next authentication; SSH access is removed by deleting the user's key or the local account on the cluster nodes. There is no HDInsight-specific mechanism that revokes access the same day, and nothing in the service enforces a joiner/mover/leaver timetable. Access to the Azure resource itself (ARM control plane) is removed by removing role assignments, which is immediate. The service supports the control but the same-day obligation depends on the customer's identity lifecycle process and on the fact that already-issued Kerberos tickets and SSH sessions persist until they expire or are terminated.",
+      "statement": "HDInsight has no service-level switch that suspends a user's access to a cluster. Access is governed by Microsoft Entra ID (cluster sign-in, SSH local accounts, and the cluster's own Ambari/Ranger/Zeppelin local users), so removing a person's legitimate access means acting in Entra ID (disable the account, remove group membership or the cluster's role assignment) and separately removing local cluster accounts and SSH keys. Entra ID account disablement and role-assignment removal take effect on the next token acquisition, not on tokens already issued, so an existing session can persist until the token expires or is revoked. Deleting the cluster removes all access but is destructive and not quickly reversible. Azure Policy can deny new deployments but does not remove existing access. Same-day removal is achievable only by combining Entra ID disablement with session revocation and local-account cleanup, which is a customer process rather than a service capability.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-manage",
           "rel": "reference",
-          "title": "Manage HDInsight clusters with Enterprise Security Package"
+          "title": "Manage HDInsight clusters with Enterprise Security Package",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-os-patching",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-create-linux-clusters-azure-ad-joined",
           "rel": "reference",
-          "title": "Configure OS patching for HDInsight clusters"
+          "title": "Create HDInsight clusters with Entra ID authentication",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -112,17 +127,19 @@
       "control-id": "ism-0445",
       "uuid": "5f0e0319-6a2f-44b9-8bda-e1f13ace2bdd",
       "status": "partial",
-      "statement": "HDInsight does not define its own privileged account type; administrative access is granted through Azure RBAC role assignments on the cluster resource, its resource group or the subscription. The provider's documented options let you keep privileged duties on separate identities: assign the HDInsight service-specific roles (HDInsight Cluster Operator, HDInsight Domain Services Contributor, HDInsight on AKS Cluster Admin, HDInsight on AKS Cluster Pool Admin) only to dedicated admin accounts or privileged access groups, and use Microsoft Entra Privileged Identity Management for just-in-time activation. Nothing in the service enforces that a role assignment is held by a dedicated account rather than a user's everyday identity, and subscription-scope Contributor or Owner assignments are inherited by every HDInsight cluster in the subscription. Separation of privileged identity is therefore a governance outcome you must design and monitor, not a capability the service provides.",
+      "statement": "HDInsight does not define any service-specific Azure RBAC roles of its own; administration is governed by the built-in Owner, Contributor and Reader roles plus the HDInsight cluster operator role that the service creates in your subscription when a cluster is provisioned. Those roles can be assigned to a dedicated privileged identity, and Microsoft Entra ID supports separate privileged accounts, Privileged Identity Management and access reviews to keep them distinct from day-to-day accounts. What the service cannot do is enforce that separation: nothing in HDInsight prevents a privileged account from also being used for ordinary work, and the cluster operator role is created automatically and may be granted broadly. The dedicated-account discipline therefore depends on customer identity governance, not on the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-operational-excellence",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
           "rel": "reference",
-          "title": "HDInsight operational excellence"
+          "title": "Azure HDInsight overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -133,17 +150,19 @@
       "control-id": "ism-1030",
       "uuid": "5162a446-1321-45c2-b8a8-c2e9fbe35515",
       "status": "not-supported",
-      "statement": "HDInsight does not provide a network intrusion detection or prevention system, and Microsoft does not place one inside the cluster's perimeter. The service's network controls are segmentation and filtering only: network security groups on the cluster subnet, service tags, private endpoints and private link, and optionally an Azure Firewall or NVA in a hub for egress. Azure Firewall's IDPS is a premium-tier feature that can inspect traffic traversing the firewall, but it is a separate service the customer deploys and pays for, it inspects at the hub boundary rather than immediately inside the cluster's outermost firewall, and it is not enabled or configured by HDInsight. There is no HDInsight-native mechanism that generates alerts for traffic contravening a firewall ruleset, and no compensating control within the service, so this control cannot be met by HDInsight alone.",
+      "statement": "HDInsight does not provide a network intrusion detection or prevention system. It offers network isolation primitives — virtual network injection, network security groups, Azure Firewall or NVA routing via forced tunnelling, private endpoints and private link — but none of these inspect traffic for signatures or generate NIDS alerts. Azure Firewall Premium with IDPS is a separate service that can be placed on the egress path and does produce alerts, and network security group flow logs or Virtual Network flow logs can feed Sentinel, but that is a customer-architected compensating arrangement outside HDInsight, not a capability of the service. HDInsight itself cannot satisfy a requirement for a NIDS/NIPS positioned inside the outermost firewall with rule-violation alerting.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium features",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for Azure HDInsight"
+          "title": "Plan a virtual network for Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -154,17 +173,13 @@
       "control-id": "ism-1139",
       "uuid": "fb56b4b2-885a-43d0-8b1a-5e5eaafa2d7c",
       "status": "partial",
-      "statement": "HDInsight supports TLS 1.2 as the minimum version for connections to cluster gateways and for secure transfer to storage accounts, and TLS 1.2 can be enforced on the storage accounts a cluster uses. However, HDInsight does not offer a cluster-level setting that pins the minimum TLS version to the newest release, and it does not support TLS 1.3 for its gateway endpoints; the platform's TLS termination is managed by Microsoft and the customer cannot select a newer-only minimum. Where the cluster talks to customer-managed endpoints, the negotiated version depends on those endpoints. So the control is only partly satisfiable: TLS 1.2 can be mandated, but the requirement to use only the latest version is not something HDInsight lets the customer enforce across all cluster connections.",
+      "statement": "HDInsight exposes a minimum TLS version setting for cluster endpoints, and the documented options are TLS 1.2 and above; TLS 1.0 and 1.1 can be disabled. The service does not document support for TLS 1.3 on HDInsight gateway or intra-cluster endpoints, so the highest version you can require is 1.2. Because the control asks for the newest version available, HDInsight can be configured to refuse older protocol versions but cannot be brought to TLS 1.3 today. Note also that the setting applies to the cluster's own endpoints; traffic to dependent services such as storage and Key Vault negotiates TLS separately and must be assessed against those services.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-create-linux-clusters-with-secure-transfer-accounts",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Require secure transfer in Azure Storage"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version",
-          "rel": "reference",
-          "title": "Enforce a minimum required version of TLS for Azure Storage"
+          "title": "Configure minimum TLS version for HDInsight",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -175,22 +190,19 @@
       "control-id": "ism-1175",
       "uuid": "bac14075-02c3-4822-b14b-17604230d022",
       "status": "partial",
-      "statement": "HDInsight does not manage privileged user accounts or their internet access; it relies on Microsoft Entra ID for cluster authentication and on the customer's identity governance. What HDInsight and its surrounding Azure services can do is remove the cluster's own internet exposure: disabling public network access and using private endpoints means cluster management and node access are not reachable from the internet, and NSGs plus Azure Firewall can block egress from the cluster subnet to internet, email and web destinations. Administrative access to the nodes can be routed through Azure Bastion so administrators never connect from an internet-facing path. Preventing a privileged human account from using the internet elsewhere in the estate is an identity and endpoint control outside HDInsight's scope and must be enforced through Entra ID conditional access and the organisation's endpoint controls.",
+      "statement": "HDInsight does not itself enforce restrictions on privileged accounts reaching the internet; that is a function of the identity and network controls around the cluster. Where public network access is disabled and Private Link is used, privileged users cannot reach cluster endpoints from the internet, and Azure Bastion plus NSG and Azure Firewall egress rules can prevent administrative sessions from browsing the web. Entra ID conditional access and Azure Policy can restrict which accounts may use the portal or ARM against the cluster. The gap is that HDInsight provides no native per-account internet-blocking mechanism, and enforcement depends on the customer's identity, Bastion and firewall configuration rather than on the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Use Private Link with HDInsight"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-restrict-outbound-traffic",
-          "rel": "reference",
-          "title": "Restrict outbound traffic for HDInsight"
+          "title": "Use Private Link with Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -201,17 +213,19 @@
       "control-id": "ism-1263",
       "uuid": "bd8e13a9-dfdf-4656-be16-0d22d95c62c3",
       "status": "partial",
-      "statement": "HDInsight is administered through Azure control-plane roles rather than per-application accounts, so there is no service-native notion of a unique account per cluster. The provider does document service-specific roles that can be scoped to an individual cluster resource: HDInsight Cluster Operator (read and scale/configure operations on a cluster), HDInsight Domain Services Contributor (manage Enterprise Security Package domain joins), and for HDInsight on AKS the Cluster Admin and Cluster Pool Admin roles. Assigning these at cluster scope to a distinct identity per cluster or per application team gives you unique administrative identities in practice. The gap is that subscription-level Contributor or Owner, and the classic HDInsight contributor role, are inherited by all clusters and cannot be partitioned by the service; you must avoid broad assignments and rely on scoped role assignments plus PIM to achieve uniqueness.",
+      "statement": "HDInsight clusters are administered through the Azure control plane (ARM, portal, CLI, PowerShell) and through cluster-local interfaces: Ambari and the Ambari admin account, SSH to the head nodes, and the enterprise security package's LDAP/Entra Domain Services identities. Azure RBAC roles such as Contributor and the auto-created HDInsight cluster operator role are per-assignment and can be given to distinct identities, and ESP allows per-cluster directory accounts. However, the service does not require a unique account per cluster or per application: the same Contributor assignment or the same Ambari admin credentials can administer many clusters, and the Ambari admin account is a shared local credential by design. Uniqueness must be imposed by customer process and identity design.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-operational-excellence",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-architecture",
           "rel": "reference",
-          "title": "HDInsight operational excellence"
+          "title": "Enterprise security package architecture",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-administer-use-portal-linux",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Manage HDInsight clusters",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -222,12 +236,13 @@
       "control-id": "ism-1369",
       "uuid": "600317ea-8390-4db3-bb39-813e9dbae0e2",
       "status": "not-supported",
-      "statement": "HDInsight does not expose any control over the cipher suites used for TLS connections to its gateway endpoints or for its internal service traffic. Cipher suite selection is made by the Azure platform's TLS termination and by the JVM and Hadoop components running on the cluster nodes, and Microsoft does not document a supported way for a customer to restrict HDInsight to AES-GCM suites. There is no cluster configuration property, policy or portal setting that enforces a particular cipher suite. Because the customer cannot constrain the negotiated suite, the requirement that AES-GCM be used for TLS connections cannot be assured through HDInsight's own capabilities; it would have to be argued from the platform's default suite ordering, which is not a customer-enforceable control.",
+      "statement": "HDInsight does not provide any setting to choose or restrict TLS cipher suites. Cipher suite negotiation is handled by the underlying platform and the Java/TLS stack in the cluster, and Microsoft does not document a supported, per-cluster way to force AES-GCM suites or to exclude CBC and other suites. There is no HDInsight configuration surface, policy, or documented option that lets a customer assert that only AES-GCM is used for TLS connections to or within the cluster. This is a genuine gap for the control as written; the only mitigation is at the network layer, terminating TLS in a customer-controlled component such as an Application Gateway or Front Door with a restricted cipher policy in front of the cluster, which does not cover intra-cluster traffic.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-create-linux-clusters-with-secure-transfer-accounts",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Secure transfer for HDInsight storage accounts"
+          "title": "HDInsight TLS configuration",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -238,22 +253,19 @@
       "control-id": "ism-1385",
       "uuid": "fb1762f4-acb3-42c4-b0b1-ad74f78c939a",
       "status": "partial",
-      "statement": "HDInsight has no dedicated administrative plane that can be isolated from the cluster network. Cluster nodes are administered over SSH (Linux) or RDP (Windows) on ports exposed within the virtual network, and the cluster's own management traffic from the HDInsight resource provider can be served over a private endpoint with public network access disabled. Segregation of administrative access is therefore achieved by placing the cluster in its own subnet, restricting the management ports with NSGs to a dedicated administrative subnet or Bastion, and reaching that administrative path through Azure Bastion rather than the internet. HDInsight does not provide a separate administrative network zone, jump-host capability or privileged access workstation of its own; those are Azure Bastion, Azure Firewall and customer subnet design decisions that must be built and maintained alongside the cluster.",
+      "statement": "HDInsight itself does not provide an administrative plane separate from the cluster network; administration is performed through the Azure portal, Azure Resource Manager, SSH to cluster nodes, and the Ambari/ESP web interfaces. Private Link and disabling public network access remove internet exposure of the cluster endpoints, and Azure Bastion can be used to reach cluster nodes over SSH/RDP without exposing management ports to the internet. Administrative access can be further constrained with NSGs on the cluster subnets and with Azure Firewall rules for egress. The gap is that HDInsight does not offer a dedicated, separately segmented administrative network zone of its own; segregation depends on the customer designing a management subnet, Bastion, and jump-host architecture around the cluster, and on restricting Azure portal/ARM access via Entra ID and conditional access rather than any HDInsight-native control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
-          "rel": "reference",
-          "title": "Plan a virtual network for HDInsight"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Use Private Link with HDInsight"
+          "title": "Use Private Link with Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -264,17 +276,19 @@
       "control-id": "ism-1416",
       "uuid": "1f9b1ed7-5e95-41e9-b0bb-7e3c2fd32e69",
       "status": "partial",
-      "statement": "HDInsight cluster nodes are platform-managed and do not expose a host-based firewall you can configure with an application allowlist. The available mechanism is the network security group attached to the cluster subnet, which filters inbound and outbound flows by address, port and protocol, plus Azure Firewall for fully qualified domain name and application-rule based egress control. Together these restrict connections to an approved set of destinations, but they operate at the network layer rather than as a per-host software firewall enforcing an approved application list on the node itself. Any host-level filtering requirement on the cluster nodes is not satisfiable through HDInsight configuration and would need to be addressed by the platform or accepted as a residual gap.",
+      "statement": "HDInsight cluster nodes run on Azure-managed platform images and the customer does not install or manage host-based firewalls on them; there is no HDInsight-native software firewall on the cluster nodes. Network filtering is provided by network security groups attached to the cluster subnets, which are enforced by the Azure platform rather than by an agent on the node, and by Azure Firewall for egress. These are network-layer controls, not a host-based software firewall restricting connections to an approved application set on the server itself. Customers who need host-level filtering must build it into custom script actions or a custom image, which is not a documented HDInsight capability. The control is therefore only partly addressable, and the residual gap is the absence of a managed host firewall on cluster nodes.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for HDInsight"
+          "title": "Plan a virtual network for Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-restrict-outbound-traffic",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Restrict outbound traffic for HDInsight"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -285,22 +299,25 @@
       "control-id": "ism-1431",
       "uuid": "a1f7af5d-a67d-493b-8e52-55ef27c14953",
       "status": "partial",
-      "statement": "HDInsight is a managed cluster service, not an edge-facing one, so most of the DoS conversation sits with the surrounding Azure platform rather than the cluster itself. Microsoft publishes Azure DDoS Protection (network protection, adaptive tuning, attack telemetry and alerts) and Azure Front Door (global anycast absorption, WAF rate limiting, caching) as the documented mitigations, and Azure Monitor/Defender for Cloud provide availability alerting. HDInsight's own contribution is limited: cluster node counts and autoscale rules cap how much work a burst can drive, and the gateway can be restricted by NSG and private endpoint. What the service does not give you is a per-cluster capacity commitment, a cost model for attack-induced scale-out, or pre-agreed shutdown thresholds; those must be negotiated in the Microsoft support and incident-response arrangements, and the customer must define the notification thresholds and pre-approved actions themselves. Upstream scrubbing is a Microsoft/ISP matter outside HDInsight's control.",
+      "statement": "HDInsight is a managed cluster service that pulls data from and pushes results to other Azure services (ADLS Gen2, Blob, SQL Database, Event Hubs, Cosmos DB, Kafka). Throttling of those backends is largely a customer configuration matter: HDInsight does not impose its own rate limits on outbound calls, so you must use the target service's own controls (storage account network rules and throttling behaviour, Event Hubs throughput units and auto-inflate caps, SQL DTU/vCore limits, Cosmos DB RU/s and server-side rate limiting) and size cluster node counts and autoscale min/max to bound concurrency. For the cluster itself, Azure DDoS Protection on the virtual network, NSGs, private endpoints and a front door or gateway in front of any public endpoint are the documented mitigations. HDInsight publishes no DoS capacity figures, no cost-of-attack estimates, no availability thresholds for attack notification, no service-shutdown thresholds, no pre-approved action list and no upstream traffic-scrubbing arrangements. Those points must be negotiated with Microsoft through your account team and support agreement; the portal documentation does not supply them.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-autoscale-clusters",
           "rel": "reference",
-          "title": "Automatically scale Azure HDInsight clusters"
+          "title": "Automatically scale Azure HDInsight clusters",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for HDInsight"
+          "title": "Plan a virtual network for Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -311,17 +328,19 @@
       "control-id": "ism-1436",
       "uuid": "2740df33-402c-4296-9ac3-235e6f9045ab",
       "status": "partial",
-      "statement": "HDInsight clusters are deployed into a customer-chosen virtual network and subnet, so network-level separation from internet-facing workloads is achievable: put clusters in a dedicated subnet, use private endpoints and private link for storage and metastore traffic, and keep the cluster's public gateway endpoints closed or restricted by NSG. That gives segregation of the data plane. It does not give segregation of the control plane, which is Microsoft-managed and shared, and the service offers no built-in mechanism to isolate one cluster's blast radius from another beyond separate clusters, subscriptions and resource groups. The customer must design the topology; HDInsight does not enforce it.",
+      "statement": "HDInsight clusters are deployed into a customer-supplied virtual network and subnet, so network-level separation from other workloads is achievable: dedicated subnets per cluster, NSGs and service tags restricting east-west traffic, private endpoints for storage and metastore access, and no public IPs on worker nodes when private link and a restricted inbound path are used. That lets you place a cluster that is exposed to untrusted traffic (for example one serving a public-facing application) in its own subnet and network security perimeter, apart from clusters handling more sensitive or less exposed workloads. HDInsight itself does not enforce this separation; it is a design decision you implement with virtual network segmentation, and the service provides no built-in tenant or cluster isolation boundary beyond the subnet you choose. Where clusters must share a virtual network, isolation depends entirely on your NSG and routing design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for HDInsight"
+          "title": "Plan a virtual network for Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Use private endpoints with HDInsight"
+          "title": "Use Private Link with Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -332,17 +351,19 @@
       "control-id": "ism-1508",
       "uuid": "e4417c3c-6422-435a-93a3-6c2439b61c4e",
       "status": "partial",
-      "statement": "Privileged access to an HDInsight cluster can be constrained with Azure RBAC: the HDInsight Contributor and HDInsight Cluster Operator built-in roles cover cluster management without granting subscription-wide rights, and custom roles can be defined to allow only the specific actions an operator needs, such as scaling or monitoring, while excluding credential-reset or delete operations. Assignments can be scoped to the cluster resource itself rather than the resource group or subscription, which is the tightest practical scope. Cluster-internal privileged access is governed separately by Ambari roles and Ranger admin policies under Enterprise Security Package, and by the SSH and cluster login credentials issued at creation. The limitation is that these two planes are independent: an Azure role assignment does not limit what a user can do once inside Ambari or Ranger, so the customer must restrict both, and must also control who can retrieve or reset the cluster's gateway and SSH credentials.",
+      "statement": "Privileged access to the HDInsight control plane can be tightly scoped: built-in roles (HDInsight Contributor, HDInsight Cluster Operator, HDInsight Domain Services Contributor) can be assigned at the narrowest applicable scope, and custom role definitions can be authored to exclude actions such as cluster deletion or credential retrieval. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and time-bound activation. The gap is inside the cluster: HDInsight does not offer a native privileged-access broker for cluster-local superuser rights. Root/sudo on cluster nodes, Ambari admin, and Ranger admin privileges are granted through SSH keys, local accounts or ESP group membership, and those grants are not mediated by PIM. Restricting them depends on customer-managed SSH key distribution, ESP group design and Ranger policy administration, so the control is only partly met by Azure-native tooling.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-azure-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-operationalize-role-based-access-control",
           "rel": "reference",
-          "title": "Use Azure role-based access control in Azure HDInsight"
+          "title": "Operationalize RBAC in HDInsight",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -353,17 +374,19 @@
       "control-id": "ism-1509",
       "uuid": "610c9d78-e651-46e6-9e34-102943b8b357",
       "status": "partial",
-      "statement": "Privileged actions on HDInsight are logged in two places. Control-plane role assignments and PIM activations are recorded in Entra ID audit and PIM logs; cluster configuration changes (scaling, script actions, gateway credential rotation, deletion) appear in the Azure Activity Log. In-cluster privileged activity — Ambari administrative actions, SSH sessions, HDFS/YARN/Ranger admin operations — is not centrally logged by the platform by default. HDInsight can forward cluster logs and metrics to a Log Analytics workspace via Azure Monitor diagnostic settings, and Ranger audit logs can be routed there, but SSH session content and shell command auditing require customer-installed agents or OS-level auditd configuration. So central logging of privileged events is achievable but depends on the customer enabling diagnostic settings and building the in-cluster collection path; it is not on by default and not complete for interactive sessions.",
+      "statement": "Privileged actions on HDInsight resources are recorded in the Azure Activity Log as control-plane operations (cluster create, scale, script actions, configuration changes, delete) and can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings, then queried with Log Analytics or Sentinel. Entra ID sign-in and audit logs capture privileged role activations and portal/API authentication when exported to the same workspace. Gaps: data-plane privileged activity inside the cluster (Ambari/OSS UI administrative actions, SSH sessions to head nodes, Hive or Spark job submission by privileged users) is not captured by the Activity Log; Ambari audit logs and cluster logs must be collected separately, and SSH access is not logged by the service at all. HDInsight does not emit its own privileged-access audit stream, so central logging depends on the customer enabling and forwarding each source.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-oms-log-analytics-tutorial",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Monitor HDInsight clusters with Azure Monitor logs"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/use-apache-ranger-hdinsight",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-monitor-health",
           "rel": "reference",
-          "title": "Apache Ranger in HDInsight"
+          "title": "Monitor Azure HDInsight",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -374,17 +397,19 @@
       "control-id": "ism-1511",
       "uuid": "2b0f0f21-0686-47f3-8c5b-7a738140f58c",
       "status": "partial",
-      "statement": "HDInsight has no retention or scheduling settings of its own, so retention is expressed through the storage account: soft delete for blobs and containers, versioning, lifecycle management rules and immutability policies set to the organisation's required period. Cluster definitions can be retained as ARM or Bicep templates and exported ARM templates in source control, which gives a recoverable record of configuration. What cannot be met natively is retention of cluster runtime state, local disks, node logs and any metastore held inside the cluster. Business criticality therefore has to be reflected in the storage redundancy tier, the immutability period and the frequency of template and script action capture, and the organisation must accept that recovery means redeployment rather than restoration of a prior cluster instance.",
+      "statement": "HDInsight does not perform backups, so retention is determined by the storage account and by the customer's own processes. What the service supports: data can be held in ADLS Gen2 or Blob storage with the redundancy tier chosen to match criticality, with soft delete, versioning and immutability retention set per container; the Hive and Oozie metastores are external Azure SQL or MySQL databases whose backup and retention are configured on those services; cluster definitions, script actions and configurations can be kept in ARM or Bicep templates and version control so a cluster can be recreated to a known state. What it does not support: any retention policy applied to the cluster itself, or to data left on cluster nodes. Retention periods, RPO and RTO must be set by the customer per workload and mapped onto storage and database settings; the service will not enforce them.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-business-continuity",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-provision-linux-clusters",
           "rel": "reference",
-          "title": "HDInsight business continuity"
+          "title": "Create HDInsight clusters",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
           "rel": "reference",
-          "title": "Soft delete for blobs"
+          "title": "Soft delete for blobs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -395,17 +420,25 @@
       "control-id": "ism-1574",
       "uuid": "5b1975d2-617b-44d1-a8a0-ac89efb4003f",
       "status": "partial",
-      "statement": "HDInsight's own documentation describes the service as transient: clusters are intended to be created, used and deleted, with persistent data expected to live in external storage such as Azure Storage or Data Lake Storage rather than on cluster-local disks. That separation is what makes backup, migration and decommissioning without data loss achievable, and it is a design property the customer must adopt and write into their arrangements. The service does not itself provide a contractual data-portability commitment, an export format guarantee, or a decommissioning data-return process; those must be negotiated with Microsoft and, for customer-owned storage and metastores, with the relevant service terms. HDInsight also does not back up cluster configuration, custom scripts or metastore contents, so the customer must document their own capture of those artefacts. The capability to keep data portable exists; the contractual documentation of it is outside the service.",
+      "statement": "HDInsight itself provides no contractual instrument; the terms governing data portability sit in the Microsoft Products and Services Agreement, the Microsoft Online Services Terms and the Microsoft Trust Center, and the customer must confirm with Microsoft or its reseller that backup, migration and decommissioning obligations are reflected there. Technically the service supports the requirement: cluster data lives in Azure Data Lake Storage Gen2 or Blob Storage accounts that the customer owns and controls, so it can be copied out, replicated to another region or account, or retained after the cluster is deleted. Hive metastore metadata can be held in an external Azure SQL Database or an external Hive metastore so it survives cluster teardown. Cluster configuration and scripts can be exported as ARM or Bicep templates. What is missing is a service-level guarantee of lossless export and a documented decommissioning hand-back; those must be negotiated and recorded in the contract, and the customer should also document its own export and retention procedure.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/architecture/analytics/hdinsight-migration",
           "rel": "reference",
-          "title": "Azure HDInsight overview"
+          "title": "Migrate big data workloads to Azure HDInsight",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-provision-linux-clusters",
+          "rel": "reference",
+          "title": "Create Linux-based HDInsight clusters",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-external-metadata-stores",
           "rel": "reference",
-          "title": "Use external metadata stores in Azure HDInsight"
+          "title": "Use external metadata stores in Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -416,12 +449,13 @@
       "control-id": "ism-1579",
       "uuid": "ebc29347-46dd-4a22-af86-d9830484b653",
       "status": "partial",
-      "statement": "HDInsight supports autoscale on clusters, with two documented modes: a schedule-based rule set (scale to a node count at defined times) and a load-based rule set that scales on metrics such as pending CPU or YARN memory. Autoscale adjusts worker node counts within configured minimum and maximum bounds, so the provider's dynamic scaling is real but bounded by what the customer sets, and it does not scale head nodes or storage. Scaling is not instantaneous: node provisioning takes minutes, so a genuine spike may outrun the scale-out. The provider does not scale on the customer's behalf without autoscale being enabled and tuned. Verification is a customer exercise: run a representative load test, record the metric that triggers scale-out, the time to reach the new node count, and whether the maximum bound was hit; repeat for scale-in. Review the autoscale activity log and cluster metrics afterwards to confirm the rules fired as intended, and record the results in capacity planning.",
+      "statement": "HDInsight offers autoscale for Spark and Interactive Query clusters, with two modes: schedule-based (scale to a node count on a time schedule) and load-based (scale on YARN metrics such as pending containers and available memory, within a minimum and maximum node count). Autoscale changes the number of worker nodes, so it responds to genuine demand on the cluster's own workload, but it is not a provider-side elastic capacity guarantee: it is bounded by the customer's subscription quota, the region's capacity for the requested VM sizes, and the cluster's configured min/max. Scaling also takes minutes and is not instantaneous, and it does not apply to all cluster types (e.g. HBase, Kafka, Hadoop without the autoscale feature). Verification is by the customer: exercise the load-based rules with a synthetic workload and observe node count changes and YARN metrics, review the autoscale history and activity log, and confirm quota headroom in the subscription. The provider's ability to supply capacity beyond quota is not something HDInsight documents as a guaranteed option, so the discussion and verification of provider-side scaling must be done with the account team and quota process, not assumed from the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-autoscale-clusters",
           "rel": "reference",
-          "title": "Automatically scale Azure HDInsight clusters"
+          "title": "Automatically scale Azure HDInsight clusters",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -432,17 +466,19 @@
       "control-id": "ism-1580",
       "uuid": "10e6c372-52ac-4a51-a97e-32212c13604a",
       "status": "partial",
-      "statement": "HDInsight clusters can be created across availability zones, but the capability is narrow. Zone placement is a create-time property: you choose a zone for the cluster's head and worker nodes, or use a zone-aware configuration so that nodes are spread across zones within the region. It is not an automatic failover mechanism. HDInsight does not move a running cluster between zones, and there is no built-in cross-zone failover orchestration for the cluster's own services. Where the underlying data sits in ADLS Gen2 or a zone-redundant storage account, that data layer can survive a zone loss, but the compute layer must be rebuilt. Automatic transition between zones therefore depends on customer-built automation (for example, a pre-provisioned standby cluster in a second zone with a health probe and traffic manager or DNS failover in front of it). HDInsight also does not offer paired-region replication of cluster state; region-level resilience is likewise a customer architecture pattern. Testing: deliberately stop or deallocate nodes in one zone, or use Azure Chaos Studio fault injection against the cluster, and observe whether the standby path takes traffic and whether jobs resume.",
+      "statement": "HDInsight supports availability zones only in selected regions and only for certain cluster types: Kafka, HBase, and Spark clusters can be created with zone-aware placement, where the cluster's nodes are spread across three zones in the region. This gives resilience to a single zone failure for those workloads. However, the service does not automatically transition a cluster between zones: if a zone is lost, the cluster's nodes in that zone are gone and the cluster must be rebuilt or the workload failed over by the customer. There is no built-in cross-zone failover orchestration, no zone-redundant storage option for the cluster's default storage (ADLS Gen2 or Blob is configured by the customer and its redundancy is a storage account property), and no paired-region replication of cluster state. Clusters are also not zone-aware for all types (e.g. Hadoop/Interactive Query), and the head nodes are not spread across zones in the same way. So the architecture can be made zone-tolerant for some cluster types, but automatic transition between zones is not a service capability and must be designed and operated by the customer, typically with a second cluster in another zone or region and a data layer that is itself zone- or geo-redundant.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-high-availability-case-study",
           "rel": "reference",
-          "title": "HDInsight high availability"
+          "title": "HDInsight high availability",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-availability-zones",
           "rel": "reference",
-          "title": "Use availability zones with HDInsight"
+          "title": "Use availability zones with HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -453,17 +489,19 @@
       "control-id": "ism-1581",
       "uuid": "1ab5db57-b6a0-497f-b588-18bc487118d5",
       "status": "partial",
-      "statement": "HDInsight emits platform and cluster metrics to Azure Monitor, including node health, YARN metrics, CPU and memory utilisation, and disk usage, and it can send resource logs to a Log Analytics workspace. Azure Monitor alert rules can fire on those metrics and on log queries, and action groups can notify or trigger automation. This gives the building blocks for continuous capacity and availability monitoring, but HDInsight itself does not ship a preconfigured capacity or availability monitoring baseline, and it does not assess whether the cluster is meeting a service level. The customer must define the metrics and thresholds, create the alert rules, and maintain them. Availability of the cluster's own service endpoints is not probed by HDInsight; that requires an external availability test or a customer health check. Testing: use the alert rule test action or deliberately drive a metric past threshold in a non-production cluster and confirm notification delivery, and periodically review alert coverage against the metrics that matter for capacity.",
+      "statement": "HDInsight emits platform and cluster metrics to Azure Monitor, including node-level CPU, memory, disk, and network metrics, YARN metrics (pending containers, allocated memory, active nodes), and cluster health signals. Azure Monitor alerts can be configured on these metrics (e.g. threshold alerts on pending containers, available memory, or node count) and on activity log events such as autoscale operations and cluster creation/deletion failures. Log Analytics integration via diagnostic settings allows query-based alerts and dashboards. This supports continuous monitoring of capacity and availability, but the service does not ship a pre-built capacity/availability monitoring baseline or a built-in availability SLA probe; the customer must define the metrics, thresholds, alert rules, action groups, and retention. Some cluster-level health signals are surfaced through the Ambari/HDInsight health APIs rather than as first-class Azure Monitor metrics, so a complete view may require additional collection. Verification is by testing alert rules with induced conditions (e.g. driving pending containers above threshold) and confirming notification delivery and dashboard accuracy.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-oms-log-analytics-tutorial",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-azure-monitor-overview",
           "rel": "reference",
-          "title": "Monitor HDInsight with Azure Monitor logs"
+          "title": "Monitor Azure HDInsight",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -474,22 +512,19 @@
       "control-id": "ism-1586",
       "uuid": "23dc8610-5427-429a-8968-e20599395eaa",
       "status": "partial",
-      "statement": "HDInsight does not produce a data-transfer audit of its own. What is available is indirect: diagnostic settings on the cluster stream operational logs (gateway, Ambari, Kafka, Spark and similar) to a Log Analytics workspace, storage account or event hub; storage account diagnostic logs and Azure Monitor metrics record reads and writes against the ADLS Gen2 or Blob stores the cluster uses; Azure Firewall and NSG flow logs record the network flows that carried the transfers; and Microsoft Purview can scan and classify data in the linked storage. None of these natively answers 'what data left the cluster' — there is no per-object export record, and cluster logs are operational rather than data-lineage. Meeting the control requires the customer to correlate storage access logs, firewall logs and cluster audit logs into a transfer record, which is a customer-built process rather than a service feature.",
+      "statement": "HDInsight can emit diagnostic logs to a Log Analytics workspace, storage account or event hub, covering cluster operations, gateway access, and where enabled, audit and application logs from components such as HDFS, YARN, Ranger and Kafka. These record access and activity but are not a data-transfer ledger: they do not natively count bytes or files imported to or exported from the cluster. To approximate the control you would enable the diagnostic settings, turn on the relevant component audit logs, and correlate with storage account access logs for the ADLS Gen2 or blob stores the cluster reads and writes, plus firewall or NSG flow logs for egress. Building the import/export record from those sources is customer work. Note also that diagnostic log categories and destinations vary by cluster type and version, so verify what your specific cluster emits.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-monitor-log-analytics",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-log-analytics-dashboard",
           "rel": "reference",
-          "title": "Monitor HDInsight with Azure Monitor logs"
+          "title": "Use Log Analytics with HDInsight",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-monitor-use-azure-monitor",
           "rel": "reference",
-          "title": "NSG flow logs overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage",
-          "rel": "reference",
-          "title": "Monitor Azure Blob Storage (diagnostic logs)"
+          "title": "Monitor HDInsight with Azure Monitor",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -500,17 +535,19 @@
       "control-id": "ism-1591",
       "uuid": "a1251a89-e483-4a59-b500-4d4577b31623",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest containment options for HDInsight are at the Azure control plane and the identity layer rather than in the cluster. Removing the user's Azure RBAC role assignments on the cluster resource, disabling the Entra ID account, or revoking the account's sign-in sessions stops new authentications promptly. For clusters using the Enterprise Security Package, Apache Ranger policies can be changed to remove data access, and Ranger audit logs plus Entra ID sign-in logs give the detection evidence. Limits: HDInsight does not offer a per-user session kill switch, so an attacker holding a valid Kerberos ticket or an open SSH session keeps that access until the ticket lifetime expires or the session is closed; the practical immediate step is to stop the cluster (which terminates all sessions) or rebuild it. Local (non-Entra) cluster admin and SSH credentials must be rotated separately, and rotating the cluster's storage account key or its metastore credentials is a disruptive operation.",
+      "statement": "HDInsight offers no per-user kill switch. The fastest documented levers are: disable the user in Entra ID and revoke their refresh tokens (immediate for new sign-ins, bounded by access-token lifetime for existing ones); remove their role assignment on the cluster resource; and, for local cluster accounts, change or delete the Ambari/Ranger/SSH credentials. For a suspected compromise of the whole cluster, disabling public network access or tightening the cluster's network security group rules cuts off reachability quickly and is reversible, but it blocks all users, not one. Deleting the cluster is immediate and total but destroys data unless external metastore and storage are retained. Azure Policy deny assignments can block changes but do not terminate an active session. No single HDInsight control suspends one user's access as soon as malicious activity is detected; it depends on Entra ID revocation plus customer-run local account cleanup.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Enterprise Security Package in HDInsight"
+          "title": "HDInsight virtual network planning and network controls",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-administer-use-portal-linux",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Manage HDInsight clusters"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -521,17 +558,19 @@
       "control-id": "ism-1610",
       "uuid": "04a156b9-0816-4f5e-a989-6bd9306a2adc",
       "status": "partial",
-      "statement": "HDInsight itself has no emergency-access construct. Break-glass access to a cluster is achieved through the surrounding Azure platform: Entra ID emergency accounts excluded from Conditional Access, PIM emergency activation with a permanently eligible or no-approval assignment, and Azure Lighthouse or support-request based provider access. HDInsight's own access surfaces are the cluster's SSH gateway, Ambari/ESP-authenticated web endpoints, and the Azure control plane (ARM) for cluster configuration. Documenting and testing the procedure is a customer responsibility; Microsoft documents the platform primitives but not a tested HDInsight-specific break-glass runbook. Note that HDInsight clusters are ephemeral and rebuilt on change, so the procedure must be re-tested whenever a cluster is recreated, the ESP/Entra tenant relationship changes, or network/private-link configuration changes. Treat as partial: the mechanisms exist, the documentation and testing obligation does not sit with the service.",
+      "statement": "HDInsight itself provides no emergency-access construct: there is no break-glass account, no emergency activation path and no documented or testable emergency procedure inside the service. What exists is inherited from the surrounding Azure platform. Entra ID break-glass accounts (cloud-only, permanently assigned, excluded from Conditional Access) can authenticate to the Azure portal and to HDInsight's management plane, and PIM can be configured so that a standing Owner or Contributor assignment on the cluster resource is activated on demand with justification and approval. HDInsight Enterprise Security Package clusters additionally rely on Entra Domain Services for Kerberos, so a break-glass path must also cover that domain. Documenting the procedure, testing it, and re-testing after infrastructure change are entirely customer responsibilities; Microsoft documents no HDInsight-specific emergency-access runbook. Note also that HDInsight is retired by Microsoft, so any procedure must include a tested exit path.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-linux-tutorial-get-started",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/",
           "rel": "reference",
-          "title": "HDInsight SSH and cluster access"
+          "title": "Azure HDInsight documentation",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -542,17 +581,19 @@
       "control-id": "ism-1649",
       "uuid": "7b67f928-133c-4b32-acf7-e52f647f65c0",
       "status": "partial",
-      "statement": "Microsoft Entra Privileged Identity Management can make HDInsight role assignments eligible rather than permanent, so an operator activates HDInsight Contributor or a custom cluster role only for the window in which they need it, with approval, justification, ticket reference and time-bound expiry configured in the PIM policy. PIM applies to Azure resource roles, including those scoped to a single HDInsight cluster, and activation events are recorded in the audit log. The limitation is that PIM governs the Azure control plane only. It does not provide just-in-time elevation inside the cluster: Ambari administrator rights, Ranger admin rights and SSH access to cluster nodes are not PIM-eligible, and HDInsight offers no native mechanism to issue and expire those privileges on demand. Those must be handled by separate processes, for example time-bound Ranger role membership or short-lived SSH credentials managed outside the service.",
+      "statement": "Just-in-time administration is achievable for the HDInsight control plane through Microsoft Entra Privileged Identity Management: HDInsight roles can be made eligible, requiring activation with MFA, justification, approval and a maximum activation duration, and access reviews can recertify them. This is a documented, supported configuration. It does not extend to administration inside the cluster. There is no PIM-style brokered elevation for SSH access to head or edge nodes, for Ambari administrative sessions, or for Ranger admin rights; those remain standing grants tied to SSH keys, local accounts or ESP groups. Organisations needing JIT for node-level administration must build it themselves (for example short-lived SSH certificates, bastion with approval workflow, or key rotation), so the control is only partly satisfied by the service's own capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-azure-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-linux-tutorial-get-started",
           "rel": "reference",
-          "title": "Use Azure role-based access control in Azure HDInsight"
+          "title": "HDInsight SSH access",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "title": "Configure PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -563,12 +604,13 @@
       "control-id": "ism-1689",
       "uuid": "80e238c1-4a8f-4ac3-9e56-92fe68c6098f",
       "status": "not-supported",
-      "statement": "HDInsight clusters run on Linux nodes managed by the platform, and the service does not expose a mechanism to restrict which privileged Azure identities may authenticate to unprivileged operating environments. Azure RBAC governs control-plane actions on the cluster resource, not interactive logon to hosts, and HDInsight does not offer a conditional-access or sign-in policy hook of its own that would block a privileged account from being used against lower-trust environments. The only related lever is tenant-wide: Microsoft Entra Conditional Access policies or authentication context can restrict privileged accounts, but that is a tenant identity control applied outside HDInsight and cannot be enforced by the service. Treat this as a gap to be closed through Entra policy and account hygiene, not through HDInsight configuration.",
+      "statement": "HDInsight does not provide a mechanism to stop a privileged account from being used to sign in to unprivileged environments. Cluster access is by SSH to Linux head and worker nodes and by Ambari or gateway endpoints; the service does not classify environments as privileged or unprivileged, and it does not restrict which Entra ID or LDAP identity may authenticate to a given cluster or to the Azure portal generally. Conditional Access, PIM and account separation in Entra ID can reduce the risk, but those are tenant-wide identity controls rather than an HDInsight capability, and they do not govern the local Ambari admin or SSH key credentials. The control is therefore not met by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-architecture",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-linux-use-ssh-unix",
           "rel": "reference",
-          "title": "HDInsight architecture"
+          "title": "Connect to HDInsight using SSH",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -579,17 +621,19 @@
       "control-id": "ism-1707",
       "uuid": "2797a36a-3f8e-4b6f-9670-42a4626bb681",
       "status": "partial",
-      "statement": "For the data plane, Azure Storage immutability supplies the technical enforcement: a locked time-based retention policy or legal hold blocks deletion and overwrite by any principal, including subscription Owners and storage account administrators, until expiry. Azure Backup vaults add the same property for backup items through immutable vaults and multi-user authorisation, which requires a second approver for destructive operations. HDInsight contributes nothing here, because it has no backup store to protect. The gap is cluster configuration and operating system state: there is no protected copy, so no separation of duties can be applied to it. Resource locks on the cluster resource are not a substitute, since a lock can be removed by anyone holding the Owner or User Access Administrator role at that scope.",
+      "statement": "HDInsight has no backup administrator role of its own, so separation has to be built from Azure RBAC and storage controls. On the storage account, role assignments such as Storage Account Contributor and Owner allow deletion of containers and blobs, so backup administrators should be given data-plane roles only, and the immutability policy should be locked so that even an account with policy-management rights cannot shorten or remove it. Resource locks on the cluster and storage account stop deletion of the resources themselves. The gap is that HDInsight cluster Owner and Contributor roles are broad and include the ability to delete the cluster and to change its storage configuration; there is no HDInsight-scoped role that grants cluster administration while withholding destructive rights. Preventing privileged HDInsight operators from affecting backups therefore depends on scoping their roles to the cluster resource only and keeping storage permissions separate, which is a design decision rather than a service guarantee.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-operationalize-rbac",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "HDInsight role-based access control",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-policy-configure-version-scoped",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-policy-configure-version-scope",
           "rel": "reference",
-          "title": "Configure immutability policies for blob versions"
+          "title": "Configure and lock an immutability policy",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -599,18 +643,14 @@
     {
       "control-id": "ism-1735",
       "uuid": "e8b57f49-aa82-41f6-9b36-0f8b773572e0",
-      "status": "partial",
-      "statement": "The customer has no physical custody of HDInsight media, so destruction of unsanitisable media is a Microsoft datacentre responsibility delivered under the provider's own asset disposal processes, not something the customer configures or verifies through HDInsight. From the customer's side the practical equivalent is ensuring data is unrecoverable before the cluster is released: deleting the cluster, then destroying the customer-managed key that protected its disks (with Key Vault soft delete and purge protection configured so the key cannot be silently restored), and separately purging or expiring any customer-owned storage account, Data Lake Storage container or metastore database that held the data. HDInsight provides no mechanism to attest that media destruction occurred, and no per-cluster media destruction record. The customer must rely on the provider's compliance attestations for the physical layer and record the logical destruction steps themselves.",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be wiped and must therefore be destroyed. HDInsight is a platform service: the customer is never issued, holds or disposes of disks, tapes or appliances, and there is no customer-accessible media to destroy. Microsoft is responsible for the destruction of failed or decommissioned hardware in its datacentres, and that is covered by Microsoft's own audit reporting rather than by anything in the HDInsight service. The nearest customer-side action is cryptographic erasure, where deleting the customer-managed key in Key Vault makes the residual cluster data unrecoverable, but that is a key-destruction act, not media destruction, and should not be recorded as satisfying this control. If the organisation's scope includes on-premises media used to stage data for HDInsight, that media falls outside the service and must be handled under the organisation's own destruction process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-ism-ism",
           "rel": "reference",
-          "title": "Azure Activity Log"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/disk-encryption",
-          "rel": "reference",
-          "title": "Customer-managed key disk encryption for Azure HDInsight"
+          "title": "Microsoft compliance offering: Australian ISM",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -621,22 +661,19 @@
       "control-id": "ism-1781",
       "uuid": "8bc65270-35f2-4cfc-bc4c-15875fd413e5",
       "status": "partial",
-      "statement": "HDInsight can be deployed into a customer virtual network, which lets the customer apply network security groups and route tables to cluster subnets, use private endpoints for the storage accounts and Key Vault the cluster depends on, and restrict inbound access to the cluster's public gateway or disable it in favour of private connectivity. Traffic between cluster nodes and to Azure services can therefore be kept on private addressing and encrypted with TLS where the endpoint supports it. The limitation is that not every path is encrypted by default: some internal cluster protocols and some service-to-service calls rely on the virtual network boundary rather than on encryption, and the customer must confirm each path. HDInsight does not provide a blanket guarantee that all traffic over network infrastructure is encrypted with ASD-approved cryptography, so this is partial and depends on network design plus endpoint configuration.",
+      "statement": "HDInsight can be deployed into a customer virtual network, which allows network security groups and service endpoints or private endpoints to constrain and inspect traffic between cluster nodes and to Azure Storage, Key Vault and other dependencies. Enabling encryption in transit on the cluster protects node-to-node and client-to-gateway traffic with TLS 1.2. The limitation is that HDInsight does not encrypt all internal traffic by default and does not offer a blanket switch that guarantees every inter-node protocol is wrapped in TLS; some Hadoop ecosystem components communicate in clear text unless separately configured, and the customer cannot verify or enforce this from the platform. Full coverage therefore depends on customer configuration and on network isolation to compensate, so the control is only partly supported by the service itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network deployment for HDInsight"
+          "title": "Plan a virtual network deployment for HDInsight",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Use Private Link with HDInsight"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-restrict-outbound-traffic",
-          "rel": "reference",
-          "title": "Restrict outbound traffic for HDInsight"
+          "title": "Private Link for HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -647,17 +684,19 @@
       "control-id": "ism-1852",
       "uuid": "9c034161-c6ac-494a-a623-0513c6cf9aa1",
       "status": "partial",
-      "statement": "For users who only need to read cluster output or run queries, HDInsight supports narrower assignments than the management roles: the Reader role on the cluster resource allows visibility of cluster properties and monitoring without any change rights, and custom roles can be defined to permit only actions such as listing clusters or reading metrics. Data-level restriction for unprivileged users is handled by Ranger policies under Enterprise Security Package, which can grant read-only access to named databases, tables or columns, and by the underlying storage account's own RBAC or ACLs. The gap is that HDInsight has no built-in read-only cluster role that also constrains in-cluster activity; a Reader assignment on the Azure resource does not stop a user who holds cluster credentials from submitting jobs. Least privilege for unprivileged users therefore depends on Ranger policy design and on how cluster credentials are distributed, both of which are customer responsibilities.",
+      "statement": "For unprivileged users, Azure RBAC supports read-only roles such as Reader and HDInsight Cluster Operator (which permits viewing and some operational actions but not credential or configuration changes) at management group, subscription, resource group or cluster scope, and custom roles can be built from a minimal action list. This limits what a non-privileged user can do to the cluster resource itself. It does not limit what they can do with the data: querying Hive or Spark, reading HDFS paths, or producing/consuming Kafka topics is authorised by Ranger policies, ESP group membership or storage-level RBAC on the attached Data Lake Storage account, not by the HDInsight resource role. Least privilege for unprivileged users therefore needs both layers configured, and the service does not enforce a default-deny posture for cluster data access on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-run-hive",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-manage",
           "rel": "reference",
-          "title": "Configure Apache Hive policies in HDInsight"
+          "title": "Manage HDInsight clusters with Enterprise Security Package",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-azure-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-operationalize-role-based-access-control",
           "rel": "reference",
-          "title": "Use Azure role-based access control in Azure HDInsight"
+          "title": "Operationalize RBAC in HDInsight",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -667,18 +706,20 @@
     {
       "control-id": "ism-2124",
       "uuid": "1e1fedc3-56ac-4771-ad85-9f19605fbdf0",
-      "status": "not-supported",
-      "statement": "HDInsight is a customer-deployed PaaS cluster: Microsoft's operational access to the cluster's data plane is not mediated by a customer-approved remote management tool, source address list, or time window. HDInsight exposes no capability to constrain Microsoft support or engineering access to the cluster by approved source network ranges or approved access periods, and no just-in-time approval workflow for provider access. Customer-side controls such as network security groups, private endpoints, and the cluster's own firewall rules restrict access to the cluster from the customer's networks and the internet; they do not govern the provider's own management path. Microsoft's general support-access commitments and the Customer Lockbox feature, where applicable to the subscription, are the only mechanisms bearing on provider access, and neither is configured or enforced by HDInsight itself. Organisations needing approved-tool, approved-address, approved-window provider access must rely on those tenant-level arrangements rather than on this service.",
+      "status": "partial",
+      "statement": "HDInsight is a platform service, so Microsoft's own management access to the underlying hosts is not exposed to the customer for restriction by source address or time window; that access is governed by Microsoft's personnel controls and just-in-time elevation, not by customer-configurable conditions. What the customer can control is the network path into the cluster: HDInsight supports private link and private endpoints so cluster management traffic and customer access can be confined to approved virtual networks, and network security groups and the cluster's own gateway can restrict which source addresses reach the Ambari and SSH endpoints. Public inbound access can be disabled in favour of private endpoints. There is no HDInsight feature that limits Microsoft's support or management access to a customer-approved time window, and no customer-facing approval workflow for provider access; that would need to be handled contractually or through Microsoft's customer lockbox for support operations, which is a separate service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for Azure HDInsight"
+          "title": "Plan a virtual network deployment for HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Enable private link for HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -689,17 +730,19 @@
       "control-id": "ism-2125",
       "uuid": "1f18c4cc-f429-4abe-836c-6b90e406b9a3",
       "status": "partial",
-      "statement": "Microsoft's own access to an HDInsight cluster for support is governed by customer lockout (now part of the Customer Lockbox capability in Privileged Identity Management), which requires explicit customer approval before a Microsoft engineer obtains access, and each request is recorded in the Azure Activity Log and surfaced in the Customer Lockbox request history. That record is held in the customer's subscription and can be exported to a Log Analytics workspace or storage account the provider cannot alter, which satisfies the tamper-resistance and independent-retention aspects. The gap is analysis: the service produces the record but does not analyse it for anomalous provider activity, so timely detection depends on customer-built alerting (for example, Sentinel analytics rules on the Customer Lockbox and Activity Log tables). Also note that lockout does not apply to all support scenarios and does not cover Microsoft's platform-level telemetry access, so the organisation's log is not a complete record of every provider interaction.",
+      "statement": "Microsoft support access to an HDInsight subscription can be gated by Customer Lockout, which requires an explicit customer approval for each support-access request and raises an audit record; the approval and the access are surfaced in the Azure Activity Log and can be forwarded to a customer-controlled Log Analytics workspace or immutable storage that Microsoft cannot alter. That gives the organisation an independent record of provider access to the management plane. Limits: Customer Lockout covers support-initiated access only, not Microsoft's own platform operations or any access Microsoft performs under its own operational roles, and it does not apply to data-plane access inside the cluster. Timely analysis is not provided by the service; it requires customer-built alerting (Sentinel analytics rules, Activity Log alerts) on the forwarded records. Without that forwarding and monitoring configured, the organisation has no independent log.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -710,22 +753,19 @@
       "control-id": "ism-2138",
       "uuid": "8f328a07-5f9c-4d63-8673-8745ea991ce8",
       "status": "partial",
-      "statement": "HDInsight creates and uses several identities in the customer's tenant. The cluster's own managed identity (system-assigned or user-assigned) is granted the 'HDInsight Cluster Operator' role on the cluster resource, and the HDInsight resource provider registers the 'Azure HDInsight' enterprise application in the tenant. When a cluster is created with an Enterprise Security Package or with Azure Data Lake Storage Gen2, the resource provider also creates service principals for the cluster's directory integration and grants them directory read access and, for storage, the Storage Blob Data Owner role on the specified storage accounts. These grants are made automatically at creation time and are not surfaced in a single review view. Azure's own tooling — Entra ID sign-in and audit logs, the enterprise applications blade, and access reviews — can be used to enumerate HDInsight-related service principals and their role assignments, but HDInsight itself provides no consent inventory, no expiry, and no periodic review workflow. The six-monthly review and revocation of unused applications and excessive permissions must therefore be a customer-run process using Entra ID and Azure RBAC reporting.",
+      "statement": "HDInsight does not create application registrations or OAuth consents in the customer's tenant as part of provisioning. The service relies on two first-party Microsoft service principals that are pre-consented tenant-wide by Microsoft and cannot be reviewed or revoked by the customer without breaking the service: the Azure HDInsight resource provider (registered in the subscription's tenant when the provider is registered) and the Azure HDInsight ARM service principal used for cluster management operations. Customers can see these in the enterprise applications list and can review sign-in and consent activity through Entra ID sign-in logs and the Microsoft 365 / Entra audit logs, but they cannot inspect or trim the permissions Microsoft has granted to its own first-party principals. Any customer-created application registrations or service principals used to automate HDInsight (for example, for cluster creation scripts or script actions) are entirely customer-managed and outside the service's control. So the review obligation is supportable with Entra tooling, but the service itself provides no consent-review or permission-trimming mechanism for its own principals.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-configure-using-azure-adds",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
           "rel": "reference",
-          "title": "Configure HDInsight clusters with Enterprise Security Package"
+          "title": "Azure HDInsight overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-use-data-lake-storage-gen2",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-sign-ins",
           "rel": "reference",
-          "title": "Use Azure Data Lake Storage Gen2 with Azure HDInsight clusters"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-managed-identities",
-          "rel": "reference",
-          "title": "Use managed identities in Azure HDInsight"
+          "title": "Entra ID sign-in logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -736,17 +776,19 @@
       "control-id": "ism-2143",
       "uuid": "f55c0d6e-87f2-48e1-b6d6-5f763f9fbadd",
       "status": "partial",
-      "statement": "Each HDInsight cluster is created with its own managed identity (system-assigned or a customer-supplied user-assigned identity), and cluster gateway and SSH credentials are set per cluster, so credentials are not inherently shared between clusters. However, HDInsight does not enforce uniqueness across environments: the same user-assigned managed identity, the same SQL metastore login, the same storage account keys or the same Entra ID service principal can be reused for a dev cluster and a production cluster, and the portal will accept it. Where clusters use a shared Hive or Oozie metastore, the database credential is by definition common to every cluster pointing at it. Uniqueness therefore depends on the customer's provisioning process and on Azure Policy denying reuse of identities and secrets across environment-scoped subscriptions. HDInsight also supports local (non-Entra) cluster users created in Ambari, which are not governed by Entra ID and must be managed separately.",
+      "statement": "Each HDInsight cluster is created with its own managed identity (system-assigned by default, or a user-assigned identity you supply), and that identity is what the cluster uses to reach Data Lake Storage, Key Vault and other dependencies, so credentials are not embedded in cluster configuration. However, HDInsight also requires cluster-specific credentials that are not environment-scoped by the service: the cluster login (admin) account, the SSH user, and for ESP clusters the domain join account. These are chosen by the customer and can easily be reused across dev, test and production clusters. The service does not prevent reuse, does not rotate them, and does not tie them to an environment. Isolation therefore depends on the customer issuing distinct identities and login accounts per environment and storing secrets in separate Key Vaults; HDInsight supports that but does not enforce it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-managed-identities",
           "rel": "reference",
-          "title": "Managed identities in Azure HDInsight"
+          "title": "Use managed identities in Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-external-metadata-stores",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-storage-managed-identity-overview",
           "rel": "reference",
-          "title": "Use external metadata stores in Azure HDInsight"
+          "title": "Use managed identities for storage access",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -757,22 +799,19 @@
       "control-id": "ism-2146",
       "uuid": "df0d40d2-7206-40e2-a940-c705d7eb872e",
       "status": "partial",
-      "statement": "HDInsight's preferred credential model is managed identities, which have no static secret for the customer to hold or revoke; the cluster identity and the storage and directory service principals created at deployment are Entra ID objects whose access is removed by deleting the cluster or by removing the role assignments and enterprise application. However, HDInsight also supports and commonly requires static credentials: storage account keys or SAS tokens supplied in the cluster configuration, SSH credentials for cluster nodes, and, for ESP clusters, a domain service account password stored in the cluster configuration. These are not automatically rotated or revoked by the service, and deleting a cluster does not necessarily remove the service principals or role assignments it created. Revocation of static credentials is therefore a customer responsibility, performed through the Azure portal or ARM, Entra ID, and the storage account key rotation controls. HDInsight offers no credential lifecycle management, expiry, or revocation reporting of its own.",
+      "statement": "HDInsight clusters can be created with either a user-assigned managed identity or a service principal for the cluster's own access to dependent resources (storage, Log Analytics, Key Vault). Microsoft documents managed identities as the recommended option and states that service principal authentication for cluster storage access is being deprecated in favour of managed identities, so the preferred path avoids a static secret entirely. Where a service principal is used, the customer supplies the application ID and a client secret or certificate at cluster creation; HDInsight stores that credential in the cluster configuration and does not provide a rotation or revocation workflow of its own. Revoking the credential is done in Entra ID by the customer, after which the cluster loses access to the dependent resources. HDInsight does not automatically detect or clean up unused credentials, and there is no service-side inventory of which clusters hold which secrets, so revocation depends on the customer tracking cluster-to-credential mappings.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-linux-use-ssh-unix",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview-identity",
           "rel": "reference",
-          "title": "Use SSH with HDInsight"
+          "title": "Use managed identities in Azure HDInsight",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-managed-identities",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-storage-managed-identity",
           "rel": "reference",
-          "title": "Use managed identities in Azure HDInsight"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-storage-sharedaccesssignature-permissions",
-          "rel": "reference",
-          "title": "Restrict HDInsight access to data using shared access signatures"
+          "title": "Use managed identities for storage access",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -783,17 +822,19 @@
       "control-id": "ism-2148",
       "uuid": "c4dc50cf-49bc-4ba7-b9ad-24caaa9b9868",
       "status": "partial",
-      "statement": "HDInsight relies on Microsoft Entra ID for interactive and service-principal authentication, so revocation of refresh tokens and active sessions is performed in Entra ID (revoke sessions, or disable the account), not by HDInsight itself. HDInsight has no native mechanism to revoke the Kerberos tickets it has issued to cluster users, and no device-compliance or high-risk-sign-in evaluation of its own; conditional access policies that enforce device compliance or block risky sign-ins are evaluated by Entra ID at sign-in time and apply to HDInsight only insofar as the cluster is registered as an enterprise application and the customer scopes policies to it. Local cluster credentials (SSH keys, the cluster admin account, the storage account key the cluster uses) are outside Entra ID entirely and must be rotated manually. The service therefore supports the control only in combination with Entra ID policy and customer process.",
+      "statement": "HDInsight itself does not issue or revoke the authentication artefacts used for cluster access; Entra ID does, and Entra ID supports revoking refresh tokens and sign-in sessions for a user, which invalidates artefacts on the next token refresh. HDInsight does not evaluate device compliance or high-risk sign-in signals to cut off cluster access on its own; that requires Entra ID Conditional Access with device-compliance and risk conditions, which HDInsight can be placed behind because it supports Entra ID authentication for the cluster sign-in and for the Azure management plane. The gap is that HDInsight's local accounts (Ambari, Ranger, Zeppelin, SSH keys) are outside Entra ID entirely, so credential reset or revocation there is a manual cluster-side action and is not triggered by Entra ID events. Revocation is therefore achievable for Entra ID-backed access but not uniformly across all HDInsight access paths.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-configure-using-azure-adds",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Configure HDInsight with Entra Domain Services"
+          "title": "Microsoft Entra Conditional Access overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -804,17 +845,19 @@
       "control-id": "ism-2151",
       "uuid": "45ce92f0-7b9f-4b0b-b2cf-650fad7e284a",
       "status": "partial",
-      "statement": "HDInsight itself has no backup feature and no immutability mechanism of its own. Immutability has to come from the storage layer: the cluster's default Azure Data Lake Storage Gen2 or Blob Storage account can be configured with a time-based retention policy and legal hold, and with blob versioning, so that data written by HDInsight jobs cannot be altered or removed before the policy expires. That covers the data plane only. Cluster metadata, Ambari and Oozie configuration, and the operating system state of the head and worker nodes are not covered by any immutable store, because HDInsight does not produce a backup artefact for them. Immutability also has to be set on the account before or independently of the cluster, and a locked retention policy cannot be shortened, so retention must be decided up front.",
+      "statement": "HDInsight itself has no backup feature and no immutability mechanism of its own. Immutability has to come from the storage layer: the cluster's default storage account (ADLS Gen2 or Blob) can be configured with a time-based retention policy and legal hold, and with blob versioning, so that data written by HDInsight cannot be altered or removed until the retention period expires. That covers the data plane only. Cluster configuration, metastore contents, script actions, custom libraries and the cluster definition are not covered by any immutable store unless the customer separately writes them to an immutable container or keeps them in source control. Note also that HDInsight writes its own logs and outputs to the same account, so a retention policy applies to those too and can block cleanup. Treat this as partial: the mechanism exists for data, not for the service as a whole.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-use-blob-storage",
           "rel": "reference",
-          "title": "Azure HDInsight overview"
+          "title": "Use Azure storage with Azure HDInsight clusters",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -825,22 +868,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "cc32eb52-20a9-45a5-bb4c-774e59ccb72e",
       "status": "partial",
-      "statement": "HDInsight can emit cluster logs and metrics to a Log Analytics workspace through the diagnostic settings on the cluster resource, and the cluster's own log4j-based service logs (Ambari, Hadoop, Spark, Kafka, Hive and so on) can be forwarded to Azure Monitor via a script action that installs the Azure Monitor HTTP Data Collector API agent. Azure Monitor Log Analytics then provides workspace-level retention, immutable storage with locked retention policies, and export to a storage account with immutability policies, which addresses protection against modification and deletion. The gap is that this is not on by default and not uniform: the diagnostic settings cover control-plane and gateway/audit categories, while operating-system and application logs inside the cluster nodes depend on a customer-deployed script action and on the customer configuring the workspace, retention and immutability. Microsoft does not centrally collect guest OS logs for HDInsight on the customer's behalf, so the control is only partly satisfied by the service itself.",
+      "statement": "HDInsight emits cluster, Hadoop/YARN, Spark, Hive, Kafka and gateway logs, plus Azure Activity Log entries for control-plane changes, and these can be routed through diagnostic settings to a Log Analytics workspace, storage account or Event Hubs. Once in a workspace, immutable/soft-delete retention and table-level retention settings, plus Azure Monitor data export, give central collection and tamper resistance. The gap is coverage and completeness: HDInsight diagnostic settings do not capture every operating system and application event on the cluster nodes, guest-level telemetry needs the Azure Monitor Agent or a Log Analytics VM extension deployed by the customer, and audit logs for data-plane access inside services such as Hive metastore or Kafka topics are not produced natively. Retention beyond workspace limits requires customer-configured export. So the mechanism exists but the customer must assemble and verify it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-monitor-use-azure-monitor",
           "rel": "reference",
-          "title": "Use Azure Monitor logs to monitor HDInsight clusters"
+          "title": "Monitor Azure HDInsight using Azure Monitor",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/log-analytics-migration",
           "rel": "reference",
-          "title": "Migrate HDInsight clusters to Azure Monitor logs"
+          "title": "Migrate HDInsight cluster logs to Azure Monitor logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -851,32 +897,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "7f7b38ec-20c4-4693-91ef-ada1870b90e9",
       "status": "partial",
-      "statement": "Microsoft Defender for Cloud's optional Defender for Resource Manager and Defender for Servers plans, plus Defender for Cloud's security alerts and attack path analysis, can surface suspicious activity on the cluster's management plane and on the underlying VMs, and Microsoft Sentinel can ingest HDInsight and Azure Activity logs to run analytics rules and entity behaviour analytics. Entra ID Protection contributes risk detections for the cluster's managed identity and for interactive sign-ins to Ambari and the Enterprise Security Package gateway. However, HDInsight does not ship a native behavioural anomaly detection engine for Hadoop/Spark/Kafka workloads; detecting unexpected data-plane behaviour (for example unusual Hive queries or Kafka topic access) requires the customer to build custom Sentinel analytics or KQL detections over the forwarded service logs. Timeliness therefore depends on customer-authored rules and on the script-action log forwarding being in place, so the service supports but does not itself deliver the analysis.",
+      "statement": "HDInsight emits cluster, Hadoop/YARN, Spark, Hive, Kafka, Ambari and gateway logs plus Azure activity logs, and can forward them to a Log Analytics workspace via diagnostic settings or to a storage account. Detection of anomalous behaviour is not native to HDInsight itself: it depends on Microsoft Defender for Cloud (Defender for Cloud's anomaly detections for Azure resources, and optionally Defender for Servers on the cluster VMs), Microsoft Sentinel analytics rules and Microsoft Entra ID Protection risk detections being enabled and tuned by the customer. Activity log alert rules can flag control-plane operations such as cluster creation, scaling, script actions and deletion, but they are rule-based, not behavioural. Nothing in HDInsight analyses events for you, and there is no HDInsight-specific detection content; timeliness depends entirely on the customer's ingestion latency, analytics rule schedules and analyst response. Treat this as partial: the telemetry and forwarding options exist, the analysis layer is a separate service the customer must configure and operate.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-alerts",
           "rel": "reference",
-          "title": "What is Microsoft Defender for Cloud"
+          "title": "Activity log alerts",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-oms-log-analytics-tutorial",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-logging-overview",
           "rel": "reference",
-          "title": "Monitor HDInsight clusters with Azure Monitor logs"
+          "title": "Azure HDInsight logging overview",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/log-analytics-migration",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/monitor-hdinsight",
           "rel": "reference",
-          "title": "Migrate HDInsight monitoring to Azure Monitor logs"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
-          "rel": "reference",
-          "title": "What is Microsoft Sentinel"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/overview-identity-protection",
-          "rel": "reference",
-          "title": "What is Microsoft Entra ID Protection"
+          "title": "Monitor Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -888,17 +927,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "2e8f23bf-c5a9-48ed-9f78-b498959e762c",
       "status": "partial",
-      "statement": "Identity and credential access baselines can be built from Entra ID sign-in and audit logs for cluster users, service principals and managed identities, and from HDInsight's own Ambari and gateway audit logs, which record who submitted which job or query and when. Privileged access baselines can draw on Entra ID Privileged Identity Management and Azure Activity Log records of cluster create, scale, delete and script-action operations. Remote access baselines can draw on SSH session records where the customer enables SSH and on the cluster's network security group flow logs. HDInsight itself does not establish or maintain any baseline: it has no built-in behavioural profiling, no learned normal for job submission volume, query patterns or data access, and no anomaly scoring. All baselining is customer-built in Log Analytics or Sentinel, and is only as complete as the log categories the customer enables.",
+      "statement": "HDInsight does not establish or maintain behavioural baselines of identity, credential, privileged or remote access activity. What it does provide is the raw material: Entra ID sign-in and audit logs for cluster authentication (including Enterprise Security Package / ESP clusters joined to Entra Domain Services), Ambari and Knox gateway access logs, SSH and RDP access to cluster nodes, and Azure activity logs for control-plane operations. Baselines can be built on top of these in Microsoft Sentinel (for example user and entity behaviour analytics, or custom analytics rules with watchlists) or in Log Analytics, but the baseline definition, maintenance and drift review are customer work. Defender for Cloud's adaptive application controls and file integrity monitoring on the cluster VMs can contribute host-level baselining. There is no HDInsight feature that learns normal access patterns for the cluster, so this is partial rather than implemented.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-oms-log-analytics-tutorial",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-introduction",
           "rel": "reference",
-          "title": "Monitor HDInsight clusters with Azure Monitor logs"
+          "title": "Enterprise Security Package for HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/identify-threats-with-entity-behavior-analytics",
           "rel": "reference",
-          "title": "Azure HDInsight overview"
+          "title": "Microsoft Sentinel UEBA",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -909,17 +950,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "6dc68f11-f654-4b93-8a87-0d7ad5e33b64",
       "status": "partial",
-      "statement": "Detection effectiveness for HDInsight is evaluated and refined entirely through the surrounding platform. Sentinel provides analytics rule health, incident metrics, fusion and machine-learning-based detections, and threat intelligence ingestion via the Microsoft Defender Threat Intelligence and TAXII connectors, which can be matched against HDInsight network and identity telemetry. Defender for Cloud supplies continuously updated cloud-native detections for the underlying VMs and management plane. HDInsight contributes no detection content of its own, no service-specific threat intelligence feed, and no mechanism to test or tune detection coverage. Any sector-specific intelligence relevant to Hadoop, Spark or Kafka workloads must be sourced and mapped to HDInsight log schemas by the customer, and rule tuning is a customer responsibility with no vendor-provided effectiveness reporting for this service.",
+      "statement": "HDInsight itself offers no detection-effectiveness evaluation or refinement capability, and no threat intelligence integration. Evaluation and refinement happen in the detection services the customer layers on: Microsoft Sentinel provides analytics rule health, incident metrics, MITRE ATT&CK coverage mapping and threat intelligence connectors (including Microsoft Defender Threat Intelligence and TAXII feeds) that can be used to tune rules against current and sector-specific intelligence; Defender for Cloud provides secure score and regulatory compliance views. HDInsight's contribution is limited to ensuring the telemetry needed for that tuning is available and complete, via diagnostic settings to Log Analytics or Sentinel. Because the refinement loop, intelligence sourcing and periodic testing are entirely customer processes outside the service, this is partial. Note also that HDInsight's own log schema is not mapped to a threat-intelligence model, so any sector-specific detection content must be authored by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-logging-overview",
           "rel": "reference",
-          "title": "Microsoft Defender for Cloud introduction"
+          "title": "Azure HDInsight logging overview",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
           "rel": "reference",
-          "title": "Microsoft Sentinel overview"
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -930,22 +973,25 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "2fb9ebe8-9b8d-4882-8512-8ef642ca9a46",
       "status": "partial",
-      "statement": "HDInsight encrypts cluster storage at rest using Azure Storage service-side encryption, and the OS and data disks of cluster nodes are encrypted with platform-managed keys by default; customer-managed keys in Azure Key Vault can be applied to the disks and to attached storage accounts, and Key Vault Managed HSM can hold those keys. In transit, HDInsight supports TLS between clients and cluster gateways and between cluster nodes, and intra-cluster traffic can be encrypted. The gap is that HDInsight does not give a single, uniform, enforced encryption posture across every data path: some internal service-to-service channels and some storage access paths depend on how the cluster and its storage are configured, and the customer must verify each. HDInsight also does not expose an ASD-approved-algorithms setting; it relies on the underlying Azure platform's cryptographic implementations. Treat this as partial: the mechanisms exist but coverage and enforcement are configuration-dependent.",
+      "statement": "HDInsight encrypts cluster storage at rest by default using platform-managed keys, and supports customer-managed keys held in Azure Key Vault (including Key Vault Managed HSM for key material) for the storage accounts and disks backing a cluster. In transit, HDInsight supports TLS on the gateway and on intra-cluster traffic, with TLS 1.2 as the minimum configurable version. The gap is that the service does not let you select the cryptographic algorithms or modules used for data-at-rest encryption, and it does not offer an ASD-approved (ISM-listed) cryptographic evaluation for the platform. Encryption is therefore available and on by default, but demonstrating that only ASD-approved algorithms are in use depends on Microsoft's published FIPS 140-validated module claims and on customer configuration of TLS, not on a control inside HDInsight itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/disk-encryption",
           "rel": "reference",
-          "title": "Customer-managed key disk encryption for HDInsight"
+          "title": "Customer-managed key disk encryption for HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-create-linux-clusters-with-secure-transfer-accounts",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-linux-use-ssh-unix",
           "rel": "reference",
-          "title": "Secure transfer storage accounts for HDInsight"
+          "title": "HDInsight encryption in transit",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-linux-migrate-rest",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-azure-storage-encryption",
           "rel": "reference",
-          "title": "Migrate HDInsight to encryption at rest"
+          "title": "Azure Storage encryption for HDInsight",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -956,22 +1002,25 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "5b919ed5-a87c-402f-a289-80174d724193",
       "status": "partial",
-      "statement": "HDInsight is a managed cluster service whose data plane sits inside a customer-delegated virtual network subnet, so cross-domain traffic control is assembled from several Azure features rather than one HDInsight setting. Private endpoints (private link) on the storage, Key Vault and metastore dependencies keep cluster-to-data traffic on the Microsoft backbone and off the public internet; NSGs on the delegated subnet and on the private endpoint subnets restrict which addresses and ports may be reached; Azure Firewall in a hub, with forced tunnelling via a route table on the HDInsight subnet, gives a single inspected egress point for outbound cluster traffic. What HDInsight itself does not provide is inspection of the traffic it originates: it has no inline proxy or content-inspection capability, and the cluster's own service traffic to Azure management endpoints is not customer-inspectable. Verification is therefore limited to flow logging and firewall policy logs, not payload inspection.",
+      "statement": "HDInsight gives you several documented ways to constrain and inspect traffic crossing a security boundary, but none of them is on by default and none inspects application payloads natively. A cluster can be deployed with a virtual network injection and a private endpoint for cluster management traffic, so the management plane no longer traverses the public internet. Network security groups attached to the cluster subnets restrict inbound and outbound flows by port and address, and service tags or Azure Firewall can be used to allow only the platform endpoints HDInsight depends on. Outbound inspection is the weak point: HDInsight does not decrypt or verify application traffic itself, so inspection depends on routing egress through a firewall or NVA you operate, and on the customer's own verification of what is allowed. Intra-cluster traffic between nodes is not inspected by any HDInsight mechanism. Treat this as partial: the building blocks exist, but the control is only met once you design, deploy and monitor the boundary yourself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for Azure HDInsight"
+          "title": "Plan a virtual network for Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Use Private Link with HDInsight"
+          "title": "Use private endpoints with HDInsight",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-restrict-outbound-traffic",
           "rel": "reference",
-          "title": "Control outbound network traffic for HDInsight"
+          "title": "Configure outbound network traffic restrictions for HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -982,17 +1031,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "8628afbc-ebd9-4e6c-a5ce-36f4198b8fe8",
       "status": "partial",
-      "statement": "HDInsight does not provide a native backup or restore capability for clusters. Microsoft's documented position is that customers are responsible for their own backup arrangements, and that clusters should be treated as disposable and rebuilt from infrastructure as code. Data protection is achieved by keeping the data in an external ADLS Gen2 or Blob account with redundancy and soft delete, and by scripting cluster creation, script actions, metastore configuration and custom Ambari settings so a cluster can be recreated. Restore validation is a customer process: there is no built-in restore test, no restore point, and no way to recover a deleted cluster in place. Rebuilding is a redeploy, not a restore, and any state held only on cluster nodes or in a local Hive metastore is lost.",
+      "statement": "HDInsight does not provide a native backup or restore capability for clusters. Microsoft's documented position is that clusters are ephemeral: the supported recovery pattern is to keep data in external storage, keep cluster configuration and customisation in infrastructure as code, and rebuild the cluster rather than restore it. Restoration can therefore be proven by rehearsing a rebuild from templates and scripts, but there is no service-level restore test, no backup job history and no restore-point validation to point at. Data protection depends entirely on the storage account's redundancy, versioning and soft delete settings, and on any separate backup of the metastore databases. Anything held only on cluster nodes (local HDFS, node-level state) is not recoverable. This is partial: recovery is achievable by design, but the backup and validation evidence has to be built by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-business-continuity",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-high-availability-components",
           "rel": "reference",
-          "title": "HDInsight business continuity"
+          "title": "HDInsight high availability components",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-create-linux-clusters-arm-templates",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
           "rel": "reference",
-          "title": "Create HDInsight clusters using ARM templates"
+          "title": "What is Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1003,17 +1054,19 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "cc76f302-8c19-48d4-bd23-027a8a4a21c6",
       "status": "partial",
-      "statement": "HDInsight is a managed cluster service, so least privilege has to be assembled from several layers rather than one switch. Azure RBAC on the cluster resource supports built-in roles scoped to management group, subscription, resource group or the individual cluster, and custom role definitions can be written to narrow actions to specific HDInsight operations. Inside the cluster, Apache Ambari and the Enterprise Security Package with Apache Ranger provide separate authorisation for cluster operations and data access, and Ranger policies can be scoped per database, table and column. The gap is that no single mechanism enforces minimum access end to end: the customer must design the RBAC assignments, the Ranger or Ambari policies, and the storage-level data permissions together, and keep them aligned as roles change. HDInsight does not derive cluster-internal permissions from Azure RBAC, so an Azure role assignment alone does not restrict what a user can do inside the cluster.",
+      "statement": "HDInsight exposes several distinct access planes, and Azure RBAC only governs some of them. Cluster management operations (create, scale, delete, configure) are controlled by Azure RBAC roles such as HDInsight Contributor, HDInsight Cluster Operator and HDInsight on AKS roles, assignable at management group, subscription, resource group or individual cluster scope, so you can narrow who can administer the cluster. However, least privilege over the data and workloads inside the cluster is not delivered by Azure RBAC: access to HDFS, Hive, Kafka, Spark and the Ambari/management endpoints is governed by local cluster users, Apache Ranger policies, Enterprise Security Package with Entra Domain Services, and SSH/local OS accounts. A complete least-privilege outcome therefore requires RBAC for the control plane plus Ranger/ESP and network controls for the data plane, and is a customer configuration exercise rather than something the service enforces by default.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-manage",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-introduction",
           "rel": "reference",
-          "title": "Manage HDInsight clusters with Enterprise Security Package"
+          "title": "Enterprise Security Package for HDInsight",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-azure-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-operationalize-role-based-access-control",
           "rel": "reference",
-          "title": "Use Azure role-based access control in Azure HDInsight"
+          "title": "Operationalize role-based access control in HDInsight",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -1024,22 +1077,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "ba4e276c-de87-46a2-8fc1-ca943ced18aa",
       "status": "partial",
-      "statement": "HDInsight can be deployed into a customer-managed virtual network and subnet, which lets you place the cluster in a zone of your own design and control routing with user-defined routes, network security groups and Azure Firewall. HDInsight supports private endpoints (Private Link) for cluster management traffic and for storage and metastore dependencies, and public network access can be turned off on the cluster so the management endpoints are reachable only over private addresses. However, HDInsight does not itself enforce zone-to-zone policy: segmentation and the authorisation and monitoring of permitted paths depend on NSG rules, Azure Firewall policy, route tables and traffic analytics that you design and operate. HDInsight also requires outbound access to a documented set of Azure service tags and endpoints for provisioning and monitoring, so the outbound path set must be explicitly allowed rather than closed. Treat the control as met only once those customer-side controls are configured and monitored.",
+      "statement": "HDInsight can be deployed into a customer-managed virtual network, with cluster nodes placed in dedicated subnets and outbound traffic controlled by network security groups and user-defined routes. Inbound access can be restricted to private endpoints via Azure Private Link, and public network access can be disabled on the cluster so the management endpoints are reachable only from the private link. Azure Firewall can be used as a central egress point with FQDN-based rules for the HDInsight service tags and storage/ metastore dependencies. However, HDInsight requires outbound connectivity to a documented set of Azure service tags and to its own management plane, and the cluster subnets cannot be fully isolated from those paths; segmentation between zones is therefore achievable but the intra-cluster traffic between head and worker nodes is not separately zoneable. Monitoring of permitted paths relies on NSG flow logs and Azure Firewall logs, which are separate services the customer must enable and analyse.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Plan a virtual network for HDInsight"
+          "title": "Plan a virtual network for Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
           "rel": "reference",
-          "title": "Use Private Link with HDInsight"
+          "title": "Use Private Link with Azure HDInsight",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-restrict-outbound-traffic",
           "rel": "reference",
-          "title": "Restrict outbound traffic for HDInsight"
+          "title": "Control outbound traffic for Azure HDInsight",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1049,7 +1105,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "For Azure HDInsight, the Australian controls that bite from a cloud-service perspective are: ACSC ISM (governance, outsourcing, data location, access control, cryptography, event logging, patching, secure admin, media/backup, and continuous monitoring); Privacy Act 1988 APP 8 and APP 11 (cross-border disclosure and security of personal information in cluster storage and logs); APRA CPS 234 (if a regulated entity, including third-party and information-security capability obligations); and ASD's Essential Eight as a maturity lens for the cluster's OS and identity plane. HDInsight is a PaaS big-data service, so most controls split between what the platform supports (encryption at rest/in transit, Entra ID integration, private endpoints, audit logs to Log Analytics) and what the customer must configure and evidence. No live deployment is asserted here.",
+      "summary": "Azure HDInsight is a managed big-data platform (Hadoop, Spark, Kafka, Hive, HBase) that runs in a customer-owned VNet with customer-managed storage and metastores. From an Australian cloud-security perspective the applicable controls are: ACSC ISM (ISM-#### guidelines on data management, network, cryptography, access, monitoring, outsourcing and system hardening), the Privacy Act 1988 / APPs (OAIC) where personal information is processed, the Security of Critical Infrastructure Act 2018 (CISC) for relevant asset classes, APRA CPS 234 for financial entities, and ASD's cloud security guidance including IRAP assessment and the Hosting Certification Framework for government data. HDInsight can support many of these through VNet injection, private endpoints, encryption at host and in transit, Entra ID integration, and diagnostic logging to Log Analytics — but the organisation must configure and evidence them; the service alone does not satisfy any control.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1057,14 +1113,14 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
           "rel": "reference",
-          "title": "Azure HDInsight documentation"
+          "title": "Plan a virtual network for Azure HDInsight"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-australia-ism",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-oms-log-analytics-tutorial",
           "rel": "reference",
-          "title": "Azure compliance offering: ACSC ISM"
+          "title": "Monitor HDInsight with Azure Monitor logs"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
@@ -1072,24 +1128,19 @@
           "title": "OAIC Australian Privacy Principles"
         },
         {
-          "href": "https://www.apra.gov.au/prudential-standard-cps-234-information-security",
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-australia-ism",
           "rel": "reference",
-          "title": "APRA CPS 234"
+          "title": "Microsoft compliance offering: Australian ISM"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure HDInsight is a managed big-data platform that provisions Hadoop, Spark, Hive, Kafka, HBase and Storm clusters on demand, handling patching, scaling and cluster lifecycle so teams can run analytics without operating infrastructure. It integrates with Data Lake Storage, Synapse, Event Hubs and monitoring tools. Security rests on virtual network injection with private endpoints and restricted egress, Entra ID authentication with Kerberos/ESP, TLS in transit, encryption at rest with customer-managed keys, disk encryption, Azure Policy and Defender for Cloud. Gaps: no ISM evaluation, and controls depend on customer configuration, not the service by default.",
+      "summary": "Azure HDInsight is a managed big-data platform that provisions Hadoop, Spark, Hive, Kafka, HBase and Storm clusters on demand, handling patching, scaling and cluster lifecycle so teams can run analytics without operating nodes themselves. It integrates with Data Lake Storage, Entra ID, Key Vault and Monitor. Security options include virtual network injection with private endpoints and no public ingress, enterprise security package for Kerberos and Ranger authorisation, TLS in transit, disk encryption with customer-managed keys, and Entra ID-based access to storage. Note that HDInsight is being retired by Microsoft, so new ISM-aligned designs should target Fabric, Databricks or HDInsight on AKS instead.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/",
           "rel": "reference",
-          "title": "Azure HDInsight overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-security-overview",
-          "rel": "reference",
-          "title": "HDInsight enterprise security overview"
+          "title": "Azure HDInsight documentation"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-network-deployment",
@@ -1099,17 +1150,12 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-introduction",
           "rel": "reference",
-          "title": "Enterprise Security Package (domain-joined clusters)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/use-local-storage-encryption",
-          "rel": "reference",
-          "title": "Encryption in transit and at rest for HDInsight"
+          "title": "Enterprise Security Package for HDInsight"
         }
       ]
     },
     "service_levels": {
-      "summary": "HDInsight's SLA is a monthly availability commitment for the cluster (a percentage uptime guarantee for the service), not an RTO or RPO commitment. It gives no recovery-time or recovery-point figures, no cross-region failover guarantee, and no data-durability promise for customer data in storage or metastores. Availability is supported by zone-aware and multi-region deployment patterns you design; DR is your responsibility, using paired-region clusters, replicated ADLS/Blob storage and exported metastores. Treat the SLA as a credit-backed uptime target only, and derive RTO/RPO from your own architecture and testing.",
+      "summary": "HDInsight is covered by the Azure SLA for HDInsight, which commits to a monthly availability percentage for cluster creation and for the service itself; it is a service availability commitment, not a DR or data-protection guarantee. It says nothing about RTO or RPO, and no SLA covers data held in customer storage accounts, metastore databases or Hive warehouse data. Resilience depends on your design: zone-redundant clusters, paired-region deployment, replicated storage and externalised metastores. Treat the SLA as one input to availability planning only; RTO and RPO must be derived from your own architecture, backup and failover testing, and cannot be claimed from the SLA.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1117,9 +1163,9 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-business-continuity",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-high-availability-components",
           "rel": "reference",
-          "title": "HDInsight business continuity overview"
+          "title": "HDInsight high availability components"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-hdinsight",
@@ -1127,14 +1173,14 @@
           "title": "Reliability in Azure HDInsight"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-high-availability-case-study",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-business-continuity",
           "rel": "reference",
-          "title": "HDInsight high availability case study"
+          "title": "HDInsight business continuity"
         }
       ]
     },
     "cost_control": {
-      "summary": "HDInsight cost levers: (1) Delete clusters when idle — HDInsight has no stop/deallocate state; clusters bill per-minute while running, so deletion and redeployment from ARM/Bicep templates or script actions is the only true shutdown. (2) Autoscale on Spark/HBase/Interactive Query clusters — schedule-based or load-based scaling of worker nodes, with graceful decommission; head nodes and minimum worker count keep billing. (3) Right-size VM SKUs and use ephemeral OS disks. (4) Reserved instances and savings plans for predictable long-running clusters. (5) ESP clusters cost more (two head nodes plus domain services). Security implications: deletion destroys local HDFS data and cluster-local Kerberos principals, so persist data in ADLS Gen2 and keep metastores external; autoscale changes node count and must respect NSG/firewall rules and private endpoint DNS; scale-down can leave stale Kerberos tickets or cached credentials; ESP clusters need Entra Domain Services kept running, which is a separate cost. None of this proves a live deployment meets an ISM control.",
+      "summary": "HDInsight cost levers: (1) Delete clusters when idle — HDInsight has no stop/deallocate state; clusters bill per-minute while running, so deletion and redeployment from ARM/Bicep templates or script actions is the only true shutdown. (2) Autoscale (schedule-based and load-based) on Spark/Hadoop/Interactive Query clusters scales worker nodes in and out. (3) Choose ephemeral vs persistent clusters, use the HDInsight on AKS pool model, or right-size VM SKUs and use ESP only where needed. (4) Reserved instances and savings plans for steady clusters. Security implications: deletion removes the cluster's managed identity and any local data on attached disks, so audit logs must be exported to a storage account or Log Analytics first; autoscale changes node count, affecting NSG/firewall rules, private endpoint DNS and Entra ID-integrated Ranger policies; scale-to-zero is not supported, so a minimum worker count always remains billable and exposed.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-autoscale-clusters",
@@ -1152,34 +1198,44 @@
           "title": "Plan a virtual network for HDInsight"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/domain-joined/apache-domain-joined-configure-using-azure-adds",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/disk-encryption",
           "rel": "reference",
-          "title": "Enterprise Security Package configuration"
+          "title": "Customer-managed key disk encryption"
         }
       ]
     },
     "performance": {
-      "summary": "HDInsight performance tuning is mostly cluster-shape and workload-configuration choices: node size and count (including autoscale), VM series with local NVMe/SSD, disk type and managed-disk sizing for worker data disks, cluster type and version selection, and per-engine settings (Spark executors/cores/memory, Hive/Tez containers, Kafka partitions and broker disks, HBase regions and heap). Accelerators include ESP-free vs ESP trade-offs, private link, and storage choices (ADLS Gen2 vs WASB). Security implications: autoscale and larger nodes widen the attack surface and complicate logging baselines; ESP adds Kerberos/LDAP dependencies and latency; local disks and temp storage are not encrypted at rest by default; scaling out spreads logs across nodes, so centralised diagnostic settings and NSG/firewall rules must scale too. HDInsight is retiring, so validate against current support status.",
+      "summary": "HDInsight performance tuning is largely cluster-shape and workload-configuration work: choosing VM families and sizes (including compute-optimised and memory-optimised SKUs), scaling node counts manually or with autoscale, selecting the right cluster type (Spark, Hive/Interactive Query, HBase, Kafka, Hadoop), and tuning engine settings such as Spark executors/cores/memory, Hive LLAP and Tez container sizing, HBase region sizing and block cache, and Kafka partition counts and disk throughput. Storage choice matters: ADLS Gen2 or WASB with appropriately sized managed disks, plus acceleration features. Security implications centre on identity and network paths: managed identity and OAuth-based storage access, private endpoints and firewall restrictions, TLS and encryption settings, and the fact that tuning often requires broader data-plane or SSH access that should be constrained and audited.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-hadoop-optimize-hive-query",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview",
           "rel": "reference",
-          "title": "Optimize Hive queries in HDInsight"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/spark/apache-spark-perf",
-          "rel": "reference",
-          "title": "Optimize Apache Spark jobs in HDInsight"
+          "title": "Azure HDInsight overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-autoscale-clusters",
           "rel": "reference",
-          "title": "Automatically scale Azure HDInsight clusters"
+          "title": "Automatically scale HDInsight clusters"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-virtual-network-architecture",
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/spark/apache-spark-settings",
           "rel": "reference",
-          "title": "HDInsight virtual network architecture"
+          "title": "Apache Spark settings for HDInsight"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-plan-virtual-machine",
+          "rel": "reference",
+          "title": "Select VM sizes for HDInsight"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-use-managed-identities-azure-active-directory",
+          "rel": "reference",
+          "title": "Managed identities in HDInsight"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-private-link",
+          "rel": "reference",
+          "title": "Private Link / private endpoints for HDInsight"
         }
       ]
     }

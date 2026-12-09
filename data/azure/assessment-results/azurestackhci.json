@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:15:41Z",
+    "generated": "2026-12-09T11:19:34Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "76ee9c5b-c970-401d-8619-5ce6e99471f0",
-      "status": "not-supported",
-      "statement": "Azure Stack HCI has no native gateway or inspection point that decrypts and inspects TLS. The platform's own outbound channels to Azure (Arc, telemetry, update, backup) are TLS-encrypted and are not subject to inspection by the service; they can only be pinned to private endpoints so they do not traverse the internet. Azure Firewall Premium with TLS inspection is a separate Azure service that inspects traffic routed through an Azure virtual network, and it does not run on the HCI cluster or inspect traffic between HCI workloads. To decrypt and inspect TLS on the cluster, the customer must deploy their own inspection appliance or firewall virtual machine on the HCI SDN and route traffic through it, with certificates managed by the customer. That is a customer-built measure, not a capability of Azure Stack HCI.",
+      "status": "partial",
+      "statement": "Azure Firewall Premium provides TLS inspection: it presents a certificate to the client, decrypts the flow, applies application and URL rules, and re-encrypts to the destination. It requires a customer-managed CA certificate in Key Vault, the Premium SKU, and explicit enablement of TLS inspection in the policy, plus client trust of the inspection CA. This is relevant to Azure Stack HCI only for traffic that is actually routed through Azure Firewall — typically egress from the cluster to Azure or the internet via a secured hub or forced tunnelling. Traffic between workloads inside the cluster, and traffic on the customer's own LAN segments, does not traverse Azure Firewall and is not decrypted by any Azure Stack HCI native capability. There is no gateway TLS interception built into the platform. So the control can be met for the egress path only, and only where the customer has deliberately routed that path through Azure Firewall Premium.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-network",
-          "rel": "reference",
-          "title": "Azure Stack HCI network planning"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall Premium features",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
+          "rel": "reference",
+          "title": "TLS inspection with Azure Firewall Premium",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,17 +46,31 @@
       "control-id": "ism-0348",
       "uuid": "4aa8f4c8-bb89-4b3b-8c7b-bb020afad8de",
       "status": "partial",
-      "statement": "Azure Stack HCI is customer-operated infrastructure: the physical media are the organisation's own disks, so sanitisation processes and procedures are largely the customer's responsibility, not something the service performs for them. What the platform does provide is the technical means to execute those procedures and to evidence them. BitLocker volume encryption with Network Unlock or TPM protector allows cryptographic erasure by discarding the protector and re-provisioning the volume; Storage Spaces Direct lets an operator retire a drive and have its data evacuated and the drive reset before removal; Azure Arc-enabled servers and the Azure Monitor Agent can forward Windows event logs, including BitLocker and storage management events, to a Log Analytics workspace for retention. Azure Policy for Arc can audit encryption state across cluster nodes. None of this constitutes a documented sanitisation procedure, and the service does not generate a sanitisation certificate or disposal record. The organisation must author the procedure, define the evidence to be captured, and configure the log pipeline and retention itself.",
+      "statement": "Azure Stack HCI is customer-operated infrastructure: the cluster runs on hardware the organisation owns or leases, so sanitisation of the physical media is largely the organisation's own process rather than a provider service. What the platform does contribute is cryptographic erasure and deletion evidence. Storage Spaces Direct volumes can be encrypted with BitLocker, and Azure Stack HCI supports customer-managed keys held in Azure Key Vault or a managed HSM; destroying the key material renders the volume data unrecoverable without any per-disk wiping. Deletions of virtual machines, disks, volumes and storage accounts can be routed to a Log Analytics workspace through diagnostic settings and activity logs, giving a record of what was removed and when. Soft delete and purge protection on Key Vault, and immutability policies on any Azure storage used for exports, protect the audit trail itself. The platform does not generate a sanitisation certificate or enforce a wiping procedure for the physical drives, so the documented procedure, verification and retention of records remain customer responsibilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-security",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
           "rel": "reference",
-          "title": "Security baseline for Azure Stack HCI"
+          "title": "Azure Stack HCI VM management overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/virtual-machine-shielded-vm",
           "rel": "reference",
-          "title": "Azure Monitor Agent overview"
+          "title": "Azure Stack HCI security features",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
+          "rel": "reference",
+          "title": "Azure Key Vault soft-delete and purge protection",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -65,22 +81,25 @@
       "control-id": "ism-0400",
       "uuid": "b39b536f-7b1c-44a8-a3f3-c403001091cc",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the cluster itself is a customer-owned asset registered with Azure, and the isolation boundaries that separate environments are drawn by the surrounding Azure constructs rather than by the cluster. Separate subscriptions give the strongest boundary, since each subscription has its own resource providers, quotas, role assignments and Azure Arc registration; management groups only group subscriptions for policy and RBAC inheritance and do not partition data or identity; resource groups scope RBAC and policy but share the subscription's identity plane and network fabric. Virtual networks on the cluster (logical networks and network security groups) can separate workload traffic, but a single cluster shares its storage pool, compute and management plane, so a cluster hosting both production and non-production workloads is a shared-failure domain. The documented pattern is one cluster per environment tier, with separate subscriptions and Arc-connected identities per cluster. Nothing in the service enforces segregation; it must be designed and evidenced by the customer.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster itself is customer-owned infrastructure, and the Azure-side constructs that would separate environments are inherited from the surrounding Azure tenancy rather than provided by the HCI service. Separate subscriptions give the strongest boundary, since each cluster registers to a single subscription and resource group, and Azure RBAC, policy and cost scoping follow that boundary. Management groups and resource groups organise and constrain but do not by themselves prevent data or network paths crossing. Virtual networks on the cluster (Arc VM logical networks, or Network ATC intents) can be kept distinct per environment, but the cluster's physical fabric and storage are shared, so network separation is logical only. Azure Arc-enabled servers and Azure Local VMs can carry separate managed identities per environment. None of this is enforced by the service; segregation depends on the customer's landing-zone design and on-premises network and storage configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-cluster-deployment",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-azure-arc-vm-management",
           "rel": "reference",
-          "title": "Plan an Azure Stack HCI cluster deployment"
+          "title": "Azure Stack HCI Arc VM management",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-networking",
           "rel": "reference",
-          "title": "Azure Arc VM management on Azure Stack HCI"
+          "title": "Logical networks for Azure Local VMs",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/security-overview",
           "rel": "reference",
-          "title": "Azure resource management scope: management groups, subscriptions, resource groups"
+          "title": "Azure Arc-enabled servers security overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +110,19 @@
       "control-id": "ism-0430",
       "uuid": "dba7e66f-36a9-473a-a1fb-bd81a9f9d87b",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: each cluster is customer-owned hardware running its own on-premises control plane, registered with Azure Arc for management, billing and monitoring. Access to the Azure-side service can be withdrawn quickly by removing the cluster's Arc registration or by deleting the service principal and role assignments used for registration and management, and Entra ID account disablement or group-membership removal takes effect within minutes. However, none of these actions remove a person's access to the cluster itself. Local cluster accounts, Active Directory identities, and the on-premises management endpoints remain reachable regardless of Azure-side revocation, so the same-day removal requirement is only met for the Azure control plane. The customer must separately operate the cluster's own identity and access processes. Disabling public network access or rotating keys does not remove a user's access at all; it only blocks connectivity.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster's own management plane (Windows Admin Center, PowerShell, local cluster admin groups, local users) is customer-operated and is not gated by Azure sign-in, so disabling Azure access does not remove a departing administrator's ability to reach the cluster. What Azure does offer is control-plane access removal: removing or disabling the user's Entra ID account, removing their Azure RBAC role assignments on the cluster resource (Owner, Contributor, Azure Stack HCI Administrator, Reader), and removing their membership of Entra groups used for role assignment. Azure Policy deny assignments and resource locks do not remove access; they constrain what a still-authorised principal can do. Local cluster credentials, deployment user accounts, and Windows Admin Center gateway access must be removed separately by the customer, and the ISM same-day requirement therefore depends on a customer-run joiner/mover/leaver process covering both planes.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/deploy/register-with-azure",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-azure-rbac",
           "rel": "reference",
-          "title": "Register Azure Stack HCI with Azure"
+          "title": "Manage Azure RBAC for Azure Stack HCI",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-azure-registration",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-local-users-groups",
           "rel": "reference",
-          "title": "Manage Azure registration for Azure Stack HCI"
+          "title": "Manage local users and groups on Azure Stack HCI",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -112,17 +133,19 @@
       "control-id": "ism-0445",
       "uuid": "4f885067-e071-4b9e-93e0-884da414eda5",
       "status": "partial",
-      "statement": "Azure Stack HCI's control plane is Azure RBAC, and the built-in roles that matter for it are Owner, Contributor, Reader, plus service-specific roles such as Azure Stack HCI Administrator, Azure Stack HCI Device Management Role, Azure Connected Machine Resource Administrator, Key Vault Contributor and the Azure Arc roles used for registration. Owner and Contributor at subscription scope let a principal register clusters, deploy and delete cluster resources, change extensions and modify the Azure Arc-connected machine objects, so they are effectively privileged for the platform. Azure RBAC does not itself force a separate privileged identity: a single Entra ID account can hold both privileged and ordinary roles. Separation depends on the customer's identity governance (separate accounts, PIM eligibility, Conditional Access), which Azure supports but does not enforce for you. Local cluster identities (cluster admin, the deployment/LCM account, RDP to nodes) are outside Azure RBAC entirely.",
+      "statement": "Azure Stack HCI is administered through Azure RBAC, and the built-in roles that matter here are Owner, Contributor, Reader, plus the service-specific Azure Stack HCI Administrator, Azure Stack HCI Device Management Role, Azure Stack HCI Cluster Deployment Role and Azure Connected Machine Onboarding/Resource Administrator roles used for registration and Arc enrolment. Owner and Contributor at subscription scope let a principal change role assignments or deploy and delete clusters, so they are effectively privileged. Microsoft Entra ID can hold separate privileged accounts and Privileged Identity Management can make role activation time-bound and approval-gated, but nothing in Azure Stack HCI forces a person to use a dedicated privileged identity rather than their everyday account. The separation is a directory governance decision the customer must design and enforce; the service only consumes whatever identity is assigned the role.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-rbac",
           "rel": "reference",
-          "title": "Azure Stack HCI Azure RBAC roles"
+          "title": "Azure Stack HCI RBAC roles",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -133,17 +156,13 @@
       "control-id": "ism-1030",
       "uuid": "f6ab407d-053e-458c-80c1-739171330e14",
       "status": "not-supported",
-      "statement": "Azure Stack HCI provides no network intrusion detection or prevention capability of its own. Its network controls are segmentation and filtering constructs: software-defined networking with network security groups, micro-segmentation rules and default gateway configuration on the cluster, plus the host firewall. These enforce rules but do not inspect traffic for signatures or anomalies and do not generate NIDS/NIPS-style alerts. Microsoft's network inspection offerings, such as Defender for Cloud's agentless scanning or Azure Firewall Premium IDPS, apply to Azure virtual networks and Azure-routed traffic, not to traffic inside an on-premises Azure Stack HCI cluster. To meet this control an organisation must deploy a separate NIDS/NIPS appliance or virtual sensor inside its perimeter firewall and feed its logs to Sentinel; that is a third-party or customer-built component, not an Azure Stack HCI feature.",
+      "statement": "Azure Stack HCI does not provide a network intrusion detection or prevention system positioned inside the outer firewall. The platform offers network controls — Network ATC for intent-based host networking, software-defined networking with microsegmentation and security rules on the SDN virtual network, and Azure network security groups where Arc-enabled resources are involved — but these are packet-filtering and segmentation mechanisms, not signature- or behaviour-based NIDS/NIPS, and they do not generate intrusion alerts for traffic that breaches a firewall ruleset. Microsoft Defender for Cloud's network-layer protections are aimed at Azure PaaS and virtual network flow analysis, not at inspecting Stack HCI host or workload traffic. Meeting this control requires the customer to deploy a third-party NIDS/NIPS appliance or virtual sensor inside the perimeter and forward its alerts to Sentinel; the service itself cannot satisfy it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-software-defined-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-stack/hci/concepts/network-atc-overview",
           "rel": "reference",
-          "title": "Plan software defined networking for Azure Stack HCI"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
-          "rel": "reference",
-          "title": "Azure Firewall Premium features (IDPS)"
+          "title": "Network ATC overview",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -154,12 +173,19 @@
       "control-id": "ism-1139",
       "uuid": "b074dbd1-24f5-4568-87b3-2de5726fb2e0",
       "status": "partial",
-      "statement": "Azure Stack HCI supports TLS 1.2 and TLS 1.3 for management and workload traffic, and the customer can configure the cluster and its components to require the latest TLS version. However, the platform does not enforce a single minimum TLS version across all endpoints by default; the customer must configure TLS settings on the cluster nodes, on the Azure Arc agents, and on any workload services. The service can support the control but does not implement it without customer configuration.",
+      "statement": "Azure Stack HCI does not impose a single platform-wide minimum TLS version on all listeners. TLS settings are governed by the Windows Server components in the cluster (Schannel registry settings, IIS/HTTP.sys bindings, WinRM, and the Azure Arc/agent endpoints), and the operator can disable TLS 1.0 and 1.1 and require TLS 1.2 or 1.3 through those settings. Microsoft's own service endpoints used by the cluster (Arc, Azure Monitor, update services) are documented as requiring TLS 1.2 or later. Because the cluster's inbound management and workload endpoints are customer-controlled, the platform cannot guarantee that only the newest TLS version is offered; that must be enforced and audited by the customer. Hence partial rather than implemented.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
           "rel": "reference",
-          "title": "Azure Stack HCI security"
+          "title": "Azure Stack HCI security concepts",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings",
+          "rel": "reference",
+          "title": "TLS registry settings for Windows",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -170,17 +196,19 @@
       "control-id": "ism-1175",
       "uuid": "5734b2c8-08d5-44c0-8f04-8fd7550f768e",
       "status": "partial",
-      "statement": "Azure Stack HCI does not itself distinguish privileged accounts or block their internet access; privileged access to hosts is via local or AD accounts and the host's own firewall and routing decide what those sessions can reach. You can meet the intent through configuration: place host management traffic on a subnet with no default route to the internet, force egress through Azure Firewall with a deny rule for privileged user groups, and use Azure Bastion for administrative sessions so administrators never need direct internet-reachable RDP. Azure Policy and Defender for Cloud can flag internet-exposed management ports. The residual gap is that HCI hosts must reach Azure endpoints for Arc, registration and updates, and that traffic originates from the host rather than a named privileged user, so separating 'host service traffic' from 'privileged interactive traffic' relies on your firewall rules and on not granting interactive logon to the accounts used for those services.",
+      "statement": "Azure Stack HCI has no identity system of its own for privileged accounts; privileged access is Active Directory domain accounts and local administrators on the nodes, so preventing those accounts from reaching the internet is a network and policy problem you solve with the surrounding controls. The practical levers are: place management and privileged-access hosts on a dedicated VLAN or subnet with no default route to the internet, use Azure Firewall or an on-premises firewall to deny outbound from that segment, apply proxy configuration so that only approved endpoints are reachable, and use Azure Bastion or a privileged access workstation so administrators never browse from a privileged session. Azure Arc-enabled servers can carry Azure Policy guest configuration to enforce proxy and firewall settings on the hosts. The service itself does not detect or block a privileged account using a browser on a cluster node, and there is no native conditional access tie between an on-premises privileged account and internet egress. That gap must be closed by network egress control and by separating administrative accounts from accounts used for online services.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/firewall-requirements",
           "rel": "reference",
-          "title": "Azure Stack HCI firewall requirements"
+          "title": "Firewall requirements for Azure Stack HCI",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Firewall overview"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -191,12 +219,13 @@
       "control-id": "ism-1263",
       "uuid": "771c3e15-c9e9-4c2d-b71a-89970d893eda",
       "status": "partial",
-      "statement": "Azure Stack HCI does not define per-server-application privileged accounts. The service-specific roles it relies on (Azure Stack HCI Administrator, Azure Stack HCI Device Management Role, Azure Connected Machine Resource Administrator, Key Vault Contributor, Reader) are Azure RBAC roles scoped to the cluster resource, resource group or subscription, and are held by Entra ID identities, not by accounts tied to an individual application on a node. Where workloads run as Arc-enabled VMs or AKS on Azure Stack HCI, the guest operating systems and their application accounts are the customer's responsibility and are not governed by the HCI service. The provider gives you the role definitions and scoping primitives to create distinct administrative identities per cluster or per management function, but nothing in the service requires one account per server application.",
+      "statement": "Azure Stack HCI does not define per-application administrative accounts. Its administrative surface is Azure RBAC on the cluster resource (Azure Stack HCI Administrator, Device Management Role, Cluster Deployment Role, Contributor, Owner) plus local cluster roles such as Azure Stack HCI Local Administrator and the read-only operator role, and on-premises Active Directory identities used for the management endpoints. Distinct accounts can be assigned to distinct clusters or resource groups, which supports separating duties between server applications, but the service does not create or require a unique account per application and does not prevent one identity holding roles across many clusters. Achieving unique privileged accounts per server application is a customer identity-management practice layered on top of RBAC, not a capability the service enforces.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-rbac",
           "rel": "reference",
-          "title": "Azure Stack HCI role-based access control"
+          "title": "Azure Stack HCI RBAC roles",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -207,12 +236,19 @@
       "control-id": "ism-1369",
       "uuid": "f48b534c-ed92-481f-a47f-56af4db6f6e5",
       "status": "partial",
-      "statement": "Azure Stack HCI's TLS implementation supports AES-GCM cipher suites, and the customer can configure the cluster and its components to use AES-GCM for TLS connections. However, the platform does not enforce AES-GCM by default across all endpoints; the customer must configure cipher suite order and TLS settings on the cluster nodes and on any workload services. The service can support the control but does not implement it without customer configuration.",
+      "statement": "Cipher suite selection on Azure Stack HCI is a Windows Server/Schannel concern. The operator can use the documented cipher suite ordering and policy mechanisms to restrict negotiation to AES-GCM suites (for example the TLS_AES_*_GCM_* suites for TLS 1.3 and ECDHE_RSA/ECDSA_AES_*_GCM_* for TLS 1.2) and remove CBC and RC4 suites. Microsoft's Azure service endpoints used by the cluster support AES-GCM suites. However, the platform does not ship a default policy that guarantees AES-GCM only across every listener, and some legacy cluster components and third-party workloads may still negotiate other suites unless the operator applies and tests a policy. This is therefore partial: the capability is documented and configurable, but not enforced by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
           "rel": "reference",
-          "title": "Azure Stack HCI security"
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/windows-server/security/tls/manage-tls",
+          "rel": "reference",
+          "title": "Manage TLS cipher suites in Windows Server",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -223,17 +259,25 @@
       "control-id": "ism-1385",
       "uuid": "9ea8403a-0956-495e-89d1-6054aa94bd3c",
       "status": "partial",
-      "statement": "Azure Stack HCI has no dedicated out-of-band management plane that the service isolates for you. Administrative access to hosts is via local administrator or domain accounts over RDP/WinRM/PowerShell remoting, and the cluster's management endpoints sit on the same customer network you design. You can segregate administration by putting host management adapters and the Arc resource bridge on a dedicated management VLAN, restricting inbound to that VLAN with NSGs, and reaching hosts only through Azure Bastion or a jump host rather than from user networks or the internet. Windows Defender Firewall on each host can be scoped to the management subnet. The gap is that this is entirely customer configuration; the service does not ship a segregated management network, and the Azure portal/Arc control plane path is internet-facing unless you use private endpoints for Arc and the resource bridge.",
+      "statement": "The service gives you the building blocks but does not segregate administrative infrastructure by itself. On the host, Network ATC creates a dedicated management intent with its own VLAN and adapters, and the cluster's management endpoints (Windows Admin Center, failover cluster, Azure Arc resource bridge) can be placed on that management network. Administrative access to the hosts and to the Azure control plane should then be brokered rather than direct: Azure Bastion for RDP/SSH to management jump hosts, Azure Arc-enabled servers with just-in-time access or a privileged access workstation pattern, and Azure Arc private link scope so the outbound agent traffic to Azure does not traverse the internet. Azure Firewall or an on-premises firewall can restrict the management VLAN to only the Bastion subnet and the Arc endpoints. The gap is that none of this is enforced by Azure Stack HCI itself: there is no built-in administrative plane isolation, no mandatory jump host, and local administrator access on the nodes remains available to anyone with console or network reach. You must implement and monitor the segregation yourself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/host-network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/network-atc-overview",
           "rel": "reference",
-          "title": "Host network requirements"
+          "title": "Network ATC overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/private-link-security",
+          "rel": "reference",
+          "title": "Use private endpoints with Azure Arc-enabled servers",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -243,13 +287,20 @@
     {
       "control-id": "ism-1416",
       "uuid": "1bb211ae-5422-495f-b06a-447707ba5ba1",
-      "status": "implemented",
-      "statement": "Azure Stack HCI nodes run Windows Server with Windows Defender Firewall enabled by default on all profiles, and this is the host-based software firewall that restricts inbound and outbound connections. You control it through Group Policy, local policy, or PowerShell (Set-NetFirewallProfile, New-NetFirewallRule) applied across the cluster, and Microsoft documents the specific ports and endpoints HCI requires for cluster, live migration, storage and Arc connectivity, so you can build an approved rule set rather than opening broadly. Outbound filtering is available but defaults to allow, so restricting egress to an approved application and service list is a deliberate configuration task. Third-party host firewalls are also supported if you standardise on one. The mechanism exists natively; whether the rule set matches your approved list is a deployment question.",
+      "status": "partial",
+      "statement": "Azure Stack HCI runs Windows Server with Windows Defender Firewall enabled by default on the host operating system, and the platform's own documentation recommends keeping it on and opening only the ports the cluster, live migration, storage and management features require. You can manage host firewall rules at scale through Group Policy, Azure Policy guest configuration (Machine Configuration) on Arc-enabled servers, or Desired State Configuration. For virtual machines running on the cluster, the guest OS firewall is the customer's responsibility, and for the SDN layer, network security groups provide stateful filtering at the virtual NIC and subnet rather than a host-based software firewall. The limitation is that the service does not ship an organisation-approved application allowlist, does not enforce outbound filtering by default, and does not centrally audit firewall drift for you. Outbound restriction in particular needs you to author rules or use Windows Defender Firewall with Advanced Security connection security rules; the platform will not do it out of the box.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/firewall-requirements",
           "rel": "reference",
-          "title": "Azure Stack HCI firewall requirements"
+          "title": "Firewall requirements for Azure Stack HCI",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/machine-configuration/overview",
+          "rel": "reference",
+          "title": "Azure Machine Configuration overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -260,17 +311,25 @@
       "control-id": "ism-1431",
       "uuid": "e1a6a2e5-5283-46be-a7ca-b59a3cf68772",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the customer runs the cluster on their own hardware, so the capacity to absorb a volumetric attack is largely the customer's own network and ISP capacity, not Microsoft's. Microsoft documents DDoS Protection Standard (and IP Protection) for Azure-hosted workloads, but these do not extend to a customer-operated Stack HCI cluster's public ingress. For outbound calls the cluster makes to Azure services (Azure Arc, Azure Monitor, Azure Update Manager, Azure Backup, Key Vault), the customer controls throttling through the client-side rate limits and quotas of those services, and can front internal APIs with API Management or Application Gateway rate limiting. Cost exposure, notification thresholds, service shutdown thresholds, pre-approved response actions and upstream scrubbing arrangements must be negotiated in the customer's agreement and support plan; Microsoft's standard documentation does not set these out for Stack HCI. Treat as a discussion item with the account team and the customer's ISP.",
+      "statement": "Azure Stack HCI is a hybrid platform: the customer runs the cluster on their own hardware, so the capacity to absorb a volumetric attack is largely the customer's own network and bandwidth, not Microsoft's. Microsoft documents DDoS Protection Standard for Azure-hosted workloads and the platform's own protections for Azure control-plane endpoints, but for an on-premises HCI cluster the provider cannot commit to capacity, cost, notification thresholds or pre-approved actions. Those points must be negotiated in the organisation's agreement with Microsoft and with its upstream ISP, and recorded in the system security plan. Microsoft's published DDoS response strategy and DDoS Protection documentation give the discussion material for the Azure-side elements; the on-premises elements, including upstream traffic scrubbing arrangements, are the customer's to arrange. Nothing in the service itself enforces these agreements.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
           "rel": "reference",
-          "title": "Azure Stack HCI overview"
+          "title": "Azure Stack HCI security foundations",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-response-strategy",
+          "rel": "reference",
+          "title": "Azure DDoS Protection response strategy",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -281,17 +340,25 @@
       "control-id": "ism-1436",
       "uuid": "65c8803e-1966-4d6b-8b68-dfe796701329",
       "status": "partial",
-      "statement": "Segregation for a Stack HCI deployment is a design decision the customer implements, not something the service enforces. The platform provides the building blocks: software-defined networking with network security groups, micro-segmentation, isolated virtual networks and VLANs, and separate clusters or stretched-cluster sites, so internet-facing workloads can be placed on distinct network segments and infrastructure from internal-only workloads. Azure Arc-enabled servers and Azure Policy can be used to hold those segments to a baseline. However, because the cluster runs on customer-owned hardware and network, the actual separation of critical services from more heavily targeted ones, and the upstream filtering that protects them, depends on the customer's physical and network architecture and their ISP arrangements. Microsoft does not provide a documented, service-level segregation guarantee for Stack HCI.",
+      "statement": "Azure Stack HCI clusters are deployed on dedicated physical hardware in the customer's own datacentre or edge site, which naturally separates them from internet-facing Azure services. Within the cluster, Microsoft documents network segmentation options: stretched or local VLAN-based networks, network security groups applied to virtual machines and AKS workloads, microsegmentation with SDN, and default-deny on the management and storage networks. These let an operator place a cluster that hosts a high-profile workload on its own isolated network segment, separate from clusters or workloads more likely to be attacked. The service does not, however, decide or enforce that segregation for you; it is a design and configuration outcome, and the boundary with the internet and with other sites depends on the customer's routing and firewall design.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-network",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-host-networking",
           "rel": "reference",
-          "title": "Azure Stack HCI network planning"
+          "title": "Azure Stack HCI host networking",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/use-network-security-groups",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
           "rel": "reference",
-          "title": "Use network security groups in Azure Stack HCI"
+          "title": "Azure Stack HCI security foundations",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-network-security-groups",
+          "rel": "reference",
+          "title": "Manage network security groups in Azure Stack HCI",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -302,17 +369,25 @@
       "control-id": "ism-1508",
       "uuid": "91104688-f1f2-4590-80ac-9757423ab490",
       "status": "partial",
-      "statement": "Privileged access to the Azure control plane for an Azure Stack HCI cluster can be constrained with Azure RBAC: assign the narrowest built-in role (for example Azure Stack HCI Administrator or Azure Connected Machine Resource Administrator) at the lowest practical scope rather than Owner at subscription level, and use custom roles to remove actions such as role assignment writes or extension installation that a given administrator does not need. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and maximum activation duration, and access reviews can force periodic revalidation. The gap is the cluster's own privileged surface: local administrators, cluster administrators and the deployment user on the on-premises nodes are not governed by Azure RBAC, and PIM does not gate local logon. Those must be limited through local group membership, Active Directory or Entra ID-based local accounts and separate operational process.",
+      "statement": "Privileged access to the Azure-side resources of an Azure Stack HCI deployment (the Arc-enabled cluster resource, Arc VMs, extensions, Key Vault, Log Analytics, and the Azure Stack HCI Administrator role) can be tightly scoped with Azure RBAC at management group, subscription, resource group or resource level, and custom roles can be built that omit destructive actions such as delete or role assignment write. Privileged Identity Management can make these assignments eligible rather than permanent, with activation requiring justification, approval, MFA and a bounded duration, and PIM for Groups can cover the Entra ID groups used for cluster administration. The gap is the cluster's own privileged surface: local administrator credentials on the nodes, the local cluster role assignments, and the deployment user account are managed outside Azure RBAC, and PIM does not govern them. Those must be controlled separately, for example through a privileged access workstation, credential rotation and the cluster's local role model.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-cluster-local-users",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Manage local users and groups on Azure Stack HCI",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "rel": "reference",
+          "title": "Azure RBAC overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -323,22 +398,25 @@
       "control-id": "ism-1509",
       "uuid": "bd2dc1c9-2a5f-48fa-953c-a6f072ed61ba",
       "status": "partial",
-      "statement": "Privileged activity on the Azure Stack HCI cluster is logged locally in the Windows security event log and, for Azure-side role assignments and PIM activations, in Entra ID and Azure Activity logs. Centralisation is achieved by onboarding the cluster to Azure Arc and configuring the Azure Monitor Agent with a data collection rule to forward Security events (including the privileged logon and account management event IDs) to a Log Analytics workspace, and by exporting Entra sign-in and audit logs and Azure Activity logs to the same workspace. PIM activation events, including justification and approver decisions, appear in the Entra audit log. The gap is that this is configuration the customer must build and maintain: the service does not ship a default central log destination, and local privileged activity performed directly on cluster nodes (for example via console or local administrator) is only captured if the agent is healthy and the relevant audit subcategory is enabled. Coverage of every privileged event class is therefore a customer responsibility.",
+      "statement": "Privileged activity on Azure Stack HCI is logged in two places. Azure control-plane role assignments, PIM activations and resource operations are recorded in Entra ID audit and sign-in logs and in the Azure Activity Log, which can be routed to a Log Analytics workspace, storage account or event hub for central collection. On the cluster itself, privileged local actions (local administrator and emergency account use, PowerShell and command-line activity, role changes) are captured in the Windows security event log and can be forwarded to a central collector using Windows Event Forwarding or Azure Monitor Agent to a Log Analytics workspace. The gap is that the service does not itself deliver a single consolidated privileged-access log: the customer must configure diagnostic settings, agent-based collection and event forwarding, and must ensure the cluster's own logs are shipped off-box before they can be considered centrally logged.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/monitor-hci-single",
           "rel": "reference",
-          "title": "Monitor Azure Stack HCI clusters"
+          "title": "Monitor Azure Stack HCI clusters",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-rule-azure-monitor-agent",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/agents-overview",
           "rel": "reference",
-          "title": "Data collection rules in Azure Monitor"
+          "title": "Azure Monitor agents overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-use-audit-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "View and export PIM audit history"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -349,17 +427,19 @@
       "control-id": "ism-1511",
       "uuid": "24d4634c-8b0e-49e2-b8b2-2a868c628202",
       "status": "partial",
-      "statement": "Azure Stack HCI does not define retention or schedule policy itself; it supplies the infrastructure and the Azure control plane to apply policy. Documented options: Azure Backup policies set daily/weekly/monthly/yearly retention per workload, with soft delete (14 days default, configurable to 180) and immutable vault retention as a floor; Azure Storage lifecycle management and time-based retention on immutable containers govern exported backups; Azure Policy can audit and enforce backup configuration on Arc-connected resources. Business criticality mapping is a customer decision expressed through those policies. The gap: the cluster's own configuration and OS state are only retained if you export them via infrastructure as code or back them up with an agent, and nothing in Azure Stack HCI enforces a retention period on backups stored locally on cluster volumes.",
+      "statement": "Retention and schedule are set per backup policy in Azure Backup, so you can align frequency and retention to business criticality, and immutable vault storage enforces the retention floor. Azure Stack HCI also supports Azure Site Recovery for replication of HCI VMs to a secondary site or Azure, which supports continuity objectives. The gap: Azure Stack HCI does not classify data or derive retention from business criticality; that mapping is a customer governance activity. Backup of the cluster's own configuration and settings is not automatic, so settings retention depends on you exporting configuration and storing it under the same retention controls. Nothing in the service enforces that the chosen policy matches a documented business continuity requirement.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-policy-configure-backup",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-site-recovery",
           "rel": "reference",
-          "title": "Azure Policy for backup"
+          "title": "Protect Azure Stack HCI VMs with Azure Site Recovery",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
           "rel": "reference",
-          "title": "Soft delete for Azure Backup"
+          "title": "About Azure VM backups and policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -369,13 +449,26 @@
     {
       "control-id": "ism-1574",
       "uuid": "f42fab53-d161-48a7-994a-da06e9fef4d9",
-      "status": "not-applicable",
-      "statement": "This control concerns what is written into contractual arrangements with a service provider about portable data storage for backup, migration and decommissioning. Azure Stack HCI is not a hosted service holding the organisation's data on the organisation's behalf: the cluster runs on hardware the organisation owns or leases and controls, and the data resides on that hardware. There is no provider-side data store to contract over, and Microsoft's role is limited to licensing, support and the Azure control plane used for registration and monitoring. Contractual documentation of data portability is therefore a matter between the organisation and whoever supplies or hosts its hardware, and between the organisation and Microsoft under its licensing and support terms, not a capability of the service. The service does not produce, template or enforce such contractual terms, and no configuration setting in Azure Stack HCI bears on this requirement.",
+      "status": "partial",
+      "statement": "Azure Stack HCI is unusual in that the data plane sits on infrastructure the organisation controls, which materially reduces lock-in: virtual disks, volumes and backups are held locally and can be exported or copied without provider involvement. Azure Backup for Azure Stack HCI writes recovery points to a Recovery Services vault, and Azure Site Recovery and Azure Migrate can move workloads off the cluster, so migration and decommissioning paths exist. However, the contractual documentation of portable storage, backup and exit arrangements is a procurement and legal artefact, not a service capability. Microsoft's Product Terms, the Data Protection Addendum and the Azure Stack HCI support terms describe data handling and retention, but the organisation must confirm in its own agreement that backup formats, export methods and decommissioning data return are documented, and must record the local hardware and any Azure dependencies in that arrangement. The service supports the outcome; it does not itself satisfy the documentation requirement.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-backup-server-protection",
           "rel": "reference",
-          "title": "Azure Stack HCI overview"
+          "title": "Back up Azure Stack HCI with Azure Backup",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-site-recovery",
+          "rel": "reference",
+          "title": "Protect Azure Stack HCI VMs with Azure Site Recovery",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://www.microsoft.com/licensing/terms/product/ForallOnlineServices/EAEAS",
+          "rel": "reference",
+          "title": "Microsoft Product Terms",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -386,17 +479,19 @@
       "control-id": "ism-1579",
       "uuid": "d12e9ec8-2a48-46c5-9888-5bb713aadcf5",
       "status": "partial",
-      "statement": "Azure Stack HCI capacity is bounded by the physical nodes you own, so the provider cannot add capacity in response to demand the way a hyperscale service can. Scaling is a customer action: add nodes to the cluster, or use Azure Arc-enabled VM management and Azure Stack HCI cluster scaling guidance to expand. Within the cluster, Azure Stack HCI does not provide autoscale rules for virtual machines; autoscaling of workloads is achieved with the workload platform (for example Virtual Machine Scale Sets or AKS on Azure Stack HCI, or Azure Arc-enabled services) rather than the HCI platform itself. Capacity planning should therefore treat the cluster's headroom as fixed and verify it against peak demand. Testing: run load tests against representative workloads, record headroom at peak, and rehearse adding a node or migrating workloads to confirm the documented scale-out path works within your change windows.",
+      "statement": "Azure Stack HCI does not autoscale. Capacity is fixed by the physical nodes and drives the customer procures, and there is no zone- or region-based elastic pool to draw on. Azure Monitor and the Azure Arc-enabled cluster insights do report cluster capacity, per-volume and per-node utilisation, and can raise alerts when thresholds are crossed, which supports capacity planning and gives evidence of headroom. Dynamic scale-out in response to demand spikes is not a documented capability of the service; the customer must plan capacity against peak load and provision ahead of time, or place burst workloads in Azure where autoscale exists. Verification is therefore by capacity review and alert testing rather than by exercising an autoscale rule.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-volumes",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/monitor-cluster",
           "rel": "reference",
-          "title": "Plan volumes"
+          "title": "Monitor Azure Stack HCI clusters",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/scale-cluster",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Scaling an Azure Stack HCI cluster"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -407,17 +502,19 @@
       "control-id": "ism-1580",
       "uuid": "caf784f7-64d9-45fd-b642-7b0cdbce36ce",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the cluster you run is your own hardware, typically in one or two sites, and Azure does not place it across Azure availability zones. High availability comes from the cluster itself — Storage Spaces Direct keeps two or three copies of data across nodes, and with a stretched cluster across two sites plus a site-aware quorum witness, workloads and storage can fail over automatically between sites. That is site-level redundancy you design and operate, not automatic transition between Azure availability zones. Azure Stack HCI does not offer zone-redundant or geo-redundant replicas as a service feature; cross-region resilience requires a separate design such as Azure Site Recovery or workload-level replication. Testing: run planned and unplanned node and site failover in a non-production cluster, power off nodes or a site, and confirm VMs and volumes come back within the recovery objectives you set.",
+      "statement": "Azure Stack HCI is a hybrid platform: each cluster is a discrete set of on-premises or edge servers, and Azure does not place it across Azure availability zones or paired regions. Resilience inside a cluster comes from Storage Spaces Direct, which keeps multiple copies of data across the nodes and can tolerate node loss, and from Failover Clustering with Cluster-Aware Updating and preferred-site settings for stretched two-site clusters. Stretched clusters can be configured with a site as the preferred location and automatic failover to the second site, which is the closest analogue to zone transition, but the failure domains are customer-defined sites, not Azure zones. There are no zone-redundant or geo-redundant replicas of the cluster itself. Cross-site continuity for workloads depends on the workloads' own replication (for example Hyper-V Replica, Storage Replica, or Azure Site Recovery).",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/failover-cluster-instance",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/failover-clustering",
           "rel": "reference",
-          "title": "Cluster and storage resiliency"
+          "title": "Failover clustering in Azure Stack HCI",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/stretched-clusters",
           "rel": "reference",
-          "title": "Stretched clusters for Azure Stack HCI"
+          "title": "Stretched clusters in Azure Stack HCI",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -427,18 +524,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "d4a21add-37da-4fde-a6d6-cbf0b628ce50",
-      "status": "implemented",
-      "statement": "Azure Stack HCI clusters are connected to Azure and emit metrics and logs to Azure Monitor through the Azure Monitor agent and the cluster's built-in telemetry. Health, capacity and availability signals — node and volume health, storage capacity and usage, cluster performance counters, and health alerts from the cluster's Health Service — can be collected and surfaced in Azure Monitor, where alert rules and action groups notify operators in near real time. Azure Monitor alerts on capacity thresholds (for example volume free space or memory pressure) are configured by the customer, and the cluster's Health Service faults can be forwarded to Azure Monitor. This supports continuous monitoring of the cluster's capacity and availability; monitoring of the applications running on it depends on the workload's own instrumentation. Testing: deliberately fill a volume or stop a node in a test cluster and confirm the expected alert fires and reaches the configured action group.",
+      "status": "partial",
+      "statement": "Azure Stack HCI clusters are Arc-connected and emit metrics and logs to Azure Monitor, including cluster, node, volume and virtual machine health, plus the cluster insights assessment that flags capacity and configuration issues. Metric alert rules and log search alert rules can be configured on those signals, with action groups for notification and automation, and alert processing rules for routing. This gives continuous near-real-time monitoring of capacity and availability, subject to the cluster's outbound connectivity to Azure; if the connection is lost, telemetry is buffered locally and monitoring is not real-time until it resumes. Local monitoring through Windows Admin Center or System Center Operations Manager can cover that gap. Verification: deliberately fill a volume or stop a node in a test window and confirm the expected alert fires and reaches the action group.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/monitor-cluster",
           "rel": "reference",
-          "title": "Monitor Azure Stack HCI with Azure Monitor"
+          "title": "Monitor Azure Stack HCI clusters",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-create-metric-alert-rule",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Create a metric alert rule",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -449,22 +548,25 @@
       "control-id": "ism-1586",
       "uuid": "88c5441c-54b9-413b-9caf-90aa4c6cdcae",
       "status": "partial",
-      "statement": "Azure Stack HCI can emit diagnostic and audit records that show data movement, but it does not produce a purpose-built log of every import and export. Options include diagnostic settings on the cluster resource and on Arc-enabled servers sending to a Log Analytics workspace or storage account, Azure Monitor Agent with data collection rules, storage account logging for backup and diagnostic containers, Azure Backup reports, and Azure Activity Log for control-plane operations such as extension and update deployments. Arc-enabled servers also log hybrid connectivity and guest configuration activity. None of these natively enumerate file-level or record-level imports and exports from workloads running on the cluster; that requires the customer to enable workload-level auditing (for example Windows event forwarding, SMB auditing, or application logs) and to build the correlation and retention. Log Analytics workspace retention and immutable storage with legal hold or WORM policies can support retention of whatever is collected.",
+      "statement": "Azure Stack HCI can emit diagnostic and activity logs to a Log Analytics workspace via the Azure Monitor agent and Arc-enabled data collection, and Azure Firewall and NSG flow logs can record permitted and denied flows on the egress path. Azure Storage diagnostic settings and storage account logging can record access to any storage used for data staging. These give the raw material for a transfer record, but none of them is a data transfer log in the ISM sense: they record network flows and resource operations, not the content or volume of imports and exports. There is no native data loss prevention or content-aware export accounting in Azure Stack HCI, and no built-in report of what data left the cluster. Producing a genuine import/export record requires the customer to build queries, retention and review processes on top of the collected logs, and to cover paths the platform cannot see, such as local USB or console transfers.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-rule-overview",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-monitor",
           "rel": "reference",
-          "title": "Data collection rules in Azure Monitor"
+          "title": "Monitor Azure Stack HCI with Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-stack/hci/manage/monitor-hci-single",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Monitor Azure Stack HCI with Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-reports-new",
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview",
           "rel": "reference",
-          "title": "Azure Backup reports"
+          "title": "NSG flow logs overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -475,17 +577,19 @@
       "control-id": "ism-1591",
       "uuid": "8628b813-0247-42e6-873e-4bdd6d827abd",
       "status": "partial",
-      "statement": "For malicious activity detected in the Azure control plane, the fastest levers are disabling the Entra ID account, removing its role assignments, or revoking its sign-in sessions, all of which take effect within minutes. Deleting the cluster's Arc service principal or unregistering the cluster cuts off all Azure-side management of that cluster at once, which is a blunt but effective containment step. The limit is the same as for ism-0430: the cluster's local and Active Directory-based administrative paths are outside Azure's reach, so an insider with on-premises credentials retains access until the customer acts on the cluster directly. Azure Policy deny assignments can block new non-compliant deployments but do not suspend an existing user's access, and key rotation only invalidates the specific credential used, not the identity behind it.",
+      "statement": "For suspected malicious activity, the fastest Azure-side levers are: disable the Entra ID account (blocks new token issuance), revoke the user's refresh tokens and sign-in sessions, and remove their Azure RBAC role assignments on the cluster resource. Azure Policy deny assignments can block specific operations but are not an access-removal mechanism and take effect only on new requests. None of these reach the cluster's local accounts, local administrator groups, or an existing Windows Admin Center session, and an already-issued access token remains valid until it expires (typically up to an hour) unless the session is explicitly revoked. Rapid containment therefore requires the customer to also disable or remove local cluster accounts and reset local credentials, and to have a documented break-glass and incident procedure. Azure Stack HCI does not provide a single control that suspends all access to the cluster on detection.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-azure-rbac",
           "rel": "reference",
-          "title": "Azure deny assignments"
+          "title": "Manage Azure RBAC for Azure Stack HCI",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -496,22 +600,25 @@
       "control-id": "ism-1610",
       "uuid": "289c00d7-8afb-4e4e-8ae6-59b88295c14d",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the cluster's own management endpoints (Windows Admin Center, PowerShell remoting, the local privileged accounts created at deployment) are customer-operated, so the break-glass path for the cluster itself is something the organisation designs, documents and tests. Microsoft documents emergency access for the Azure-side control plane through Entra ID break-glass accounts and, for Azure RBAC roles, PIM emergency activation with a permanently eligible or permanently assigned account excluded from approval and MFA-dependent flows. Azure Stack HCI's Azure Arc connection, Azure Monitor/Log Analytics agents and Azure portal management all depend on that Entra tenant, so a tenant-level lockout is a real availability risk that the documented break-glass pattern addresses. What the service does not provide is a test harness or evidence record: rehearsing the emergency path, capturing the result and re-testing after infrastructure change (cluster upgrades, Arc re-registration, tenant or CA policy changes) remains a customer process. Treat the control as partly supported by documented provider options and partly by customer procedure.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster runs on customer-owned hardware, and emergency access spans two planes. For the Azure control plane, Microsoft Entra ID supports break-glass accounts (permanently assigned, cloud-only, excluded from Conditional Access and PIM), and Entra ID Privileged Identity Management can be configured so that a designated emergency account is eligible for a highly privileged role with a short activation window and no approval, giving an auditable activation path. For the on-premises cluster, emergency access is the local emergency management account created at deployment, plus the ability to reset the Azure Arc connection and re-register the cluster if the Azure link is lost. Microsoft documents these mechanisms, but the ISM requirement to document and periodically test the procedure is a customer process obligation; the service supplies the capability, not the tested runbook. Note also that break-glass accounts bypass Conditional Access by design, so their credentials must be held and monitored separately.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-integration",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/deploy/deployment-local-identity-with-key-vault",
           "rel": "reference",
-          "title": "Azure Arc integration for Azure Stack HCI"
+          "title": "Deploy Azure Stack HCI with local identity",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-cluster-local-users",
           "rel": "reference",
-          "title": "Activate PIM roles"
+          "title": "Manage cluster local users on Azure Stack HCI",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -522,17 +629,19 @@
       "control-id": "ism-1649",
       "uuid": "594cdff4-16cf-4f96-a416-4a2b119e2b72",
       "status": "partial",
-      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including the roles used to administer an Azure Stack HCI cluster. An administrator can be made eligible for Azure Stack HCI Administrator or a custom role, then activate for a bounded window with MFA, justification, optional approval and notification; permanent active assignments can be prohibited by policy and access reviews scheduled. This covers the Azure resource plane only. There is no PIM-equivalent for the cluster's local administrator, deployment account or cluster admin rights on the nodes, and no just-in-time elevation mechanism is built into the Azure Stack HCI operating system itself; those require separate privileged access workstation, jump host or local tooling arrangements. JIT administration of the cluster is therefore only partly supported by the service.",
+      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles on Azure Stack HCI resources: assignments can be made eligible with a maximum activation duration, mandatory justification, ticket information, approver workflow, and MFA or authentication context on activation, and PIM audit history records each activation. PIM for Groups extends this to the Entra ID groups used for cluster administration. This covers the Azure control plane only. The cluster's local administrative accounts and local cluster roles have no PIM integration; just-in-time access there depends on customer-built processes such as on-demand credential retrieval from a vault, time-bound local accounts, or a privileged access workstation. The service therefore supports JIT for the Azure-side administration but not for the on-premises privileged surface.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
-          "rel": "reference",
-          "title": "Steps to assign an Azure role"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "What is Privileged Identity Management",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
+          "rel": "reference",
+          "title": "Activate PIM role assignments",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -543,17 +652,19 @@
       "control-id": "ism-1689",
       "uuid": "c5373d22-13c4-4b9a-b8fc-4a8c725aecb3",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid service: the cluster nodes are customer-owned Windows Server machines, and privileged access to them is through local administrator, cluster administrator and the lifecycle-management (deployment) account, plus RDP or console. The Azure service does not mediate or restrict those logons, so it cannot prevent a privileged account from being used on an unprivileged operating environment. What Azure does offer is adjacent: Entra ID sign-in to Arc-enabled servers with role-based eligibility, Conditional Access and PIM can gate interactive access to the Arc agent, and Azure Policy can audit local group membership via guest configuration. Those measures cover the Arc-connected management path, not the operating system logon itself, so the control remains a customer configuration and monitoring obligation.",
+      "statement": "Azure Stack HCI administration is performed from Azure and from management endpoints on the cluster, and the service does not itself restrict which accounts may sign in to unprivileged environments. Conditional Access in Microsoft Entra ID can block privileged accounts from non-compliant or unmanaged devices and from ordinary workloads, and PIM can require privileged roles to be activated only in a privileged session, but these are tenant-level controls the customer configures. The cluster's own local administrator accounts are outside the scope of this control, and the service provides no mechanism that ties a privileged Azure identity to a privileged-only operating environment. Without Conditional Access policy design, a privileged account can be used to sign in anywhere in the tenant.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-cluster-security",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Azure Stack HCI security baseline"
+          "title": "Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/security-overview",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Azure Arc-enabled servers security overview"
+          "title": "Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -564,17 +675,19 @@
       "control-id": "ism-1707",
       "uuid": "1ce36450-43ac-4c21-b425-1d09ac501e82",
       "status": "partial",
-      "statement": "Azure Stack HCI has no backup role separation of its own. Where backups land in Azure Backup, the documented mechanism is resource guard: a separate subscription or resource group holding a resource guard object, with the vault's critical operations (disabling soft delete, removing protection, purging) gated behind Multi-User Authorization, requiring approval from members of a different security group than the vault administrators. Combined with immutable vault and locked policies, this stops even vault owners from altering backups. The gap: this only applies to backups stored in Azure Backup. Backups held on the cluster's own volumes, CSV shares or SMB targets are governed solely by Active Directory and local administrator rights, and a cluster administrator can delete them. Azure Stack HCI provides no native separation between backup administrators and other privileged accounts for on-premises backup data.",
+      "statement": "Where backups land in an Azure Backup recovery services vault, multi-user authorisation (MUA) with a resource guard held in a separate subscription or tenant prevents a backup administrator from disabling protection, deleting data or removing retention without approval from a second privileged identity. Immutable vault storage and purge protection further block destructive operations regardless of role. The gap: this only applies to vault-hosted backups. Backups held on storage you administer, such as a local MABS/DPM disk or a share on the HCI cluster, are protected only by RBAC and resource locks, which a sufficiently privileged operator can remove. Resource locks on the cluster or its resource group stop accidental deletion but not a determined administrator, and they do not cover backup data stored outside Azure.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-manager-rbac-custom-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Azure Backup RBAC"
+          "title": "Lock your Azure resources to protect them",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
           "rel": "reference",
-          "title": "Multi-user authorization with Resource Guard"
+          "title": "Multi-user authorisation for Azure Backup",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -585,17 +698,25 @@
       "control-id": "ism-1735",
       "uuid": "08e97496-a670-47c4-b03f-222cc3d21c76",
       "status": "partial",
-      "statement": "Azure Stack HCI has no native destruction capability and no way to attest that a drive was physically destroyed. Where cryptographic erasure is not achievable, for example a failed drive that cannot be powered to clear its keys, the organisation must physically destroy the media through its own disposal process, and the service offers no workflow, certificate or audit trail for that step. The platform does support the surrounding evidence: drive serial numbers and health are exposed through the cluster and can be collected via Arc and Log Analytics, and Storage Spaces Direct removal events are logged, so an operator can build a record linking a specific serial number to a disposal action. Azure Monitor can retain those records for the period the organisation sets. This is a customer-built process using platform telemetry, not a service feature, and the destruction step itself sits entirely outside Azure Stack HCI.",
+      "statement": "Where a drive in an Azure Stack HCI cluster fails sanitisation, the platform gives no destruction workflow of its own; physical destruction is a datacentre or hardware-vendor activity the organisation must contract and record. The service does support the cryptographic alternative: with BitLocker volume encryption and customer-managed keys in Key Vault or managed HSM, deleting the key permanently makes the residual data on a failed or retired drive unreadable, which is the practical route when a drive cannot be wiped in place. Key Vault soft delete and purge protection must be configured deliberately so that key deletion is recoverable during normal operations yet can be made permanent at decommissioning; purge protection prevents premature or malicious purging but also means a key cannot be purged until its retention period expires, so plan the timeline. Immutability policies on the storage account holding destruction records keep those records from being altered. The service does not itself certify destruction or track hardware serial numbers through to a destruction certificate.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/use-tagging-to-assign-drive-labels",
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
           "rel": "reference",
-          "title": "Assign drive labels in Azure Stack HCI"
+          "title": "Azure Key Vault soft-delete and purge protection",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/keys/about-keys",
           "rel": "reference",
-          "title": "Log data retention and archive in Azure Monitor"
+          "title": "About Azure Key Vault keys",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -606,12 +727,19 @@
       "control-id": "ism-1781",
       "uuid": "8fc359b9-cba7-4d92-a0eb-e37fbc194df7",
       "status": "partial",
-      "statement": "Azure Stack HCI encrypts data in transit between cluster nodes and to Azure services using TLS, and the customer can configure the cluster and its components to use ASD-approved cryptography. However, the platform does not enforce encryption of all data communicated over network infrastructure by default; the customer must configure TLS settings, network security groups, and workload encryption. The service can support the control but does not implement it without customer configuration.",
+      "statement": "Azure Stack HCI provides several mechanisms for encrypting data on the wire: SMB encryption and SMB signing for storage and cluster traffic, IPsec support through the host networking stack and Network Security Groups for the Arc-enabled management plane, and TLS for management and workload endpoints. Live Migration can be configured to use Kerberos or certificate-based encryption. These are all opt-in or per-workload settings rather than a blanket encryption of all network infrastructure. Traffic between cluster nodes on the customer's own network segments, and any unencrypted workload protocols, remain the operator's responsibility. The service therefore supports the control but does not by itself ensure all data crossing network infrastructure is encrypted with ASD-approved cryptography; that requires the customer to enable and verify each path.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
           "rel": "reference",
-          "title": "Azure Stack HCI security"
+          "title": "Azure Stack HCI security concepts",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security",
+          "rel": "reference",
+          "title": "SMB security enhancements",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -622,17 +750,19 @@
       "control-id": "ism-1852",
       "uuid": "3faf884d-2b0a-4255-9a7e-e6cf64566af9",
       "status": "partial",
-      "statement": "For non-privileged users, Azure RBAC supports read-only and narrowly scoped roles such as Reader and Monitoring Reader assigned at resource group or individual cluster resource scope, so operators and auditors can see cluster health, updates and Arc resources without holding write permissions. Custom roles can be defined to expose only specific read actions, and Azure Policy can restrict which roles may be assigned. The limitation is that Azure Stack HCI has no meaningful unprivileged end-user plane in the Azure portal: the cluster's workloads (virtual machines, AKS clusters, storage volumes) are consumed through Hyper-V, the guest operating systems and on-premises networking, and access to those is controlled by local and Active Directory permissions, not Azure RBAC. Least privilege for those users must be implemented in the guest and local layers.",
+      "statement": "Unprivileged access to the Azure resource objects of an Azure Stack HCI deployment can be limited with Azure RBAC: the Reader and Monitoring Reader roles at resource group or resource scope give visibility without change rights, and custom roles can be defined that expose only specific read actions or data actions, for example read access to Arc VM status or to a Key Vault secret. Access reviews and PIM can keep such assignments time-bound. What Azure RBAC does not cover is unprivileged access inside the cluster itself: read-only access to the cluster's management endpoints, to Hyper-V Manager or Windows Admin Center views, and to the guest operating systems of Arc VMs and workloads. Those are governed by the cluster's local role assignments, Active Directory groups and the guest OS, so the control is only partly met by the Azure service alone.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
           "rel": "reference",
-          "title": "What is Azure role-based access control"
+          "title": "Steps to assign an Azure role",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -643,17 +773,19 @@
       "control-id": "ism-2124",
       "uuid": "b5f632dc-405a-49d9-9036-f708a8b52e34",
       "status": "partial",
-      "statement": "Azure Stack HCI's remote management paths are the Azure portal, Azure CLI/PowerShell through ARM, Windows Admin Center, and PowerShell remoting or RDP to cluster nodes. Microsoft documents network requirements (outbound 443 to Azure endpoints, optional ExpressRoute or private endpoints) and supports restricting inbound management with network security groups, Azure Firewall, and on-premises firewalls, plus just-in-time access and privileged access workstations for the management hosts. However, the service itself does not enforce approved source addresses or time windows for administrative access to the cluster: the Azure control plane accepts authenticated requests from any address unless the customer adds conditional access, NSG or firewall rules, and on-premises node access is governed by the customer's network and identity controls. Restricting provider access to approved tools, addresses and windows is therefore a customer-built configuration, not a service capability.",
+      "statement": "Azure Stack HCI's support and diagnostic paths are the relevant provider access. Microsoft support access to a cluster is not a standing remote session: the customer initiates it, and diagnostic data is uploaded to Microsoft through the cluster's telemetry and support log collection features, which the customer can configure and which can be limited or disabled. Remote support sessions, where used, are brokered through the customer's own environment and require customer approval. The Azure Arc control plane connection is outbound from the cluster to Microsoft endpoints over TLS, so the customer controls the source addresses and can restrict egress with firewall rules; there is no inbound provider-initiated channel to the cluster. Time windows are not a native control — the platform does not enforce approved support windows — so restricting when provider access can occur depends on customer process and on the customer granting and revoking access on demand rather than on a service feature.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/firewall-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
           "rel": "reference",
-          "title": "Azure Stack HCI firewall requirements"
+          "title": "Azure Stack HCI security concepts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/network-requirements",
           "rel": "reference",
-          "title": "Azure Stack HCI management overview"
+          "title": "Azure Arc-enabled servers network requirements",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -664,22 +796,19 @@
       "control-id": "ism-2125",
       "uuid": "4b62177e-09c7-4554-b0c7-d9a361a4801c",
       "status": "partial",
-      "statement": "Two distinct provider-access paths exist and neither is fully covered by a single mechanism. First, Microsoft support/engineering access to Azure-side telemetry and control-plane data is governed by customer lockout for Azure, which requires explicit approval for data-access requests and generates an audit record in Azure Activity log that the customer can route to their own workspace; this is the closest fit to independent, provider-immutable logging, but it covers Azure control-plane access, not the on-premises cluster. Second, Azure Stack HCI support requires the customer to grant Microsoft support personnel access to the cluster itself, typically through a time-bound, consent-based remote support session or by the customer running diagnostics and uploading results. Those sessions are logged on the cluster and can be forwarded to Log Analytics, but the organisation is relying on the same infrastructure the provider is touching, and the provider's own actions inside the session are not independently attested by a third party. Timely analysis requires customer-built alerting (for example on support session creation, lockout request approval, and unusual privileged activity). The control is therefore only partly satisfiable with documented options and needs customer process and independent log custody to close the gap.",
+      "statement": "Two distinct provider-access paths exist. Microsoft support and engineering access to the Azure control plane is governed by customer lockout for Microsoft support, which requires explicit customer approval for each access request, is time-bound, and generates an audit record in the Azure Activity Log that the customer can export to their own workspace or storage account. That record is written to the customer's subscription and is not editable by Microsoft support staff, so it can serve as independent evidence. However, Azure Stack HCI hardware and cluster-level support is delivered by the customer's hardware OEM or solution integrator, and Microsoft has no visibility of or control over that access; logging it depends entirely on the customer's own processes (for example, local account management, session recording, and event forwarding). The service therefore supports independent logging for the Azure plane but cannot provide it for the on-premises plane, and timely analysis is a customer responsibility in both cases.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-stack-hci-remote-support",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Remote support for Azure Stack HCI"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-storage",
-          "rel": "reference",
-          "title": "Customer-managed storage for Log Analytics data export"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -690,17 +819,19 @@
       "control-id": "ism-2138",
       "uuid": "7d4aa46e-83bf-4e62-a316-e1b2648fc54f",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the cluster itself is registered with Azure through the Azure Stack HCI resource provider, and the registration creates an Azure AD application (the cluster's identity) plus a service principal in the tenant, with a certificate credential. Azure Arc-enabled servers onboarding for each cluster node creates additional managed identities and, where the Azure Connected Machine agent is used, an Azure Arc service principal. Microsoft documents these objects and their roles (for example Azure Stack HCI Device Management Role and Azure Connected Machine Onboarding), but the platform provides no inventory, consent review or expiry reporting for them. Reviewing granted permissions and revoking unused registrations is a customer process run through Entra ID, Azure RBAC and the Arc/HCI portal blades; the service only exposes the objects to be reviewed. Nothing in the service enforces a six-monthly cadence.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster itself runs on customer-owned hardware and is registered to Azure through the Azure Stack HCI resource provider, which creates a service principal in the registering subscription's tenant (the 'Azure Stack HCI registration' application) and, for Azure Arc-connected clusters, an Azure Arc-enabled servers identity and the Azure Connected Machine agent's service principal. These are created by the onboarding process rather than by the customer, and their permissions are broad: the registration principal holds rights over the cluster resource and its associated resources, and the Arc agent principal can write to the Azure Resource Manager resource representing the server. Microsoft does not provide a built-in periodic review or expiry workflow for these consents; Entra ID access reviews, the enterprise applications blade and the sign-in/audit logs are the mechanisms available, and they must be driven by the customer. So the service supports review but does not perform it, and unused or excessive permissions are not revoked automatically.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/deploy/deployment-azure-arc-registration",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/deploy/register-with-azure",
           "rel": "reference",
-          "title": "Register Azure Stack HCI with Azure"
+          "title": "Register Azure Stack HCI with Azure",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/security-overview",
           "rel": "reference",
-          "title": "Azure Arc-enabled servers security overview"
+          "title": "Azure Arc-enabled servers security overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -711,22 +842,25 @@
       "control-id": "ism-2143",
       "uuid": "52f96cd0-20a7-42df-ae9a-dd99e6b2509c",
       "status": "partial",
-      "statement": "Azure Stack HCI supports unique credentials per environment through several documented mechanisms, but none is automatic. Each cluster registers with Azure Arc under its own service principal or managed identity, and the cluster's deployment identity, Azure Arc resource bridge identity and extension identities can be distinct per cluster, so separate clusters in separate subscriptions naturally hold separate credentials. On the cluster, Active Directory is the identity source for management access: separate OUs, groups and service accounts per environment, or separate domains, keep administrative credentials from being shared. Workloads running as Arc-enabled VMs or AKS on HCI can use their own managed identities, and local administrator credentials on the cluster are set at deployment and can be rotated. The limits: the service does not enforce credential uniqueness, does not detect reuse of a secret across clusters, and the built-in local accounts and deployment user are per-cluster only if you deploy separate clusters. Where environments share one cluster, credential separation depends entirely on customer process.",
+      "statement": "Azure Stack HCI does not issue or broker workload credentials. Unique credentials per application and per environment are achievable because each cluster, Arc-enabled server and Azure Local VM can be given its own managed identity, and the cluster's own service principal or managed identity used for Azure registration can be dedicated to that cluster. However, the service does not enforce uniqueness: nothing prevents the same identity, service principal secret or local administrator account being reused across clusters or environments, and the on-premises Active Directory or local accounts used to sign in to hosts and VMs sit outside Azure's identity controls. Key Vault, either on Azure or Arc-enabled on the cluster, is the documented place to hold per-environment secrets, but populating and rotating them is a customer process. Treat this as design guidance the platform can accommodate, not a control it delivers.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/deploy/deployment-azure-resource-manager-template",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-servers-with-azure-arc",
           "rel": "reference",
-          "title": "Deploy Azure Stack HCI using a template (deployment identity)"
+          "title": "Connecting Azure Stack HCI to Azure Arc",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-azure-arc-vm-management",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/managed-identity-authentication",
           "rel": "reference",
-          "title": "Azure Arc VM management on Azure Stack HCI"
+          "title": "Managed identities on Azure Arc-enabled servers",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-servers",
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/overview",
           "rel": "reference",
-          "title": "Manage Azure Stack HCI servers and local accounts"
+          "title": "Azure Key Vault overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -737,17 +871,19 @@
       "control-id": "ism-2146",
       "uuid": "caccd03e-9f4b-4cd2-bbe5-3d24a01e3bd9",
       "status": "partial",
-      "statement": "The cluster's Azure registration relies on a certificate-based credential held by the cluster and a corresponding application/service principal in Entra ID; Arc-enabled servers use the Connected Machine agent's managed identity rather than a stored secret. Microsoft documents rotation of the cluster certificate and re-registration, and unregistering the cluster removes the associated Azure resources, but the service does not automatically expire or revoke the credential when it is no longer needed, and it does not report on stale credentials. Revocation of the Entra ID application, its certificate and any Arc service principal secrets is a customer action performed in Entra ID and the Azure portal. Local cluster credentials (for example deployment user and cluster admin accounts) are also customer-managed. The service supports the control's mechanics but does not enforce revocation.",
+      "statement": "Azure Stack HCI onboarding generates credentials that persist: the registration service principal's secret or certificate, the Azure Connected Machine agent's service principal secret used by the Arc agent on each cluster node, and local cluster credentials. Microsoft documents rotation of the Arc agent service principal secret (via the azcmagent tooling and the connected machine resource) and rotation of the registration principal, and the Arc agent secret can be replaced without re-onboarding. However, the platform does not enforce expiry or automatically revoke these credentials when a cluster is decommissioned or a node is removed; unregistering the cluster and deleting the Arc-enabled server resource is a customer action, and stale principals and secrets can remain in the tenant if that step is skipped. The service therefore provides the documented rotation and removal paths but not automatic revocation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-cluster-registration",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/unregister-azure-stack-hci",
           "rel": "reference",
-          "title": "Manage Azure Stack HCI cluster registration"
+          "title": "Unregister Azure Stack HCI",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/managed-identity-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/manage-agent",
           "rel": "reference",
-          "title": "Managed identity with Azure Arc-enabled servers"
+          "title": "Managing the Azure Connected Machine agent",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -758,17 +894,19 @@
       "control-id": "ism-2148",
       "uuid": "27030520-8ab0-4488-93da-711ded8d0c30",
       "status": "partial",
-      "statement": "Azure Stack HCI relies on Microsoft Entra ID for its Azure-side identities, so the tenant-level revocation mechanisms apply: revoking refresh tokens invalidates existing sessions and forces re-authentication, and a password reset or account disablement invalidates sessions for that account. Conditional Access can require compliant devices and can block or force re-authentication on risky sign-in signals, and Entra ID Protection risk policies can trigger revocation automatically. The gap is that these mechanisms govern Azure and Arc access only. Sessions established directly against the cluster's own management endpoints, including local administrator accounts and on-premises Active Directory logons, are not Entra ID sessions and are not revoked by any of the above. Credential rotation for the cluster's Arc service principal and for local deployment secrets must be handled separately by the customer.",
+      "statement": "Azure Stack HCI relies on Entra ID for its Azure-facing identities, so Entra ID's revocation capability applies to the control plane: an administrator can revoke all refresh tokens and sessions for a user, and Entra ID Protection risk policies can require reauthentication or block high-risk sign-ins. Conditional Access can require a compliant or hybrid-joined device, and a device falling out of compliance causes the next token request to fail. The limits are material: revocation invalidates refresh tokens and forces reauthentication but does not instantly kill an already-issued access token, which stays valid until expiry; and none of this touches the cluster's local accounts, local administrator group membership, or existing Windows Admin Center and PowerShell sessions against the cluster. Credential reset for local cluster accounts must be performed on the cluster itself, and there is no Entra-driven revocation path for those sessions.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Conditional Access overview"
+          "title": "Conditional Access overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -779,17 +917,19 @@
       "control-id": "ism-2151",
       "uuid": "24dd32b2-8f7c-46b8-a101-788d9bb07ab7",
       "status": "partial",
-      "statement": "Azure Stack HCI itself has no native backup immutability. Immutability comes from the Azure services you pair with it. Azure Backup recovery services vaults support immutable vault storage, which can be enabled and locked so the setting cannot be reversed; this blocks shortening retention or deleting recovery points for the configured period. Immutable blob storage (version-level or container-level legal hold and time-based retention with a locked policy) can hold exported or scripted backups. The gap: the HCI cluster's own workloads and configuration are only covered if you route them through one of those Azure services. Backups written to a local share, an SMB target, or a third-party tool without immutability support are not protected by anything in Azure Stack HCI, and the cluster offers no mechanism of its own to enforce immutability on backup data.",
+      "statement": "Azure Stack HCI itself is a platform you operate; the immutability mechanism comes from the backup target you choose. Azure Backup recovery services vaults support immutable vault storage, which blocks shortening retention, deleting recovery points or stopping protection for a configured period, and can be combined with vault soft delete and multi-user authorisation. Immutable blob storage (version-level WORM with legal hold or time-based retention) can hold exported or third-party backups. The gap: immutability is a property of the vault or storage account, not of the HCI cluster, and it is not on by default. It must be enabled at vault creation or via an irreversible update, and any backup written to a target without it, including local volume backups or MABS/DPM storage you control, is not covered.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -800,22 +940,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "e9efa13c-1df1-494a-bb78-090e39f7fa59",
       "status": "partial",
-      "statement": "Azure Stack HCI clusters emit Windows event logs, Hyper-V and cluster logs, and security audit events from the host operating system, and these can be forwarded off-cluster using the Azure Monitor Agent to a Log Analytics workspace, where workspace-level retention, immutable storage and table-level retention policies protect them from modification or deletion by cluster administrators. Azure Policy guest configuration and Azure Arc can enforce and report on the agent's presence. However, the collection pipeline is customer-configured, not native: nothing is forwarded until the customer deploys the agent, creates data collection rules and sets retention. Logs generated while the cluster is disconnected or before the agent is installed are not captured, and the local event logs on each host remain writable by anyone with host administrative rights. Central collection, protection and retention are therefore achievable but depend on customer build and process.",
+      "statement": "Azure Stack HCI clusters emit Windows event logs, security auditing, PowerShell and Sysmon-style telemetry from each node, and these can be forwarded off-cluster using the Azure Monitor Agent (via Azure Arc) to a Log Analytics workspace, where workspace-level settings such as immutable storage with a locked retention policy and resource locks on the workspace protect records from alteration or deletion. Cluster-side configuration changes are captured through Azure Resource Manager activity logs and, for in-guest changes, Windows security auditing. The gap is that collection is not automatic: the customer must deploy Arc, the agent, data collection rules and diagnostic settings, and must choose retention and immutability. Logs generated while a node is offline or before the agent is configured are not centrally held, and the local event log buffer on each node remains the only copy until forwarded.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/overview",
-          "rel": "reference",
-          "title": "Azure Arc-enabled servers"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview",
           "rel": "reference",
-          "title": "Azure Monitor Agent overview"
+          "title": "Azure Monitor Agent overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
           "rel": "reference",
-          "title": "Log retention and archive in Azure Monitor Logs"
+          "title": "Log Analytics workspace design",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -826,27 +963,31 @@
       "control-id": "ism-principle-det-02",
       "uuid": "64dc2446-880e-432f-9ca9-6b4ea00cb9dd",
       "status": "partial",
-      "statement": "Microsoft Defender for Cloud can be enabled for Azure Stack HCI through Defender for Servers on the Arc-connected hosts, providing behavioural monitoring, file integrity monitoring, adaptive application controls and alerts on suspicious host activity. Sentinel can correlate those alerts with identity and network signals, and Defender for Cloud's regulatory compliance dashboard can track posture drift. What is not native is the analysis itself: Azure Stack HCI does not ship a built-in anomaly detection engine for cluster or workload behaviour, and no alert is raised unless the customer connects the cluster to Azure, enables the relevant Defender plans, and builds or tunes analytics rules and response workflows. Detection latency and coverage therefore depend entirely on customer configuration, and a disconnected cluster produces no telemetry for analysis at all.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster's own control plane, storage and networking telemetry is surfaced through Azure Arc and the Azure portal, and the guest operating systems, workloads and Active Directory domain controllers run on customer hardware. Microsoft Defender for Cloud can be enabled for Arc-connected servers and for the underlying Azure Stack HCI cluster, producing security alerts and recommendations; Defender for Servers adds file integrity, behavioural and network anomaly detections on the guest OS. Microsoft Sentinel can ingest these alerts plus Windows Security events, Sysmon and Azure Activity logs via the Azure Monitor Agent and run analytics rules and incident workflows. Entra ID Protection risk detections and Azure Activity log alert rules cover the identity and control-plane layers respectively. None of these are on by default, and none analyse the HCI infrastructure fabric itself in depth, so detection of anomalous behaviour across the full stack depends on the customer enabling each layer, forwarding logs, and triaging alerts in a timely manner. The service supplies the telemetry and detection tooling; the analysis and response process is the customer's.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-integration",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/security-overview",
           "rel": "reference",
-          "title": "Azure Arc integration for Azure Stack HCI"
+          "title": "Azure Arc-enabled servers security overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-alerts",
           "rel": "reference",
-          "title": "Azure Monitor Agent overview"
+          "title": "Azure Activity log alerts",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-servers-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
           "rel": "reference",
-          "title": "Defender for Servers"
+          "title": "Microsoft Defender for Cloud overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
           "rel": "reference",
-          "title": "Microsoft Sentinel overview"
+          "title": "Microsoft Sentinel overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -858,22 +999,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "50aeaf2c-409b-45f1-a4e6-ec222ea2cad4",
       "status": "partial",
-      "statement": "Baselines for identity and credential access, privileged access, and remote access can be built from Windows security auditing on the cluster nodes (logon events, special privilege use, account management) and from Entra ID sign-in and audit logs for the cluster's Arc and management identities, all collected into Log Analytics. Sentinel's UEBA and anomaly rules, and Entra ID Protection risk detections, can learn normal patterns for those identities. What is not provided is any HCI-specific baseline: the service does not model normal cluster operations, node-to-node traffic, or expected administrative activity on the cluster, and there is no out-of-the-box baseline artefact. Establishing and maintaining the baseline is a customer engineering and tuning exercise, and it degrades if audit policy or data collection is not consistently applied across nodes.",
+      "statement": "Baseline establishment for Azure Stack HCI is largely a customer activity supported by Azure tooling rather than a built-in capability. Defender for Servers' adaptive application controls and file integrity monitoring learn and then enforce expected behaviour on guest machines; Defender for Cloud's regulatory and security posture assessments record a baseline of configuration. Microsoft Sentinel supports scheduled analytics rules and watchlists that let an organisation codify expected identity, privileged access and remote access patterns, and UEBA can build behavioural baselines from ingested sign-in and activity data. Entra ID Protection maintains its own risk baselines for identities. However, Azure Stack HCI itself does not generate or maintain baselines of credential access, privileged access or remote access activity on the cluster fabric, and there is no native baseline for local administrator or domain controller activity on the guest VMs. Those baselines must be defined by the customer from log data they choose to collect and forward.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-rule-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/adaptive-application-controls",
           "rel": "reference",
-          "title": "Data collection rules"
+          "title": "Adaptive application controls",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/sentinel/identify-threats-with-entity-behavior-analytics",
           "rel": "reference",
-          "title": "Sentinel UEBA"
+          "title": "Entity behavior analytics in Microsoft Sentinel",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/watchlists",
           "rel": "reference",
-          "title": "Entra ID Protection risk detections"
+          "title": "Microsoft Sentinel watchlists",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -884,22 +1028,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "4471a5f8-3877-4bd1-9e5b-a9a2615de67a",
       "status": "partial",
-      "statement": "Sentinel supports continuous refinement through analytics rule tuning, health monitoring, and threat intelligence ingestion via TAXII/connectors, and Defender for Cloud provides Microsoft-sourced threat intelligence and attack path analysis. Microsoft also publishes Azure Stack HCI security baselines and update guidance that can inform detection content. The gap is that no detection content is supplied specifically for Azure Stack HCI, so effectiveness evaluation and refinement must be performed by the customer against their own rule set and log coverage. There is no built-in mechanism to measure detection efficacy for the cluster, and sector-specific intelligence must be sourced and mapped by the customer. Regular evaluation is therefore a governance activity the service enables but does not perform.",
+      "statement": "Azure Stack HCI does not itself evaluate or refine detection effectiveness. The surrounding Azure services provide the raw material: Defender for Cloud continuously updates its analytics and threat intelligence and exposes secure score and regulatory compliance trends; Microsoft Sentinel ships Microsoft-provided and community analytics rule templates, supports threat intelligence ingestion via TAXII and the Threat Intelligence upload API, and provides fusion-based multi-stage detection. Sentinel's SOC optimisation workbook and MITRE ATT&CK coverage view help measure which techniques are covered. None of this constitutes a documented, repeatable effectiveness-testing regime for the HCI environment, and there is no native purple-team or detection-validation feature. Using current strategic and sector-specific threat intelligence, and periodically testing detections against the customer's own environment, remains a customer process built on top of these tools.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/security-baseline",
-          "rel": "reference",
-          "title": "Azure Stack HCI security baseline"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
           "rel": "reference",
-          "title": "Defender for Cloud posture management"
+          "title": "Cloud security posture management in Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
           "rel": "reference",
-          "title": "Import threat intelligence into Sentinel"
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/soc-optimization/soc-optimization-access",
+          "rel": "reference",
+          "title": "SOC optimization in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -910,17 +1057,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "3e7ec5c4-2db5-4469-9920-1f1a76f9ce29",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the cluster runs on customer-owned hardware, so encryption at rest is delivered through BitLocker on the cluster volumes and Storage Spaces Direct, with keys optionally escrowed to Azure Key Vault, and through Azure Stack HCI's own volume encryption. Data in transit between cluster nodes and to Azure services uses TLS, and Azure Arc and Azure Monitor agents use TLS. However, the platform does not provide a single ASD-approved cryptography guarantee across all data paths: the customer must configure BitLocker, choose key management, and validate that all management and workload traffic uses approved algorithms. The service supports the control but does not fully implement it without customer configuration and validation.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster runs on customer-owned hardware, so the encryption posture is a combination of what the platform provides and what the operator configures. At rest, volumes can use BitLocker with the cluster's own key management, and Azure Stack HCI supports integration with Azure Key Vault / Key Vault Managed HSM for key custody where the Azure Arc-connected path is used; storage encryption is not on by default for every workload and must be enabled per volume. In transit, the platform supports TLS for management and workload traffic, SMB encryption and signing for cluster and storage traffic, and Kerberos/AES for authentication, but the operator chooses the protocols and cipher suites. The service does not itself attest that ASD-approved algorithms are in use across all paths; that requires configuration and verification by the customer. Treat this as partial: mechanisms exist, but coverage depends on deployment choices.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/security",
           "rel": "reference",
-          "title": "Azure Stack HCI security"
+          "title": "Azure Stack HCI security concepts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-bitlocker",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-security",
           "rel": "reference",
-          "title": "Manage BitLocker on Azure Stack HCI"
+          "title": "Manage security features in Azure Stack HCI",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -931,22 +1080,25 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "8b877bfb-c096-4253-ada2-dcde75874a0c",
       "status": "partial",
-      "statement": "Azure Stack HCI is a hybrid platform: the cluster runs on customer-owned hardware, and the Azure Arc resource representation, Azure Monitor/Log Analytics telemetry, Azure Update Manager, and Azure Backup traffic are the main flows crossing from the on-premises domain into Azure. Those flows can be constrained with Azure Arc private link scope (private endpoint for the Arc agent), Log Analytics private link scopes with Azure Monitor Private Link Scope (AMPLS), and storage private endpoints for backup and diagnostics, so traffic stays on the customer network. East-west and north-south traffic between workloads on the cluster is not inspected by any Azure service; it depends on the customer's own SDN, firewall appliances, or Network Security Groups applied to Arc virtual machines and Azure Kubernetes Service on HCI. Azure Firewall with TLS inspection is an Azure-region service and does not run on the HCI cluster itself, so it can only inspect traffic that is routed out to Azure. Verification of what crosses the boundary is therefore a customer-built design, not a native control.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster itself is customer-owned hardware running the Azure Stack HCI OS, so cross-domain traffic control is largely a matter of the customer's own network design rather than a provider-managed boundary. Native building blocks exist and can be configured: Network Security Groups applied to the cluster's Arc-enabled virtual network and to Azure Arc VM network interfaces, Azure Firewall (including in a secured virtual hub or as a forced-tunnelling next hop) for traffic leaving the cluster to Azure or the internet, and Azure Policy plus Arc-enabled Azure Monitor for verification. However, the platform does not itself define or enforce security domain boundaries, and inspection of traffic between on-premises segments and the cluster depends on customer-supplied firewall or NVA placement. Treat this as partial: the mechanisms support the control, but the segmentation and inspection design, and proof that it is operating, remain customer responsibilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/private-link-security",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-network-considerations",
           "rel": "reference",
-          "title": "Use private endpoints with Azure Arc-enabled servers"
+          "title": "Azure Stack HCI network considerations",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/resource-bridge/network-requirements",
           "rel": "reference",
-          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+          "title": "Arc resource bridge network requirements",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-stack/hci/manage/azure-arc-vm-management-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
           "rel": "reference",
-          "title": "Azure Arc VM management on Azure Stack HCI"
+          "title": "Azure Firewall overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -957,17 +1109,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "60a00cfb-5f7a-4dc6-b7a6-4034613e7b2c",
       "status": "partial",
-      "statement": "Azure Stack HCI provides the platform for regular backups but not a backup engine of its own. Documented options: Azure Backup via the MARS agent or Azure Backup Server for files, volumes and system state on cluster nodes; Azure Backup for workloads hosted on the cluster (SQL, file shares via Azure file sync or agent-based); and for the cluster configuration itself, Azure Arc-enabled HCI supports exporting and restoring cluster configuration through infrastructure as code, plus Azure Site Recovery for VM replication. Restoration validation is a customer process: Azure Backup offers recovery point exploration, item-level restore and restore testing, but nothing in Azure Stack HCI automatically proves a restore works. You must schedule and evidence test restores yourself. Coverage of the cluster's own OS and roles depends on which agent or tool you deploy, so the control is only partly met by the service.",
+      "statement": "Azure Stack HCI supports Azure Backup for virtual machines through the MABS/DPM agent or a third-party agent, and Azure Backup Server can protect cluster workloads and system state. Restoration can be tested by performing item-level or full VM recovery to an alternate location, and Azure Backup reports job status and supports recovery point verification. The gap: the ISM expects regular, proven backups with validated restores, and Azure Stack HCI provides no native cluster-level backup of its own configuration. Cluster configuration is captured only if you export it yourself, for example with the cluster configuration export or infrastructure as code. Restore validation is a customer process; the service documents how to restore but does not schedule or attest test restores for you.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-backup-server-protect-virtual",
           "rel": "reference",
-          "title": "Protect VMs with Azure Backup Server on Azure Stack HCI"
+          "title": "Protect VMs on Azure Stack HCI with Azure Backup Server",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/validation-program",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-stack-hci-cluster-configuration-export",
           "rel": "reference",
-          "title": "Azure Arc validation"
+          "title": "Export Azure Stack HCI cluster configuration",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -978,17 +1132,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "d6751609-b45b-4fb6-ad49-ac4c84582a87",
       "status": "partial",
-      "statement": "Azure Stack HCI is managed through Azure Resource Manager, so Azure RBAC applies to the cluster resource and its child resources: built-in roles (for example Azure Stack HCI Administrator, Reader, and the Azure Connected Machine roles used for Arc-enabled servers) can be assigned at management group, subscription, resource group or individual resource scope, and custom role definitions can be authored to narrow the permitted actions. Azure Policy can enforce role assignment patterns and deny non-compliant assignments. However, RBAC on the Azure resource plane does not by itself govern the local cluster: Hyper-V, Storage Spaces Direct, cluster administration and the on-premises operating systems are administered through local groups, Active Directory or Entra ID-backed local identity, and the Azure Local (HCI) VM operator roles. Least privilege across the whole system therefore requires RBAC plus local role configuration plus a review process; the service supplies the mechanisms but does not deliver minimum access on its own.",
+      "statement": "Azure Stack HCI is an Azure Arc-connected hybrid platform, so its authorisation plane is Azure RBAC: built-in roles (for example Azure Stack HCI Administrator, Azure Connected Machine Resource Administrator, Reader, Key Vault Secrets User) can be assigned at management group, subscription, resource group or individual resource scope, and custom role definitions can be authored with a restricted set of actions and data actions. Azure Policy and deny assignments can further constrain what a role permits. However, RBAC on the Azure resource does not by itself govern the on-premises cluster: local cluster roles (Cloud Operator, Server Operator, Azure Stack HCI Administrator via the local control plane), Hyper-V and storage administration, and the local administrator accounts on each node are managed through the cluster's own role model and Active Directory, not through Azure RBAC. Least privilege across the whole system therefore requires both planes to be configured and reviewed, and the customer must run that process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
           "rel": "reference",
-          "title": "Azure Arc VM management on Azure Stack HCI"
+          "title": "Azure Stack HCI Azure Arc integration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/security-considerations",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-cluster-local-users",
           "rel": "reference",
-          "title": "Azure Arc-enabled servers security considerations"
+          "title": "Manage local users and groups on Azure Stack HCI",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -999,17 +1161,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "34f95afb-ecff-43b3-bdeb-a56d452640ac",
       "status": "partial",
-      "statement": "Azure Stack HCI clusters are customer-owned infrastructure, so zoning is something you build rather than something the service enforces. The platform gives you the primitives: Network ATC lets you define intent-based host networking with separate management and compute adapters, and you can place cluster nodes, the Azure Arc resource bridge and the Azure Kubernetes Service on HCI control plane in dedicated VLANs or subnets. NSGs applied to those subnets, plus Azure Firewall for east-west and egress filtering, give you controlled paths between zones. What the service does not do is classify zones by business criticality or monitor inter-zone traffic for you; that requires your own design, Azure Firewall logging to a Log Analytics workspace, and review. Note also that HCI hosts need outbound access to Azure for Arc, billing and updates, which must be explicitly permitted and monitored rather than assumed blocked.",
+      "statement": "Azure Stack HCI is a hybrid platform: the cluster nodes, the Azure Arc resource bridge and the Azure Kubernetes Service or Azure Virtual Desktop workloads you run on it are all customer-managed infrastructure inside your own datacentre, so zone segmentation is something you design and enforce, not something the service does for you. What the platform does provide is the plumbing: Network ATC lets you declare intent for management, compute and storage traffic and creates the corresponding host networks and VLANs, and the SDN features (Network Controller, software-defined networks, microsegmentation with network security groups applied to VM NICs and subnets) let you build zones and permit only defined flows between them. For the Azure-facing control plane, Azure Arc private link scope and private endpoints keep the cluster-to-Azure channel on your private network. Monitoring of permitted paths is only partly native: NSG flow logs and Azure Monitor/Log Analytics capture traffic, but east-west traffic between zones on the same virtual network is not logged by default and requires you to enable flow logs and design the rules. Nothing here is automatic; the segmentation outcome depends entirely on your design and rule hygiene.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/network-atc-overview",
           "rel": "reference",
-          "title": "Network ATC overview"
+          "title": "Network ATC overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-connect-private-endpoint",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-software-defined-networking-infrastructure",
           "rel": "reference",
-          "title": "Azure Arc resource bridge private endpoint"
+          "title": "Plan a software defined networking infrastructure",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link-security",
+          "rel": "reference",
+          "title": "Azure Arc private link scope",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -1019,12 +1189,12 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Stack HCI is a hybrid platform: the hypervisor and cluster run on customer-owned hardware, while Azure Arc, Azure Monitor, Defender for Cloud and Update Manager provide cloud-side management. From an Australian regulatory view, the ISM controls that bite hardest are those on system ownership and governance (ISM-0016, ISM-0027), because the customer retains full infrastructure responsibility; cryptography and key management (ISM-0459, ISM-0460, ISM-0471) since HCI supports BitLocker and shielded VMs but not Azure-managed HSM keys; event logging and monitoring (ISM-0580, ISM-1225, ISM-1405) via Azure Monitor and Arc; and patching (ISM-1144, ISM-1497). Note ISM-1633 and ISM-1652 are not met by HCI alone. I cannot confirm any live deployment satisfies these.",
+      "summary": "Azure Stack HCI is a hybrid platform: the hypervisor and cluster run on hardware you own, while Azure Arc, Azure Monitor, Defender for Cloud and Azure Update Manager provide the cloud-side management plane. From an Australian regulatory view, the ISM controls that bite hardest are those about who administers the system, where data and metadata reside, how telemetry and support access are governed, and how patching and event logging are evidenced. Because the control plane is Azure but the data plane is on-premises, several ISM obligations fall on the organisation rather than the provider. The mappings below are indicative and must be validated against your own system boundary and authorisation scope.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/overview",
           "rel": "reference",
-          "title": "Azure Stack HCI documentation"
+          "title": "Azure Stack HCI overview"
         },
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1032,14 +1202,14 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-plan-security",
           "rel": "reference",
-          "title": "Azure Arc overview"
+          "title": "Azure security and compliance documentation"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Stack HCI is a hyperconverged infrastructure platform: Microsoft's validated software stack (Windows Server-based, Storage Spaces Direct, Hyper-V) running on hardware you own in your own datacentre, connected to Azure for management, billing, monitoring and hybrid services. It is not a Microsoft-operated cloud region — you remain the operator of the physical and virtualisation layers, which materially changes the ISM control allocation compared with IaaS. Key features: Hyper-V virtual machines and Azure Kubernetes Service on HCI, Storage Spaces Direct, software-defined networking, Azure Arc onboarding, Azure Monitor/Defender for Cloud integration, Azure Backup and Site Recovery, stretch clusters and Azure Stack HCI update management. Commonly paired with Azure Arc, Azure Policy, Defender for Cloud, Azure Monitor/Log Analytics, Azure Backup, Azure Site Recovery, Entra ID, Azure Key Vault, Azure Virtual Network/ExpressRoute/VPN Gateway, and AKS on Azure Stack HCI. Security: internal threats are addressed through BitLocker volume encryption, guarded fabric and shielded VMs, Hyper-V role-based admin separation, local privileged access workstations, JEA/just-in-time admin, cluster-aware and constrained delegation controls, and Defender for Cloud's server plans; external threats through network segmentation, Windows Defender Firewall, TLS/IPsec, hardened management endpoints, MFA and conditional access on Entra ID, Arc-enabled patching, and Defender for Servers. Gaps: Microsoft does not operate the hardware, so physical security, firmware supply chain, hypervisor patching windows and host-level isolation remain your obligations; ISM controls around provider facility and personnel security cannot be inherited from Microsoft for the on-premises component.",
+      "summary": "Azure Stack HCI is a hyperconverged infrastructure platform: Microsoft's validated software stack (Hyper-V, Storage Spaces Direct, software-defined networking) running on hardware you own in your own datacentre, connected to Azure for management, billing, monitoring and hybrid services. It is not a Microsoft-operated cloud region, so the customer retains responsibility for physical security, firmware, patching of the host OS and the ISM controls that depend on them. Key features include Azure Arc onboarding, Azure Monitor/Defender for Cloud integration, Azure Kubernetes Service and Azure Virtual Desktop on-premises, stretched clusters, and Azure Site Recovery. Security relies on Secured-core hardware, BitLocker and Cluster Shared Volume encryption, WDAC, Credential Guard, JEA/PowerShell constrained endpoints, Windows Defender Firewall, network micro-segmentation via SDN, and Entra ID-based role separation. Gaps: Microsoft does not operate the physical environment, so physical and supply-chain controls remain yours.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/overview",
@@ -1055,21 +1225,16 @@
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/overview",
           "rel": "reference",
           "title": "Azure Arc overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-servers-overview",
-          "rel": "reference",
-          "title": "Defender for Servers"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Stack HCI is a hybrid platform you run on your own validated hardware, so Microsoft's cloud-service SLA does not apply to it. The relevant commitment is the Azure Stack HCI SLA, which covers the software's core functions (e.g. cluster, storage, VM management) but not your hardware, network, power, or operational practices. Availability is therefore largely your responsibility, achieved through multi-node clustering, stretched clusters and Azure Site Recovery. Microsoft publishes no RTO or RPO for Stack HCI; those are design targets you set and evidence yourself. Azure Backup and Site Recovery have their own SLAs, but they do not guarantee recovery outcomes for your workloads.",
+      "summary": "Azure Stack HCI is a hybrid platform you run on your own validated hardware, so Microsoft's cloud-service SLAs for Azure compute, storage and networking do not apply to it. The relevant commitments are the Azure Stack HCI 99.9% uptime SLA for the cluster software (where the cluster is connected and licensed as required) and the Azure Stack HCI hardware warranty/Support agreements from the OEM. Neither SLA sets an RTO or RPO: availability is expressed as a monthly uptime percentage for the cluster, not a recovery objective. RTO and RPO must be derived by you from your own design — stretched clusters, Storage Replica, Azure Site Recovery, Azure Backup and Azure Arc-enabled services — and validated through testing. Microsoft documents the mechanisms; it does not guarantee recovery times or data loss windows.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
-          "title": "Microsoft Service Level Agreements for Online Services"
+          "title": "Microsoft Online Services SLA"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure-stack/hci/",
@@ -1077,64 +1242,74 @@
           "title": "Azure Stack HCI documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-sla",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-site-recovery",
           "rel": "reference",
-          "title": "Azure Site Recovery SLA considerations"
+          "title": "Azure Site Recovery for Azure Stack HCI"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/azure-stack-hci/overview",
+          "rel": "reference",
+          "title": "Azure Arc-enabled Azure Stack HCI"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Stack HCI is billed mainly as a per-core subscription fee for the cluster hosts plus Azure consumption for connected services (Azure Arc, Azure Monitor/Log Analytics, Defender for Cloud, Azure Backup, Azure Site Recovery, Azure Kubernetes Service on HCI, Windows Server subscription add-on). There is no deallocate/stop primitive that removes the core fee: shutting down a host or VM does not stop the HCI subscription charge, and the 60-day free trial is a one-off. Cost levers are therefore architectural and licensing: right-size and consolidate clusters, use the free 60-day trial for evaluation, choose the Windows Server subscription add-on versus bring-your-own licensing, cap Log Analytics ingestion and retention with data collection rules and daily caps, scope Defender plans per resource, and use Azure Policy/budgets and Cost Management for visibility. Security implications: reducing telemetry weakens detection and audit evidence, and removing hosts reduces resilience and patching headroom.",
+      "summary": "Azure Stack HCI is billed mainly as a per-core subscription fee for the cluster hosts plus Azure consumption for connected services (Azure Arc, Azure Monitor/Log Analytics, Defender for Cloud, Azure Backup, Azure Kubernetes Service on HCI, and Windows Server/SQL licensing). There is no deallocate/stop state that removes the core fee: the hosts are your own hardware, so powering them off or shutting down VMs saves electricity and guest-OS licensing but not the HCI subscription charge, which continues while the cluster is registered. Cost levers are therefore: right-sizing the number of licensed cores (scale in nodes or reduce licensed cores, subject to support minimums), disconnecting/deleting clusters you no longer need to stop the fee, capping Log Analytics ingestion and retention with data collection rules and daily caps, using commitment tiers and Defender for Cloud plan selection, and scoping Azure Backup/ARC add-ons. Security implications: shutting down hosts or VMs removes patching, monitoring and Defender coverage windows and can leave BitLocker/volume encryption and key protector escrow unattended; reducing log ingestion or retention weakens audit evidence and ISM event-log retention expectations; disconnecting a cluster from Azure removes cloud-based monitoring, update orchestration and backup, so retain local evidence and key management. None of this proves a live deployment meets ISM controls.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-stack/hci/concepts/azure-stack-hci-billing",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/azure-stack-hci-billing",
           "rel": "reference",
           "title": "Azure Stack HCI billing and pricing"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-stack/hci/manage/manage-azure-stack-hci-cluster",
-          "rel": "reference",
-          "title": "Manage Azure Stack HCI clusters"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-cost-storage",
           "rel": "reference",
-          "title": "Manage Log Analytics costs"
+          "title": "Manage Log Analytics cost: daily cap, retention, commitment tiers"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/data-collection-rule-overview",
           "rel": "reference",
-          "title": "Create and manage Azure budgets"
+          "title": "Data collection rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/plan-defender-for-servers-select",
+          "rel": "reference",
+          "title": "Defender for Servers plan selection"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/azure-arc-vm-management-overview",
+          "rel": "reference",
+          "title": "Arc-enabled VM management on Azure Stack HCI"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-vm-resources",
+          "rel": "reference",
+          "title": "Manage VM resources on Azure Stack HCI"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Stack HCI performance tuning spans storage, networking and compute. Storage Spaces Direct offers mirror and parity resiliency, storage-tier and cache configuration, and thin provisioning; ReFS integrity streams and deduplication trade CPU for capacity. Networking options include SET teaming, RDMA (RoCEv2 or iWARP) with SMB Multichannel and Multichannel bandwidth limits, plus QoS policies. Compute tuning covers VM processor compatibility, dynamic memory, nested virtualisation and GPU partitioning. Security implications matter: RDMA and SMB traffic need encryption or isolated VLANs, storage QoS can be abused for denial of service, and disabling integrity streams or encryption weakens data protection. These are documented capabilities, not evidence a deployment meets ISM controls.",
+      "summary": "Azure Stack HCI performance tuning is largely a customer-side responsibility because the platform runs on your own validated hardware. Key levers: storage configuration (all-NVMe or hybrid tiers, Storage Spaces Direct mirror vs parity, ReFS/CSV settings, thin provisioning), network tuning (RDMA over RoCEv2 or iWARP, SET teaming, jumbo frames, dedicated storage VLANs, Network ATC intent-based deployment), compute sizing and host over-subscription limits, and workload placement via affinity rules and cluster-aware updating. Security implications matter: RDMA and jumbo frames need isolated, access-controlled storage networks; Network ATC reduces misconfiguration drift; parity and thin provisioning trade resilience and capacity assurance for throughput; and any tuning must preserve BitLocker/volume encryption, SMB signing and Kerberos coverage. No tuning option substitutes for ISM control evidence.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-volumes",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/plan-host-networking",
           "rel": "reference",
-          "title": "Plan volumes in Azure Stack HCI"
+          "title": "Azure Stack HCI host networking requirements"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/host-network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/deploy/network-atc",
           "rel": "reference",
-          "title": "Host network requirements for Azure Stack HCI"
+          "title": "Network ATC overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/use-datacenter-firewall-powershell",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/concepts/storage-spaces-direct-overview",
           "rel": "reference",
-          "title": "Datacenter Firewall in Azure Stack HCI"
+          "title": "Storage Spaces Direct overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/manage-storage-qos",
+          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/use-cluster-affinity-rules",
           "rel": "reference",
-          "title": "Storage QoS in Azure Stack HCI"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure-stack/hci/manage/virtual-machine-settings",
-          "rel": "reference",
-          "title": "Manage VM settings in Azure Stack HCI"
+          "title": "Cluster affinity rules"
         }
       ]
     }

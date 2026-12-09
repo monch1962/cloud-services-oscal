@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:48:41Z",
+    "generated": "2026-12-09T12:15:21Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "08501ae5-eeaf-402e-8301-50b884de8172",
-      "status": "not-supported",
-      "statement": "Azure Device Update does not provide a gateway that terminates or inspects TLS on behalf of clients, and it exposes no documented option to decrypt and inspect the TLS sessions it carries. Device-to-service traffic is TLS-encrypted end to end and the service does not offer a TLS-breaking or proxy mode. Azure Firewall with TLS inspection can be applied to the customer's own egress path (for example devices or build agents reaching the Device Update endpoint through a hub firewall), but that inspects only traffic the customer routes through its firewall, not traffic inside the managed service, and it requires the firewall to hold the certificates and the clients to trust the inspection CA. Any such inspection is a customer-built network design, not a Device Update capability, so this control cannot be met by the service itself.",
+      "status": "partial",
+      "statement": "Device Update does not terminate or proxy customer TLS sessions, so it offers no decryption point of its own. TLS inspection must be performed by Azure Firewall (Premium) with TLS inspection enabled, or an equivalent NVA, placed on the path of device and operator traffic. That is feasible for device egress from a spoke virtual network, where a user-defined route sends traffic to the firewall and the firewall policy allows only the Device Update and linked storage FQDNs. It is not feasible for traffic the service initiates itself, and it is not feasible for devices that connect directly to the public Device Update endpoint without traversing the customer network. Certificate pinning on constrained devices may also break inspection. Treat this as a customer network control that Device Update neither provides nor obstructs.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall TLS inspection"
+          "title": "Azure Firewall Premium features (TLS inspection)",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Device Update security overview"
+          "title": "Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "ac46415d-81d6-4539-932c-19454a37b628",
       "status": "partial",
-      "statement": "Azure Device Update is a managed IoT update-distribution service. Its data plane holds update manifests, imported update payloads (stored in a linked Azure Storage account), device groups, deployments and device/update compliance records; the service itself exposes no media sanitisation procedure and no customer-visible sanitisation log. What the platform does offer is deletion mechanics you can document into your own procedures: deleting an update or device group removes the associated records, and the linked storage account's blobs can be deleted by the customer, with Azure Storage soft delete and blob versioning retaining copies for a configurable period before final removal. Cryptographic erasure is available only where the customer supplies a customer-managed key (Key Vault key or HSM-backed key) for the storage account, after which disabling and deleting the key renders the ciphertext unreadable. None of this produces a sanitisation record by itself; you must build the procedure and the evidence trail around these operations. Device-side media (the IoT devices receiving updates) is entirely outside the service's scope.",
+      "statement": "Azure Device Update is a managed IoT update-distribution service. Its data plane holds update manifests, imported update packages (stored in a linked Azure Storage account), device groups, deployments and device/update compliance records; the service itself exposes no media sanitisation procedure and no customer-visible sanitisation log. What the platform does offer is deletion mechanics you can build a procedure around: soft delete on the Device Update instance and on the linked storage account, purge protection to stop premature hard deletion, customer-managed key (CMK) encryption with key revocation for cryptographic erasure, and immutability/legal-hold policies on the storage container. Deletion and purge operations are recorded in the Azure Activity Log and, if you route diagnostic settings to a Log Analytics workspace, in resource logs. The procedure, retention periods, approval steps and review cadence remain yours to write and operate; the service supplies the mechanisms and the audit trail, not the documented process.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update resource and storage account model"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
-          "rel": "reference",
-          "title": "Soft delete for blobs"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/customer-managed-keys-overview",
-          "rel": "reference",
-          "title": "Customer-managed keys for Azure Storage"
+          "title": "Device Update resource and account concepts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,17 +69,19 @@
       "control-id": "ism-0400",
       "uuid": "3b194f3f-5455-4545-8708-e0b3f7a56cff",
       "status": "partial",
-      "statement": "Azure Device Update is an account-scoped service: each Device Update for IoT Hub account is bound to one IoT hub and holds its own instances, device groups, deployments, update manifests and import history. Segregation between development, test, staging and production is therefore achieved by creating separate Device Update accounts, and the strongest boundary is a separate subscription per environment, optionally grouped under separate management groups so that policy, RBAC and Azure Policy assignments do not leak across environments. Separate resource groups give a weaker boundary: they scope RBAC and resource-level locks but share subscription quotas, service limits and any subscription-scoped role assignments. Separate virtual networks do not isolate Device Update data at all, because the service is consumed through the IoT Hub device and service endpoints and the control-plane API rather than through customer VNet injection; private endpoints for the linked IoT hub and the storage/ADLS import account are the relevant network control. The service itself enforces no environment separation, so the boundary is only as good as the customer's subscription and identity design.",
+      "statement": "Azure Device Update is a per-account service: an IoT Hub account and a Device Update account are created in a chosen subscription and resource group, and update content (providers, packages, groups, deployments) lives inside that account. Segregation is therefore achieved by placing each environment in its own subscription or resource group, with separate Device Update accounts and separate IoT hubs, and by using management groups to apply distinct policy and RBAC. Device Update itself does not create or enforce environment boundaries: it has no built-in notion of dev/test/prod, no cross-account data sharing controls, and no environment tagging. Isolation depends entirely on the customer's subscription, resource group, network and identity design, and on preventing a single identity from holding roles across accounts. Note also that Device Update has no virtual network integration of its own, so network-level separation is limited to the linked IoT hub and any private endpoints on dependent storage.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control and RBAC"
+          "title": "Device Update access control (RBAC roles)",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update resource and account model"
+          "title": "Device Update resources and accounts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +92,19 @@
       "control-id": "ism-0430",
       "uuid": "b059ee74-c26e-4437-aa78-1ca14ea82a5d",
       "status": "partial",
-      "statement": "Azure Device Update is a managed service whose control plane is governed by Microsoft Entra ID and Azure RBAC, so removing a user's legitimate access is done by removing their role assignments (for example Device Update Administrator, Content Reader, or the account/instance-level roles) or by removing them from the Entra group that carries those assignments. This is immediate and reversible, and is the correct lever for the 'no longer required' case. What the service itself does not provide is any lifecycle automation: there is no built-in expiry, access review, or joiner/mover/leaver workflow inside Device Update. Those must come from Entra ID access reviews, entitlement management, or a customer-run process. Note also that Device Update data-plane access via service-to-service or shared-key style credentials is not tied to a user identity, so removing a person's roles does not remove those credentials. Disabling public network access or rotating keys is an outage response, not an access-removal mechanism, and is too blunt for routine leavers.",
+      "statement": "Azure Device Update is a managed service whose own control plane is protected by Microsoft Entra ID and Azure RBAC; access for a person is removed by deleting their role assignments on the Device Update account, its instances, and any linked storage or IoT hub, which takes effect immediately. Disabling the account's public network access, or restricting it to private endpoints, blocks the data plane for everyone at once rather than per user, and is a blunt outage measure rather than a leaver process. Rotating the account's shared access keys or SAS tokens invalidates credentials held by anyone using them, but Device Update issues no per-user keys, so this cannot target an individual. Azure Policy can deny new role assignments but does not remove existing ones. The service provides no user directory of its own, so the same-day removal of a person's access depends on the organisation's Entra ID and RBAC joiner-mover-leaver process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update control access / RBAC roles"
+          "title": "Azure Device Update control access",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -112,17 +115,19 @@
       "control-id": "ism-0445",
       "uuid": "79d9be9f-21d9-435f-b87d-ccbd35a7594c",
       "status": "partial",
-      "statement": "Azure Device Update does not define its own identity store; all administrative access is through Microsoft Entra ID principals holding Azure RBAC roles. The service's built-in roles (Owner, Contributor, Reader, plus Device Update Administrator, Device Update Reader, Device Update Content Administrator, Device Update Content Reader, Device Update Deployments Administrator, Device Update Deployments Reader) can be assigned to a dedicated privileged account, and Entra ID supports separate privileged and unprivileged accounts for the same person. However, nothing in Device Update enforces that a privileged account is used only for privileged duties: the service accepts any principal granted a role, and the separation depends on the customer's account-provisioning and role-assignment process, not on the service. Conditional Access and PIM can reduce standing access but are separate services and are not configured by Device Update.",
+      "statement": "Azure Device Update is a managed service whose control plane is administered through Azure RBAC, so the identity used to administer it is an Entra ID principal, not a service-local account. The service itself does not create or enforce a dedicated privileged account: whether an administrator signs in with a separate privileged identity depends on the customer's Entra ID provisioning, conditional access and privileged identity management configuration. Device Update does support separation of duties through its built-in roles (Owner, Contributor, Reader, plus the Device Update Administrator, Content Administrator, Deployments Administrator, Deployments Reader, Content Reader and Reader roles), which lets an organisation grant only the rights a privileged duty needs. However, nothing in the service prevents a privileged identity from also being used for unprivileged work, and the built-in Owner and Contributor roles at subscription scope are broad. The control is therefore met only through customer-side identity governance layered on top of the service's role model.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update role-based access control"
+          "title": "Azure Device Update access control with Azure RBAC",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -133,12 +138,13 @@
       "control-id": "ism-1030",
       "uuid": "b1b426ba-2f46-46ab-968d-48ba417c9461",
       "status": "not-applicable",
-      "statement": "Device Update is a managed update-distribution service; it does not provide, host or manage a network intrusion detection or prevention system, and it has no gateway or firewall ruleset of its own for such a sensor to sit behind. The service's inbound path is the Azure platform front end for the Device Update and IoT Hub endpoints, and its outbound path is the customer's own network egress. Network traffic inspection for the customer's environment is a function of Azure Firewall, network virtual appliances, NSGs and Defender for IoT network sensors, deployed and configured by the customer. Device Update cannot satisfy this control and offers no compensating network inspection capability.",
+      "statement": "Device Update is a managed application/platform service with no customer-managed network perimeter, gateway, or firewall ruleset of its own. Customers do not place a network intrusion detection or prevention system inside an outermost firewall for this service, and Microsoft does not expose a Device Update-specific NIDS/NIPS feed. Network-level inspection of traffic to the service endpoints is not a control the service offers; where an organisation needs NIDS/NIPS coverage it must be applied to its own network segments (for example via Azure Firewall Premium IDPS or a network virtual appliance) and is outside the scope of this service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Device Update security"
+          "title": "Azure Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -149,12 +155,13 @@
       "control-id": "ism-1139",
       "uuid": "a935f012-9fb5-40a6-9969-f604e3b3b312",
       "status": "partial",
-      "statement": "Device Update endpoints accept TLS 1.2 as the minimum and Microsoft documents TLS 1.2 as the supported floor for its service endpoints; there is no customer-facing setting to raise the minimum to TLS 1.3 or to disable TLS 1.2 on the Device Update service endpoints. Where update content is served from a customer-controlled storage account or fronted by a customer-controlled endpoint such as Application Gateway or Front Door, the customer can enforce a TLS 1.3 minimum there, but the Device Update control-plane and data-plane hostnames themselves remain at TLS 1.2. The control is therefore only partly satisfiable: the latest-version requirement can be met for customer-owned hops, not for the service's own endpoints.",
+      "statement": "Device Update endpoints accept TLS 1.2 as the minimum and the service documents TLS 1.2 as the supported transport version for its REST APIs and for the device-side update agent. There is no customer-facing setting to require TLS 1.3 only, and the service does not document TLS 1.3 as a supported or enforced version for its endpoints. The practical outcome is that the latest version in use is 1.2, not 1.3, and the customer cannot change that through configuration. Where the control requires the newest available TLS version, Device Update does not currently let an organisation meet it for its own endpoints; the only lever is to restrict clients to TLS 1.3 where the client stack supports it, which does not change what the service accepts.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -164,13 +171,20 @@
     {
       "control-id": "ism-1175",
       "uuid": "8b2d2de3-5d6f-4743-9fec-8c7288b8a186",
-      "status": "not-applicable",
-      "statement": "Device Update does not host or manage privileged user accounts; identities are Entra ID principals whose internet and email access is governed by the organisation's identity and endpoint controls, not by this service. Device Update's contribution is limited to role assignment and scoping, which does not bear on whether a privileged account can browse the web or use email. No Device Update configuration can restrict a privileged user's general internet access, so the control's subject matter does not exist within the service.",
+      "status": "partial",
+      "statement": "Device Update has no concept of privileged user accounts and cannot itself stop an administrator from browsing the internet. The relevant controls sit in the surrounding platform: Entra ID Conditional Access can block or restrict internet and web access for privileged directory roles, and Azure Bastion sessions can be constrained so administrative work happens inside the Azure network rather than from an internet-connected workstation. Device Update's own contribution is that its management operations can be performed entirely over private endpoints, so an administrator does not need general internet access to operate the service. Microsoft does not document a Device Update setting that enforces this; the restriction is a Conditional Access and network design decision that the customer must configure and monitor.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Device Update role-based access control"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Microsoft Entra Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -181,17 +195,19 @@
       "control-id": "ism-1263",
       "uuid": "a2f1340d-c0f7-4aca-ba63-2b3276c7dc83",
       "status": "partial",
-      "statement": "Device Update is administered through Azure RBAC roles scoped to the Device Update account or instance, and the provider defines service-specific roles (Device Update Administrator, Content Administrator, Deployments Administrator and their Reader counterparts) that can be held by a unique account dedicated to Device Update administration. Because these roles are distinct from subscription-wide Owner/Contributor, a customer can create a per-application privileged account and grant only Device Update roles to it. The service does not itself create, name or enforce unique accounts per application; it only accepts whatever Entra ID principal is assigned. Achieving the control therefore relies on the customer's identity governance, and assigning Owner or Contributor at subscription scope would defeat it by giving one account broad rights across many applications.",
+      "statement": "Device Update defines service-specific roles that can be scoped to a single Device Update account or instance, which allows distinct administrator identities per application instance: Device Update Administrator (full management of the account and its contents), Content Administrator (import and manage update content), Deployments Administrator (create and manage deployments and groups), Deployments Reader, Content Reader and Reader. Assigning these at resource scope rather than subscription scope gives each server application its own administrative boundary. The service does not, however, generate or require a unique account per application; it accepts whatever Entra ID principal is assigned the role, so uniqueness of privileged accounts is a customer identity-management obligation. Where an organisation instead relies on subscription-level Owner or Contributor, the same identity administers every Device Update instance in the subscription, which defeats the intent of the control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update role-based access control"
+          "title": "Azure Device Update access control with Azure RBAC",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-security",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-rbac",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update RBAC roles",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -202,12 +218,13 @@
       "control-id": "ism-1369",
       "uuid": "fbdb0785-7a30-4738-b2f5-cf8b5d7b58b8",
       "status": "partial",
-      "statement": "The TLS cipher suites negotiated with Device Update endpoints are chosen by the Azure front-end and are not configurable per service; Microsoft publishes the supported suites for its platform endpoints, which include AES-GCM variants, but the customer cannot pin the negotiation to AES-GCM only or exclude non-GCM suites on the Device Update hostnames. For customer-controlled hops, such as a storage account custom domain behind Application Gateway or Front Door with a restrictive TLS policy, AES-GCM suites can be prioritised and other suites excluded. The requirement is met only on the portions of the path the customer owns.",
+      "statement": "Device Update does not expose a cipher suite configuration. The TLS cipher suites negotiated with its endpoints are determined by the Azure front-end and storage platform, which support AES-GCM suites such as TLS_AES_128_GCM_SHA256 and TLS_AES_256_GCM_SHA384 alongside other suites, but the customer cannot pin the service to AES-GCM only or exclude non-GCM suites. An organisation can constrain the client side, for example by restricting the device update agent's TLS stack or by fronting access with a proxy that enforces an approved suite list, but that governs only the client leg and not what the service will accept. The control is therefore only partly supportable: AES-GCM is available and is used in practice, but it is not enforceable as the sole family for connections to Device Update.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -218,17 +235,19 @@
       "control-id": "ism-1385",
       "uuid": "e7e231a3-3957-45f2-92d8-549921c223f8",
       "status": "partial",
-      "statement": "Device Update has no administrative plane of its own to segregate; administration happens through the Azure portal, ARM APIs and CLI, which are public endpoints. Segregation of administrative access is therefore delivered by Azure rather than by Device Update: use Azure Bastion to reach jump hosts instead of exposing RDP/SSH, restrict ARM access with Entra ID Conditional Access and PIM, and use Azure Firewall or NSGs to limit management traffic to dedicated management subnets. Device Update's own role assignments (for example the Device Update Administrator and Content Administrator roles) can be scoped narrowly, but the service offers no private administrative endpoint or management-plane Private Link, so a fully private administrative path cannot be built from Device Update alone.",
+      "statement": "Device Update itself provides no administrative plane separate from its public endpoints; the separation has to be built around it. The documented pattern is to place the private endpoint in a dedicated management or spoke subnet, restrict that subnet with network security groups to the administrative source ranges only, and reach the management hosts through Azure Bastion rather than exposing RDP or SSH. Bastion gives browser or native-client sessions over TLS from the portal without a public IP on the target virtual machines, and just-in-time access can be layered on. Device Update does not enforce that administrators use Bastion, does not provide its own jump host, and does not restrict which identities may call its control plane beyond Entra ID role assignments and, where configured, IP firewall rules. Segregation of the administrative network is therefore a customer design obligation, not a service guarantee.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-private-link",
           "rel": "reference",
-          "title": "Device Update role-based access control"
+          "title": "Private Link support for Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -238,13 +257,20 @@
     {
       "control-id": "ism-1416",
       "uuid": "b2d2f7aa-55b3-4c46-aea8-eec269abec80",
-      "status": "not-applicable",
-      "statement": "Device Update is a platform service; it does not run customer-controlled workstations or servers on which a host firewall would be installed. The equivalent control for the service is network-level filtering of the paths into and out of its linked resources, which is provided by NSGs on customer subnets and by Azure Firewall, not by a software firewall on a Device Update host. Host firewalls remain relevant only to the customer's own devices and jump hosts that administer or consume the service, and those are outside the service's scope.",
+      "status": "partial",
+      "statement": "Device Update is a platform service and does not install or manage a host firewall on your workstations or servers. The host-based filtering has to come from the operating system firewall on the machines you operate, or from Azure Firewall and network security groups for traffic at the network layer. What Device Update contributes is a narrow, documented set of endpoints that the host firewall can be scoped to: the Device Update account and instance endpoints, the associated IoT hub, the device provisioning service and the storage account used for update content, all reachable privately once Private Link is in place. Microsoft does not publish a per-service tag list that lets you write a single allow rule for Device Update, so the approved application set must be enumerated by the customer and maintained as endpoints change.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-network-requirements",
           "rel": "reference",
-          "title": "Device Update security overview"
+          "title": "Device Update network requirements",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-private-link",
+          "rel": "reference",
+          "title": "Private Link support for Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -255,22 +281,25 @@
       "control-id": "ism-1431",
       "uuid": "c6f8e66d-ff92-4b70-9617-57ec0c4d4911",
       "status": "partial",
-      "statement": "Azure Device Update is a managed IoT device-update service whose control plane and data plane run on Microsoft infrastructure; the customer does not operate the front-end capacity. Microsoft publishes DDoS protection for Azure platform services and offers Azure DDoS Protection (Network/IP and IP Protection tiers) plus Azure Front Door for customer-facing endpoints, but the ISM's discussion points - capacity to absorb attacks, cost exposure from attack-driven scaling and egress, notification thresholds, service-shutdown thresholds, pre-agreed response actions, and upstream scrubbing arrangements - are contractual and operational matters settled with Microsoft (and any upstream ISP) rather than features of Device Update. Device Update itself exposes no customer-configurable rate limiting or capacity ceiling on its own endpoints; throttling of downstream services it calls (IoT Hub, storage, Event Grid) is achieved by the customer's own architecture - API Management in front of custom APIs, IoT Hub throttling limits, and autoscale limits on any customer-hosted components. Treat this as a discussion item to document with Microsoft and to test through the support escalation path.",
+      "statement": "Azure Device Update is a managed IoT device-update service whose control plane is exposed through a public HTTPS endpoint (and optionally a private endpoint), with device-facing traffic flowing through IoT Hub. Microsoft documents platform-level DDoS protection for Azure's public infrastructure, and Azure DDoS Protection (Network/IP Protection tiers) can be enabled on the virtual networks and public IPs in front of any customer-hosted components. However, the ISM requirement is a discussion obligation covering capacity, cost exposure, monitoring thresholds, service-shutdown thresholds, pre-approved actions and upstream-provider arrangements. Microsoft publishes general resilience and DDoS response guidance and supports service health alerts, but it does not document Device Update-specific capacity figures, DoS cost apportionment, or contractual upstream traffic-blocking arrangements. Those points must be agreed with Microsoft (account team / support plan) and recorded by the organisation; the service alone cannot evidence them.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-device-update",
           "rel": "reference",
-          "title": "Azure Device Update for IoT Hub overview"
+          "title": "Azure Device Update for IoT Hub overview",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-devguide-quotas-throttling",
+          "href": "https://learn.microsoft.com/en-us/azure/service-health/overview",
           "rel": "reference",
-          "title": "IoT Hub quotas and throttling"
+          "title": "Azure Service Health",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -281,22 +310,19 @@
       "control-id": "ism-1436",
       "uuid": "9cf457bd-2d72-41ae-a6cc-5a84355dcacf",
       "status": "partial",
-      "statement": "Device Update runs as a shared, multi-tenant Azure service, so the customer cannot place it in a separate network segment from other, more attack-prone services; isolation is achieved by subscription and resource-group separation, separate IoT hubs and Device Update accounts per workload, and by putting any internet-facing custom endpoints behind Front Door with WAF and DDoS Protection so that attack traffic is absorbed at the edge rather than reaching the update service or its backing IoT hub. Device Update accounts can be scoped to a single IoT hub and access controlled with Entra ID RBAC and managed identities, which limits blast radius, but the service offers no dedicated capacity or private-network isolation option of its own. Segregation of the customer's own estate - separate subscriptions, hubs and networks for critical versus public-facing workloads - is a design decision the customer must implement; the service supports it but does not enforce it.",
+      "statement": "Device Update runs as a Microsoft-managed resource attached to an IoT Hub; the customer does not place it in a separate network segment, so segregation depends on how the surrounding estate is designed. Documented options that support segregation: deploy Device Update accounts and their linked IoT Hub and storage in a dedicated subscription or resource group separate from internet-facing workloads; use a private endpoint for the Device Update account and disable public network access so the control plane is reachable only from a segregated virtual network; keep device-facing IoT Hub traffic on its own hub and network. Microsoft's shared platform absorbs volumetric attacks against the service endpoint itself, which reduces the need to isolate it, but there is no Device Update feature that enforces separation from other services. The organisation must implement the subscription, network and private-endpoint separation and evidence it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-device-update-create-device-update-account",
           "rel": "reference",
-          "title": "Device Update access control"
+          "title": "Create a Device Update account",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/understand-device-update",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-device-update-manage-access-control",
           "rel": "reference",
-          "title": "Understand Device Update for IoT Hub"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
-          "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "Device Update access control and private endpoints",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -307,17 +333,19 @@
       "control-id": "ism-1508",
       "uuid": "1d1a5140-a5b4-48b3-9e0f-c9a35de1e030",
       "status": "partial",
-      "statement": "Privileged operations on a Device Update account - creating or deleting the account, managing linked IoT hubs and storage accounts, managing device groups and their tags, importing and deleting update content, and starting or cancelling deployments - are all gated by Azure RBAC role assignments. The Device Update Administrator and Content Administrator roles are the high-impact ones; assigning them at the narrowest scope (the individual account rather than the subscription) limits blast radius. Custom roles can be built from the Microsoft.DeviceUpdate/* operations to separate, for example, deployment initiation from content import. However, the service offers no built-in separation between the roles beyond what the predefined definitions provide, and no per-device-group authorisation: a user with deployment rights on an account can target any group in that account. Privileged access is therefore limitable but not fully partitioned within an instance, so partial.",
+      "statement": "Privileged operations on Device Update - creating or deleting the account, managing instances, importing content, creating and managing deployments, and managing device groups - are gated by Azure RBAC roles such as Device Update Administrator, Device Update Content Administrator and Device Update Deployments Administrator. These can be assigned at the narrowest scope that still works (the Device Update account rather than the subscription), and custom role definitions can be built from the Device Update resource provider operations to remove actions such as delete or account reconfiguration. However, the service itself does not distinguish standing from eligible privilege; restricting privileged access to what duties require depends on the customer's role design and on PIM being used for activation. Device Update also has no separate break-glass or approval workflow of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control"
+          "title": "Azure Device Update access control",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -327,18 +355,26 @@
     {
       "control-id": "ism-1509",
       "uuid": "0e181a44-5ad3-4bf0-b66b-a018c005c37e",
-      "status": "implemented",
-      "statement": "Privileged actions against Device Update are Entra ID and Azure Resource Manager operations, so they land in the Entra ID sign-in and audit logs and in the Azure Activity Log for the account's resource group or subscription. Device Update also emits its own diagnostic logs, including update deployment and device-management operations, which can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting. Once routed, the records can be queried, alerted on and retained centrally, and exported to a SIEM. The service does not itself centralise or retain these logs; the organisation must configure the diagnostic setting and the destination. Note that data-plane operations performed by devices are not privileged access events and are logged separately.",
+      "status": "partial",
+      "statement": "Device Update does not generate its own privileged access audit trail. Privileged actions on the service (creating or deleting instances, managing accounts, linked hubs and private endpoint connections) are Azure control-plane operations recorded in the Azure Activity Log, and Entra ID role and PIM activations are recorded in Entra audit and sign-in logs. Both can be routed to a Log Analytics workspace, storage account or event hub through diagnostic settings, and analysed with Azure Monitor or Microsoft Sentinel. Central logging is therefore achievable, but only if the organisation configures the diagnostic settings and the destination; Device Update does not enable centralised export by default and does not itself aggregate privileged events. Break-glass account use is logged as ordinary sign-in and role-assignment activity, so it is captured only if those log categories are exported.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-monitor-resource-health",
           "rel": "reference",
-          "title": "Monitor Azure Device Update"
+          "title": "Monitor Azure IoT Hub (Device Update's underlying resource)",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "rel": "reference",
+          "title": "Microsoft Entra audit logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -349,17 +385,19 @@
       "control-id": "ism-1511",
       "uuid": "02ac5dcc-26f8-4c21-9d3b-7987361a5af7",
       "status": "partial",
-      "statement": "Device Update retains update content and deployment history for the life of the account, but it does not let the customer set a retention period or schedule backups aligned to business criticality. Retention and recovery objectives must therefore be designed around the customer-owned artefacts: update packages and manifests in blob storage with soft delete, versioning, and immutable retention policies sized to the organisation's continuity requirements; account, instance, and group definitions held in source control and redeployable; and the linked IoT hub covered by its own backup and configuration export. The customer must document the recovery time and recovery point objectives for each of these and confirm they meet the business continuity requirements, since the service provides no native retention configuration to point to.",
+      "statement": "Device Update holds little customer data of its own; the durable assets are the update content in the customer's storage account and the service configuration. Retention of update content can be aligned to business requirements through immutable blob retention policies and storage lifecycle rules, and configuration can be retained in source control. The service does not offer configurable backup schedules, retention periods or a documented recovery point objective for the account and instance, so the frequency and retention of any service-level backup cannot be set to match business criticality. Customers must decide their own retention for content and configuration and accept that the service metadata itself is not backed up on a schedule.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-deployments",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update deployments"
+          "title": "Device Update resources",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview",
           "rel": "reference",
-          "title": "Soft delete for blobs"
+          "title": "Blob lifecycle management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -369,18 +407,14 @@
     {
       "control-id": "ism-1574",
       "uuid": "c9a4bf8f-037e-4a59-adeb-84f53ebe8537",
-      "status": "partial",
-      "statement": "Device Update stores update content in a customer-owned Azure Storage account that you nominate at provisioning, so the data is not locked inside the service: blobs can be copied out with standard storage tooling, and update manifests and metadata can be exported through the Device Update REST API. That supports backup and migration in practice. However, the service provides no native bulk export, no documented decommissioning or data-return procedure, and no contractual artefact of its own; the portable-storage and data-return commitments you would rely on come from the Microsoft Products and Services Data Protection Addendum and the Azure service terms, plus whatever you negotiate in your own agreement. Deletion of the Device Update account does not automatically delete the linked storage account, so a decommissioning runbook must cover both. Documenting these arrangements in your contract is a customer action; the service only makes the data reachable.",
+      "status": "not-applicable",
+      "statement": "This control concerns what is written into contractual arrangements about portable data storage for backup, migration and decommissioning. It is a procurement and contract-drafting obligation, not a feature of Azure Device Update, so there is no service capability to assess. For context only: Device Update stores update packages and metadata in an Azure Storage account you own, so that content is retrievable with standard storage tooling, and update manifests can be re-exported; device compliance history and deployment records are service-side and are not offered as a bulk export. Whether Microsoft's contractual terms and your own agreement adequately document portability is a matter for your contract review, and the service cannot satisfy or evidence it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update resource and storage account model"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
-          "rel": "reference",
-          "title": "Microsoft ISM compliance offering (contractual context)"
+          "title": "Device Update resource and account concepts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -391,17 +425,19 @@
       "control-id": "ism-1579",
       "uuid": "edcc0374-8c42-4d9c-9767-d3c8c0d2b42a",
       "status": "partial",
-      "statement": "Device Update is a managed service and does not expose autoscale rules for the service itself; Microsoft manages its capacity. The customer-facing scaling levers are the linked IoT Hub tier and unit count, the storage account, and the rate at which update groups and rollouts are dispatched, all of which the customer can scale up on demand. Device Update does publish documented throttling and quota limits per account, subscription and IoT hub, which lets an organisation reason about headroom before a large rollout. There is no customer-visible dynamic scaling of the Device Update service in response to demand spikes, so the provider's ability to absorb genuine spikes cannot be independently verified by the customer beyond documented limits and service health history. Verification is therefore a documentation and load-test exercise against the customer-controlled dependencies, not a test of provider autoscaling.",
+      "statement": "Device Update does not autoscale in the sense of tenant-configurable scale rules: throughput for update deployments is governed by the service's own capacity and by the limits of the linked IoT Hub, and Microsoft manages the underlying scale. The customer can verify provider scaling behaviour by running a controlled load test — for example staging a large rollout to a representative device group and observing deployment throughput, throttling responses and error rates in the Device Update logs and metrics — and by raising a support request to confirm the service's documented scale limits and any quota increases. Because the scaling is provider-side and not exposed as tunable rules, the discussion and verification activity is a testing and support-engagement exercise rather than a configuration review, and the evidence sits with the customer's capacity plan.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control and roles"
+          "title": "Device Update access control and roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-limits",
           "rel": "reference",
-          "title": "Device Update for IoT Hub limits"
+          "title": "Device Update limits",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -412,17 +448,19 @@
       "control-id": "ism-1580",
       "uuid": "59db1da4-a36b-465d-b290-674be290fa2e",
       "status": "partial",
-      "statement": "Azure Device Update is a managed service whose control plane and data plane are hosted by Microsoft; the customer does not choose an availability zone or region pair for the service itself, and Microsoft's regional resilience for the service is documented in the service's reliability/resilience guidance rather than exposed as a customer setting. What the customer can do is keep the Device Update account and its linked IoT hub and storage in a region that offers zone redundancy, and design device-side update clients to retry and resume against the service endpoint so that a zone-level interruption does not stall a rollout. Device Update does not offer customer-selectable zone-redundant or geo-redundant replicas of the account, and there is no customer-controlled automatic failover between zones. The transition behaviour therefore rests on Microsoft's platform and on the customer's retry design, not on a configuration the customer can verify in their own tenant.",
+      "statement": "Azure Device Update is a managed service whose control plane and data plane are hosted by Microsoft; the customer does not choose an availability zone or region pair for the service itself, and Microsoft's regional resilience for the service is documented in its reliability guidance rather than configured by the tenant. What the customer does control is the placement of the dependencies that make an update deployment resilient: the IoT Hub instances that Device Update is linked to, the storage account holding update content, and the device update account itself, each of which can be created as zone-redundant or in a paired region. Automatic transition between zones therefore depends on those linked resources being zone-redundant and on devices being able to reach an alternate hub, not on a Device Update setting. There is no Device Update configuration that fails a deployment over between zones, so the control is only partly addressable from this service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update for IoT Hub resources and limits"
+          "title": "Device Update resource and account overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-service-by-region",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-iot-hub-device-update",
           "rel": "reference",
-          "title": "Azure service availability by region"
+          "title": "Reliability in Azure Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -432,18 +470,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "c73dc83d-4031-4d3e-b1d8-6e1bb031c165",
-      "status": "partial",
-      "statement": "Device Update emits diagnostic and operational telemetry that can be routed to Azure Monitor: account-level diagnostic settings, update deployment and device operation logs, and metrics covering rollout progress and failures. Azure Monitor alert rules can be created on those metrics and on activity log events, and the linked IoT Hub and storage account can be monitored for capacity and availability with their own metrics and alerts. What Device Update does not provide is a native, continuously refreshed capacity and availability dashboard for the service itself; the customer must assemble alert rules and workbooks, and service-level availability is observed indirectly through Microsoft-published service health and the customer's own success-rate telemetry. Continuous real-time monitoring is therefore achievable but is a customer-built composition across Device Update diagnostics, IoT Hub metrics and Azure Monitor, and its coverage of the provider's internal capacity is limited.",
+      "status": "implemented",
+      "statement": "Device Update emits platform metrics and diagnostic logs that can be routed to Azure Monitor, including deployment and device update operation results, and these can be used to build alerts on failed or stalled deployments and on update compliance drift. Azure Monitor alert rules, action groups and workbooks provide the continuous monitoring and notification layer, and metric alerts can fire on thresholds such as a rising count of failed deployments within a window. Availability of the service itself is observed through Azure Resource Health and Service Health alerts, which the customer can configure to notify on outages affecting the Device Update account or its linked IoT Hub. The service supplies the telemetry and Azure Monitor supplies the real-time evaluation; neither is enabled by default, so the monitoring must be configured and its alert delivery tested before it can be relied on.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-metrics",
           "rel": "reference",
-          "title": "Device Update diagnostics and logging"
+          "title": "Device Update metrics",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor",
           "rel": "reference",
-          "title": "Monitor Device Update for IoT Hub"
+          "title": "Monitor Device Update with Azure Monitor",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -454,17 +494,19 @@
       "control-id": "ism-1586",
       "uuid": "724612c2-ffd9-4b76-93f7-a86793e1c8a9",
       "status": "partial",
-      "statement": "Device Update emits diagnostic logs through Azure Monitor diagnostic settings, including update import and deployment operations, device group and device management activity, and the results of update attempts, which can be routed to a Log Analytics workspace, storage account or event hub for retention and querying. These records show which update packages were imported into the account, by whom, and which devices received them, which gives an audit trail of data entering and leaving the service. They are operational and audit records rather than a complete record of every byte transferred: they do not capture the contents of packages, nor traffic to the customer's own storage account outside Device Update operations. Full import/export accounting therefore needs the customer to combine Device Update logs with storage account logging (blob read/write and diagnostic logs on the import container) and network flow logs, and to alert on unexpected import sources or export destinations.",
+      "statement": "Device Update records update deployment and device operations, and diagnostic settings can send those logs to a Log Analytics workspace, storage account or event hub, with resource logs covering update imports, deployments and device group actions. Azure Storage diagnostics and blob access logging on the linked storage account record reads and writes of update content. Together these give an audit trail of what was imported and deployed. They do not constitute a complete record of all data imports and exports: the service does not log every byte transferred, and content pulled by devices from the service is not itemised per device transfer. Full coverage requires correlating Device Update logs, storage logs and firewall or NSG flow logs in the customer's SIEM, which is a customer-built process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-diagnostics",
           "rel": "reference",
-          "title": "Device Update diagnostic settings"
+          "title": "Device Update diagnostic logs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor",
           "rel": "reference",
-          "title": "Device Update monitoring and diagnostic logs"
+          "title": "Monitor Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -475,17 +517,19 @@
       "control-id": "ism-1591",
       "uuid": "02005975-bce9-48a4-8ae4-a2887300539a",
       "status": "partial",
-      "statement": "For a detected malicious actor, the fastest effective action in Device Update is to remove or suspend their Entra ID role assignments and, if the identity itself is suspect, disable the account or revoke its sessions in Entra ID; this takes effect on the next token acquisition or refresh. Device Update has no per-user kill switch of its own and no notion of suspending an individual account inside the service. Where the concern is a compromised automation credential rather than a person, the options are rotating the account or instance keys and regenerating SAS tokens, which invalidates the old secret but is disruptive and cannot be scoped to a single actor. Disabling public network access or applying a deny Azure Policy is a service-wide outage measure, not a targeted response, and will not stop an actor who already holds a valid token until that token expires. Rapid detection and the decision to act still depend on customer monitoring of Azure Activity Log and Entra sign-in logs.",
+      "statement": "When malicious activity is detected, the fastest service-level lever is to remove the suspect principal's Azure RBAC role assignments on the Device Update account and instances, which takes effect without redeployment. Disabling public network access or applying a private-endpoint-only configuration cuts off all external access to the account, which is effective for containment but affects every legitimate user and does not distinguish the attacker. Rotating the account's shared access keys and revoking SAS tokens invalidates credentials that may have been exfiltrated, but Device Update has no per-user keys or token revocation list, so the blast radius is the whole account. Azure Policy deny assignments can block new role assignments but cannot revoke existing access. There is no session revocation endpoint in Device Update itself; terminating a compromised user's sessions is done in Entra ID. Detection is also outside the service, relying on Azure Activity Log and diagnostic settings.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update control access"
+          "title": "Azure Device Update control access",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-manage-account",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-diagnostics",
           "rel": "reference",
-          "title": "Manage an Azure Device Update account"
+          "title": "Azure Device Update diagnostics and logging",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -496,22 +540,25 @@
       "control-id": "ism-1610",
       "uuid": "993fbb95-359f-4004-962f-87d443fb2224",
       "status": "partial",
-      "statement": "Azure Device Update is a managed IoT device-update service whose control plane is Entra ID and Azure RBAC; it has no break-glass account of its own. Emergency access is therefore built from tenant-level mechanisms: Entra ID emergency access accounts excluded from Conditional Access, and Privileged Identity Management emergency activation for roles such as Owner on the Device Update account or the built-in Device Update Administrator/Content Administrator roles. Microsoft documents the emergency-account pattern and PIM activation, but the documentation, the periodic test, and the re-test after significant infrastructure change are customer obligations. Device Update adds no emergency path of its own, and there is no service-side facility to rehearse a break-glass sign-in. Treat this as partially met: the platform supplies the mechanisms, the organisation must document and exercise them.",
+      "statement": "Azure Device Update is a managed IoT device-update service; it has no break-glass account of its own. Emergency access to the service is emergency access to the Azure control plane, so the documented options are Entra ID break-glass accounts (cloud-only, excluded from Conditional Access and PIM, long random credentials held offline), PIM emergency activation of eligible role assignments with justification and approval bypass, and customer lockout for provider access. Microsoft documents each of these, but the ISM requirement to document and test the method at initial implementation and after fundamental infrastructure change is a customer process obligation. Device Update supplies no test harness or scheduled verification for emergency access, and no evidence artefact that a test occurred. The organisation must record the procedure and run and retain test evidence itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/customer-lockout-overview",
           "rel": "reference",
-          "title": "Azure Device Update control access / RBAC roles"
+          "title": "Customer lockout for managed applications",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Manage emergency access accounts in Azure RBAC",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -522,17 +569,19 @@
       "control-id": "ism-1649",
       "uuid": "c33c3a9b-615d-48d2-9e82-a6993b9d7da6",
       "status": "partial",
-      "statement": "Device Update has no just-in-time mechanism of its own; it relies entirely on Microsoft Entra Privileged Identity Management. Because Device Update authorisation is Azure RBAC, PIM for Azure resources can make a user eligible for Device Update Administrator, Content Administrator or a custom role, requiring activation with justification, approval, ticket reference, MFA and a bounded duration before the assignment becomes active. Eligible assignments can be scoped to a single Device Update account. This is a documented, working option, but it is a separate service that must be licensed (Entra ID P2 or Governance) and configured by the customer, and it does not cover standing assignments made outside PIM. The control is therefore met only through PIM, not by Device Update itself, hence partial.",
+      "statement": "Device Update has no just-in-time mechanism of its own; it relies entirely on Microsoft Entra Privileged Identity Management. PIM can make a Device Update role (including custom roles built on Device Update operations) eligible rather than permanently active, with activation requiring justification, a ticket reference, MFA, approval by a nominated approver, and a bounded activation duration and expiry. Assignments are made at management group, subscription, resource group or Device Update account scope, and PIM audit history records activations. This satisfies just-in-time administration for the Azure control plane around Device Update, but it does not cover actions taken inside the service after activation - once a deployment role is active, all deployments permitted by that role are available until the activation expires - and PIM requires Microsoft Entra ID P2 licensing.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control"
+          "title": "Azure Device Update access control",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -543,12 +592,13 @@
       "control-id": "ism-1689",
       "uuid": "2e60f4a9-2bae-4457-9865-efc2176d7e29",
       "status": "not-applicable",
-      "statement": "This control concerns operating environments that privileged accounts can log on to, and Device Update is a managed Azure service: there is no customer-visible operating environment, host or logon session for the service, so the notion of a privileged account logging on to an unprivileged environment does not arise within Device Update. Administrative actions are performed through the Azure control plane and API using Entra ID tokens, not by interactive logon to a server. The related risk for the customer's own environments (for example the build hosts or operator workstations used to author update packages) is outside this service and must be addressed through Entra ID device and sign-in controls.",
+      "statement": "Device Update is a platform service with no operating environment that a privileged user logs on to. Administration happens through the Azure portal, CLI, SDKs and REST API against the Azure control plane, authenticated by Entra ID and authorised by Azure RBAC; there is no host, shell or local administrator account associated with the service for a privileged user to reach. The service does not expose an unprivileged operating environment that a privileged account could be used to log on to, so the scenario the control addresses does not arise here. The equivalent concern for this service is whether a privileged Entra ID identity is also used for ordinary day-to-day access to other Azure resources, which is governed by the customer's Entra ID and conditional access configuration rather than by Device Update.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-security",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update access control with Azure RBAC",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -559,17 +609,19 @@
       "control-id": "ism-1707",
       "uuid": "1f602932-2dc6-48f1-88b1-fd5fd8a78a13",
       "status": "partial",
-      "statement": "Device Update's own role-based access control (Owner, Contributor, Reader and the Device Update administrator roles) governs who can change or delete accounts, instances, groups, and deployments, but it does not distinguish a backup administrator from other privileged users, and it offers no protection against an Owner deleting the resource. Separation has to come from elsewhere: resource locks with CanNotDelete on the Device Update account and instance stop deletion even by Owners, and immutable blob policies on the storage account holding update content prevent even storage account owners from deleting protected blobs, with the policy itself only removable by a user holding the privileged policy-management permission. Azure Backup vaults add a further separation through resource guard and multi-user authorisation. None of this is native to Device Update, so the requirement is met only through the surrounding services and customer process.",
+      "statement": "Device Update has no backup objects of its own, so there is nothing in the service for a privileged account to be barred from altering. Where the customer's update content sits in Azure Storage, immutable blob policies with time-based retention and legal hold, plus the storage account's own role assignments, can prevent even subscription-level administrators from modifying or deleting those blobs until retention expires, provided the policies are locked. Azure Backup vaults add their own separation of duties. None of this is enforced by Device Update itself, and a customer who holds Owner on the subscription can still delete the Device Update account and instance, so the protection is only as strong as the surrounding storage and backup configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Azure Backup role-based access control",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-policy-configure-version-scope",
           "rel": "reference",
-          "title": "Azure Backup resource guard overview"
+          "title": "Configure and lock an immutability policy",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -579,18 +631,20 @@
     {
       "control-id": "ism-1735",
       "uuid": "6917b6d1-5854-45c1-8d87-8c83f7b89a1d",
-      "status": "not-supported",
-      "statement": "Device Update has no concept of physical media and no destruction capability. It cannot attest that media holding update payloads or device records has been destroyed, and it exposes no certificate of destruction. The closest documented options are logical: purge of soft-deleted blobs in the linked storage account, deletion of the storage account itself, and cryptographic erasure by deleting the customer-managed key protecting the account. Microsoft's published data-handling terms describe disk-level sanitisation of decommissioned infrastructure, but that is a provider assurance statement, not a service feature you can invoke or log per dataset. If your requirement is that unsanitisable media be destroyed with evidence, Device Update cannot satisfy it; you would need to rely on the provider's contractual and audit-report assurances for the underlying physical estate, and treat the service as out of scope for media destruction.",
+      "status": "partial",
+      "statement": "Device Update does not manage physical media, so it cannot itself destroy a disk or device. For the data it holds, the closest native equivalent to destruction is cryptographic erasure: the instance and its linked storage account can be encrypted with a customer-managed key in Azure Key Vault, and disabling or deleting that key renders the ciphertext unrecoverable. That is a documented capability, but it is a key-lifecycle action you must perform and evidence, and it depends on the key being the sole means of decryption (no platform-managed fallback, no exported copies). Hard deletion of the instance and of the storage container is also available once soft delete and purge protection windows are satisfied. Neither path produces a certificate of destruction; you would record the key revocation or purge event from the Activity Log as your evidence. Physical destruction of Azure datacentre media is handled under Microsoft's own processes and is not something you can direct or verify through this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Device Update resource and storage account model"
+          "title": "Device Update security and customer-managed keys",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/customer-managed-keys-overview",
           "rel": "reference",
-          "title": "Soft delete and purge for blobs"
+          "title": "Customer-managed keys for Azure Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -601,17 +655,19 @@
       "control-id": "ism-1781",
       "uuid": "3d9a2503-77f2-464e-96c4-877cae2e1e6c",
       "status": "partial",
-      "statement": "Device Update supports private connectivity: a private endpoint can be created for the account and instance, which places the service's inbound endpoints on a customer virtual network address and removes reliance on the public path, and network security groups and private DNS zones govern that traffic. Outbound traffic from devices and from the service to the linked storage account can be constrained with service endpoints or private endpoints and firewall rules on the storage account. However, Device Update does not offer a full deny-public-access switch that guarantees all traffic is private in every configuration, and device-side update downloads depend on the device's own network controls. Encryption of the traffic is TLS-based as described elsewhere; the control is partly supported rather than fully satisfied by the service alone.",
+      "statement": "All management and data-plane traffic to Device Update, including update import, deployment orchestration and device-side content download, is carried over HTTPS and is encrypted in transit; the service does not offer an unencrypted HTTP path for its APIs. The service also supports private connectivity: a private endpoint can be created in a customer virtual network for the Device Update account, with private DNS resolution, so that traffic from import clients and devices stays on the Microsoft backbone or the customer's own network rather than the public internet. Network security groups and route controls apply to the customer's subnet and can restrict which hosts reach the private endpoint. The limitation is that the encryption itself is fixed at TLS 1.2 with platform-chosen suites, so the customer cannot select the cryptographic algorithms used on the service leg, and the device update agent's own transport settings are governed by the device, not by the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-private-link",
           "rel": "reference",
-          "title": "Private endpoints for Device Update"
+          "title": "Azure Device Update private endpoints",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -622,12 +678,19 @@
       "control-id": "ism-1852",
       "uuid": "96543a05-8aae-4559-9571-51fd81071586",
       "status": "partial",
-      "statement": "Read-only and limited roles are available for Device Update: Reader at the Azure scope, plus Deployments Reader and Content Reader, which allow a user to view deployment status and imported content without changing anything. These can be assigned at resource group or account scope so that monitoring, audit and support staff see only the instances they need. Custom roles can restrict visibility further to specific read operations. The limitation is granularity: there is no way to grant read access to one device group or one deployment while withholding others within the same account, so unprivileged access is bounded by account, not by data subset. Combined with Entra ID group-based assignment and access reviews this supports least privilege for unprivileged users, but the residual gap means partial rather than implemented.",
+      "statement": "Read-only and limited duties in Device Update are served by Device Update Reader, Device Update Content Reader and Device Update Deployments Reader, which allow viewing accounts, instances, groups, updates and deployment history without changing them. These can be assigned at resource group or account scope so that unprivileged users see only the instances relevant to them. The gap is granularity: the roles are not scoped per device group, per update or per deployment, so a reader sees all groups and all content within the assigned scope, and there is no built-in role that permits, for example, deploying to one group only. Achieving true minimum unprivileged access therefore requires custom roles plus careful scope selection by the customer; the service does not provide finer-grained authorisation natively.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control"
+          "title": "Azure Device Update access control",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Azure RBAC scope overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -638,17 +701,13 @@
       "control-id": "ism-2124",
       "uuid": "59c02cf0-0f36-43d2-a8bb-46128d707141",
       "status": "not-supported",
-      "statement": "Device Update is a managed data-plane service consumed through the Azure control plane and public endpoints; it is not a remote administration channel into customer systems, and it offers no concept of provider-side remote management sessions, approved source addresses or approved time windows. Microsoft support and engineering access to the underlying platform is governed by Microsoft's own personnel controls and customer lockbox for support operations, not by per-organisation network or time restrictions configured in Device Update. Network restriction of customer access to the service is possible through private endpoints and firewall rules on the account and linked hub, but that constrains the customer's own connectivity rather than provider access. If the organisation treats Microsoft as a service provider requiring approved access paths and windows, that requirement cannot be met through this service's configuration and must be addressed contractually or through customer lockbox and support-plan arrangements.",
+      "statement": "Device Update is a platform service that the organisation operates within its own tenant; Microsoft does not hold a standing remote-management channel into the customer's Device Update account, IoT Hub or devices that the customer can constrain by source address or time window. The service offers no mechanism for the customer to approve, schedule or restrict provider access to specific management tools, network ranges or time periods, because there is no such provider-initiated access path to restrict. Administrative access to the service is entirely through the customer's own Entra ID identities and Azure RBAC, which the customer controls directly. Where Microsoft support engagement is required, that is handled through the organisation's support agreement and Azure Lighthouse or just-in-time access arrangements rather than through any Device Update feature, so this control cannot be satisfied by the service itself.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-cust-usage-logs",
-          "rel": "reference",
-          "title": "Customer lockbox for Microsoft Azure"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update access control"
+          "title": "Device Update access control and roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -659,17 +718,25 @@
       "control-id": "ism-2125",
       "uuid": "41ae0889-b6bd-4bac-b900-8ab05e0ba3ff",
       "status": "partial",
-      "statement": "Microsoft's own access to Device Update customer data is governed by customer lockout and the Lockbox approval workflow, which raises an approval request the customer can review and decline, and by just-in-time access with approval and audit. Those approvals and the resulting access are recorded in the tenant's audit and activity logs, which Microsoft support staff cannot edit or delete, and can be routed to a customer-controlled Log Analytics workspace or immutable storage. The gap is analysis: Device Update provides no built-in detection of anomalous provider access, so timely review depends on the organisation building alerts and a review process over the exported logs. Also, lockbox does not cover every support scenario, and some platform-level maintenance is not surfaced as a per-customer approval. Independent logging is therefore achievable but the detection obligation remains with the customer.",
+      "statement": "Device Update is a first-party Microsoft service, so provider access to the service platform is not something the customer can log independently. What the customer can do is log its own access and the provider's access to customer-owned resources: Azure Activity Log entries for control-plane operations, Entra sign-in and audit logs, and, where Microsoft support or engineering access is involved, customer lockout for managed applications and the Just-In-Time access approval records. These can be exported to a customer-controlled workspace or immutable storage that Microsoft cannot alter. The gap is that platform-internal access by Microsoft personnel to the Device Update service itself is not exposed to the customer as an independent log stream, so full independent logging of all provider access cannot be achieved from the service. Timely analysis depends on the customer building alerting in Sentinel or Monitor.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-storage",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Customer-managed storage and immutable retention for logs"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/customer-lockout-overview",
+          "rel": "reference",
+          "title": "Customer lockout for managed applications",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -680,17 +747,19 @@
       "control-id": "ism-2138",
       "uuid": "d2253db8-38ef-4b04-a784-efbdb3f687c3",
       "status": "partial",
-      "statement": "Azure Device Update is provisioned as an account-level resource whose instance is tied to an Azure IoT Hub. Creating it requires the caller to hold permissions such as Contributor on the resource group and, for the linked hub, rights to read and configure the hub; the portal and CLI flows also register the Microsoft.DeviceUpdate resource provider in the subscription. Device Update does not itself create application registrations or grant tenant-wide OAuth consents, so there is no service-owned consent object to review. What does need periodic review is the set of human and workload identities holding Contributor, Owner or Device Update Administrator roles on the account and hub, plus any service principals used by CI/CD pipelines to deploy updates. Microsoft provides Entra ID access reviews, sign-in and audit logs, and the Microsoft Entra permissions report to support that review, but the six-monthly cadence and revocation decisions are customer processes, not something the service enforces.",
+      "statement": "Azure Device Update is built on an Azure IoT Hub instance and an Azure Device Update account, and the service creates and uses service principals and managed identities in the tenant to do its work. The service's own documentation does not present a consolidated inventory of the application registrations, enterprise applications, API permissions and OAuth grants it establishes, so an organisation cannot rely on the service to enumerate its own consents. What the platform does provide is the tooling to perform the review: Microsoft Entra ID enterprise application and app registration listings, the OAuth permission grants blade, and Microsoft Entra ID access reviews and entitlement management can be used to periodically re-attest grants and revoke unused applications or excessive permissions. The six-monthly cadence, the scope of the review and the revocation decisions are customer governance obligations that must be run as a separate process; the service neither schedules nor enforces them.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/create-device-update-account",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Create an Azure Device Update account"
+          "title": "Device Update resources and accounts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
           "rel": "reference",
-          "title": "Azure Device Update access control and roles"
+          "title": "Microsoft Entra access reviews",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -701,17 +770,19 @@
       "control-id": "ism-2143",
       "uuid": "7dd50516-2f69-48bf-b0c2-31b42e42bb09",
       "status": "partial",
-      "statement": "Device Update authenticates callers with Microsoft Entra ID and authorises them through built-in roles (for example a role that permits managing content and one that permits only reading), plus an account-level and instance-level access-control model. Unique credentials per environment are achievable by giving each environment's Device Update account its own set of role assignments on distinct managed identities or service principals, and by using separate managed identities for the import and deployment automation in each environment. The service does not create or rotate credentials itself and does not prevent an operator from assigning the same identity to roles in more than one environment's account, so uniqueness depends on customer identity governance. Devices authenticate to the linked IoT hub, not to Device Update, so device credential uniqueness is an IoT Hub concern. Workloads that import content also use a storage account credential or managed identity, which must likewise be distinct per environment.",
+      "statement": "Device Update authenticates to its linked IoT hub and storage account using a system-assigned managed identity created with the Device Update account, and access to the Device Update data plane is granted through Azure RBAC roles scoped to that account. Because each Device Update account has its own managed identity and its own role assignments, separate accounts per environment give each environment a distinct credential set with no shared secret. The limits: the managed identity is per account, not per environment by design, so uniqueness is only as good as the deployment pattern; the service does not prevent the same principal being granted roles on accounts in several environments; and the IoT hub device keys and shared access policies that Device Update relies on are managed in IoT Hub, not Device Update, so credential separation there must be enforced separately. There is no Device Update-specific credential rotation or per-workload credential feature.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-azure-ad-app",
-          "rel": "reference",
-          "title": "Device Update service principal and API authentication"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control, roles and managed identities"
+          "title": "Device Update access control",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-managed-identity",
+          "rel": "reference",
+          "title": "Device Update managed identities",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -722,17 +793,19 @@
       "control-id": "ism-2146",
       "uuid": "8e71ff0f-7cfc-4ad9-92a5-cdf8ac3c42da",
       "status": "partial",
-      "statement": "Device Update does not issue long-lived static credentials of its own for the service to authenticate with; access to the account, instances and update content is via Entra ID identities and Azure RBAC, and devices authenticate to the linked IoT Hub using its own device credential model. The static secrets that do exist are ones the customer creates: shared access policies and keys on the IoT Hub and its backing storage, storage account keys or SAS tokens for import containers, and client secrets or certificates on any service principal used to automate imports and deployments. Device Update provides no mechanism to expire, rotate or revoke those; that relies on Entra ID credential expiry and on rotating hub and storage keys, with Microsoft Defender for Cloud and Entra ID sign-in logs helping to spot unused credentials. Revocation on decommissioning is a customer operational task.",
+      "statement": "Device Update authenticates to its backing IoT Hub and storage using managed identities, which carry no static secret for the customer to rotate or revoke, and the service supports role-based access for its own operations. However, the service also relies on shared access signature keys on the IoT Hub and on storage account keys or connection strings in some configurations, and these are long-lived static credentials that remain valid until explicitly regenerated. The service does not automatically expire or revoke them when a Device Update instance is decommissioned or when a workload stops using them. Revocation is a customer action: regenerating IoT Hub SAS keys, rotating storage keys, deleting the managed identity role assignments, and removing the Device Update account. The service provides no built-in credential lifecycle management or expiry enforcement, so the control depends on customer process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update access control"
+          "title": "Device Update access control and roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-security-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "IoT Hub security best practices"
+          "title": "Device Update security overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -743,17 +816,19 @@
       "control-id": "ism-2148",
       "uuid": "e07b389a-3439-4b02-b7f6-9ce98dc0aa8b",
       "status": "partial",
-      "statement": "Device Update does not issue its own user sessions or refresh tokens; authentication artefacts are Entra ID tokens, so revocation is performed in Entra ID (revoke refresh tokens / session revocation, or disabling the account), and the effect on Device Update follows once the access token lifetime elapses. Device Update does not evaluate device compliance or high-risk sign-in signals itself; those come from Entra ID Conditional Access and Identity Protection, which can block issuance of new tokens but cannot retroactively invalidate an already-issued access token. For non-user credentials, Device Update account and instance keys and SAS tokens can be regenerated, which is the closest equivalent to revocation, but there is no per-token revocation list and no way to revoke a single SAS token without rotating the signing key. There is also no Device Update-side mechanism to react to a device falling out of compliance. The control is therefore only partly supportable and depends on Entra ID configuration plus customer process.",
+      "statement": "Azure Device Update does not issue or manage its own user sessions or refresh tokens; authentication is delegated to Microsoft Entra ID, so revoking a user's sessions, refresh tokens and other artefacts after a credential reset, compromise, compliance failure or risky sign-in is performed in Entra ID (revoke refresh tokens, session revocation, Conditional Access), not in Device Update. Device Update's contribution is that its control plane honours the resulting token state on the next request, and that removing RBAC role assignments immediately ends the principal's authorisation. The account's shared access keys and SAS tokens are separate long-lived secrets with no per-user identity and no revocation list; the only way to invalidate them is to regenerate the keys, which affects every consumer. Device Update has no device-compliance or risk signal of its own to trigger revocation.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update control access"
+          "title": "Azure Device Update control access",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-revoke-user-access",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -764,17 +839,19 @@
       "control-id": "ism-2151",
       "uuid": "4391ceb6-94c9-4d11-986a-606113bea337",
       "status": "partial",
-      "statement": "Azure Device Update is a managed service whose account, instance, and linked IoT hub metadata are held by Microsoft; the service itself does not expose a backup artefact that a customer can place under an immutability mechanism. What the customer can do is protect the data the service depends on: the update content and import manifests stored in the customer's own storage account can be placed in a container with blob versioning and a time-based retention or legal hold policy, which enforces write-once semantics for the retention period and blocks overwrite and deletion even by account owners. Configuration of the Device Update account and instance can be captured as infrastructure as code in a repository with immutable history. There is no native Device Update backup that can be made immutable, so the control is only partly addressed and depends on the customer's storage and repository design.",
+      "statement": "Azure Device Update is a managed service whose account, instance and linked IoT hub metadata are held by Microsoft; the service itself exposes no backup artefact that a customer can place under an immutability mechanism. What a customer can make immutable is the content they own: the update manifests, import manifests and update files stored in the customer's Azure Storage account, which can be written to containers with immutable blob storage (time-based retention or legal hold) and versioning, and the infrastructure-as-code definitions held in a repository with protected branches. Those measures protect the customer's source artefacts, not a service-level backup, so the control is only partly addressed. There is no documented Device Update feature that produces a customer-controlled, immutable backup of the service configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update for IoT Hub resources and accounts"
+          "title": "Device Update resources and storage accounts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -785,17 +862,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "30de8729-963d-45b4-99b6-1c77edad7bd7",
       "status": "partial",
-      "statement": "Azure Device Update is a managed IoT device-update service (backed by an IoT Hub instance and a Device Update account). Its control-plane activity is recorded in the Azure Activity Log, and Microsoft documents diagnostic settings for the Device Update account that route logs and metrics to a Log Analytics workspace, a storage account, or an event hub, which is the path to central collection and retention. Resource-level diagnostic settings can also be enforced and their destinations constrained with Azure Policy. Protection against modification or deletion of collected logs depends on the chosen sink: storage-account immutability and locks, or workspace-level controls, are separate configurations. Device Update does not itself provide a tamper-evident audit store, and device-side update agent activity is only visible to the extent the device or IoT Hub reports it. Central collection, protection and retention therefore require the customer to configure and govern the sinks.",
+      "statement": "Azure Device Update is a managed IoT device-update service (accounts, instances, device groups, deployments, update compliance). Its control-plane activity is recorded in the Azure Activity Log, and resource-level diagnostic settings can route logs and metrics to a Log Analytics workspace, storage account, or Event Hubs for central collection. Microsoft Sentinel can ingest those streams and Defender for Cloud can surface alerts. Protection against modification or deletion is only partly native: Activity Log retention is limited unless exported, and the service does not offer immutable/WORM storage of its own; immutability depends on the chosen destination (storage immutability policies, workspace retention and purge protection, or Sentinel data retention). Device-side update events are reported by the device agent and depend on the customer's own logging pipeline. Nothing here is enabled by default, and no live deployment is asserted.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor-deploy",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Monitor and troubleshoot Device Update"
+          "title": "Azure Device Update control access",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -806,17 +885,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "8c32cd5e-f4e8-4250-90e1-312c98b2a474",
       "status": "partial",
-      "statement": "Azure Device Update is a managed IoT device update service (accounts, instances, device groups, update deployments, device import/registration, diagnostics). It does not itself analyse behaviour or raise security alerts. Detection depends on adjacent services: Defender for IoT (device-side and hub-side threat detection for IoT Hub fleets), Defender for Cloud alerts on the subscription's control-plane activity, Microsoft Sentinel analytics rules over the Device Update resource logs and Entra ID sign-in/audit logs, and Azure Monitor activity log alert rules on administrative operations such as account or instance creation, group deletion, or deployment cancellation. Device Update diagnostic settings can route logs to Log Analytics, storage or Event Hubs, which is the prerequisite for any of these. The service therefore supplies the telemetry and the control-plane events, but the analysis, correlation and timely triage must be built and operated by the customer. Nothing in Device Update performs anomaly analysis on update content, device compliance or deployment outcomes.",
+      "statement": "Azure Device Update is a managed IoT device-update service (accounts, instances, device groups, deployments, update compliance). It does not itself analyse behaviour or raise security alerts. Detection of anomalous activity depends on adjacent services: Defender for Cloud (including Defender for IoT, which surfaces device-side and update-related alerts), Microsoft Sentinel analytics rules over the Device Update resource logs and Entra ID sign-in logs, Entra ID Protection risk detections for the identities that administer instances, and Azure Monitor activity log alert rules for control-plane operations such as instance or group creation, deployment creation and cancellation, and role assignment changes. These can be enabled and tuned, but the analysis, triage and timely response are customer processes. Device Update contributes the telemetry (diagnostic settings to Log Analytics, Event Hubs or storage) rather than the detection logic, so the control is only partly met by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
           "rel": "reference",
-          "title": "Device Update diagnostics"
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "rel": "reference",
+          "title": "Azure Device Update control access",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor",
           "rel": "reference",
-          "title": "Monitor Device Update"
+          "title": "Monitor Azure Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -828,17 +915,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "2194ec33-335a-4c65-ae84-9721455b869b",
       "status": "partial",
-      "statement": "Device Update holds no identity or credential store of its own; access is via Entra ID (ARM control plane) and, for devices, via IoT Hub device identities and the Device Update agent's authentication to the service. Baseline data for identity and credential access therefore lives in Entra ID sign-in and audit logs, and for devices in IoT Hub connection and identity logs, not in Device Update. Device Update contributes baseline-relevant operational data: who changed accounts, instances, groups and deployments, and when; device import and registration events; and deployment success/failure patterns per group. These can be baselined in Log Analytics or Sentinel, but no native baseline is established or maintained by the service, and there is no built-in privileged-access or remote-access baseline. Customers must define normal patterns and keep them current.",
+      "statement": "Device Update has no built-in behavioural baselining. Baselines must be built from the logs it exports: control-plane operations in the activity log (who created or modified instances, device groups, deployments, tags and role assignments, and from where), Entra ID sign-in patterns for administrative identities, and device-side update outcomes and compliance states. Sentinel or Log Analytics can hold these as a baseline and alert on deviation, and Entra ID Protection learns identity risk patterns for the tenant. What is missing is any Device Update-native notion of normal update cadence, deployment timing or device group behaviour; the customer must define those thresholds and maintain them as the fleet and deployment practices change. Device-level remote access and privileged access on the devices themselves are outside Device Update's visibility.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update access control"
+          "title": "Azure Device Update control access and roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor",
           "rel": "reference",
-          "title": "Device Update diagnostics"
+          "title": "Monitor Azure Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -849,17 +938,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "0898c50a-2b27-481c-8c83-1ca670eeb8f4",
       "status": "partial",
-      "statement": "Device Update provides no detection content to evaluate or tune, so effectiveness testing and refinement fall entirely on the customer's Sentinel/Defender configuration and processes. What the service does support is the raw material: diagnostic logs and activity log events that can be replayed, back-tested and used to tune analytics rules, plus the ability to change log categories and destinations as detection needs evolve. Microsoft does publish threat intelligence and security research through Defender for IoT and Defender for Cloud, and Sentinel supports threat intelligence connectors, but none of that is specific to Device Update and none of it is automatically applied to Device Update telemetry. There is no native detection-tuning, coverage-reporting or purple-team capability in the service. Sector-specific threat intelligence relevant to IoT update pipelines must be sourced and mapped by the customer.",
+      "statement": "Device Update provides no detection content to evaluate or refine. Effectiveness testing and refinement apply to the surrounding stack: Sentinel analytics rule tuning and fusion/ML-based detections, Defender for Cloud and Defender for IoT alert quality, Entra ID Protection risk policies, and activity log alert coverage. Microsoft does publish threat intelligence and updates detection content in these services, and Sentinel supports threat intelligence connectors and scheduled rule review, but the mapping of that intelligence to Device Update-specific attack paths (for example unauthorised deployment creation, tampered update packages, or abuse of the service principal used for importing updates) is a customer exercise. There is no Device Update feature that reports on detection coverage or validates that alerts fire as intended, so this control is met only through customer-run purple-team or simulation activity against the exported telemetry.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-integration-365-defender",
           "rel": "reference",
-          "title": "Monitor Device Update"
+          "title": "Microsoft Defender for Cloud integration",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
           "rel": "reference",
-          "title": "Import threat intelligence into Sentinel"
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -870,17 +961,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "73fdd7a4-2365-4102-b1c1-fc4e3f965473",
       "status": "partial",
-      "statement": "Azure Device Update stores account, instance and update metadata in a Microsoft-managed data store that is encrypted at rest by the platform, and update content is held in a linked storage account whose encryption the customer controls. In transit, all access to the service endpoints and to the management APIs uses TLS, and the service can be restricted to private network paths. The gap is that the customer cannot select or verify the specific cryptographic algorithms used for the service's internal data store, and cannot bring their own key for the Device Update metadata store itself; key control is only available for the linked storage account and any customer-managed resources. ASD-approved algorithm assurance therefore rests on Microsoft's published attestations rather than on customer configuration.",
+      "statement": "Azure Device Update stores update metadata, device groups, deployments and update content in an Azure-managed data store. Data at rest is encrypted by the platform using AES-256 by default, and the service supports customer-managed keys held in Azure Key Vault or Managed HSM for the account's data store, giving the customer control over key lifecycle and revocation. In transit, all access to the service endpoints and the underlying storage is over HTTPS with TLS 1.2 or above, and the service enforces a minimum TLS version of 1.2 on its public endpoints. The gap is that the customer cannot select the cipher suite set or raise the minimum TLS version above 1.2 through Device Update configuration, and the service does not expose a documented option to require TLS 1.3 only. ASD-approved cryptography is therefore met for encryption at rest and for the transport protocol floor, but cipher suite selection and TLS 1.3 enforcement are not customer-configurable and must be assessed against the platform's defaults rather than a service control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-encryption",
           "rel": "reference",
-          "title": "Data encryption and key management for Device Update"
+          "title": "Azure Device Update data encryption at rest",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Azure Device Update security overview"
+          "title": "Azure Device Update security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -891,17 +984,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "41217303-67c6-4f3c-aced-835198f3f7fe",
       "status": "partial",
-      "statement": "Azure Device Update is a managed IoT update distribution service: devices and operator tooling reach it over the public Device Update endpoints, and the service itself offers no per-account network boundary. What can be constrained is the inbound path. Device Update supports private endpoint connections (the account's private link resource), so device and client traffic can be forced onto a VNet address and the public endpoint disabled, with NSGs on the private endpoint subnet and Azure Firewall governing egress from the spoke. Outbound flows from Device Update to customer storage accounts (import containers) and to IoT Hub can be restricted by granting the account's managed identity least-privilege RBAC and, where supported, using service endpoints or private endpoints on the storage account. There is no native mechanism to inspect or verify the content of the update payloads Device Update moves between domains; that inspection must be built by the customer (for example scanning imported packages before import, or firewall-based inspection of the client path).",
+      "statement": "Azure Device Update is a managed IoT update distribution service: devices and operators reach it over HTTPS to the public Device Update endpoints, and the service pulls update content from a linked storage account. Inbound control is available through private endpoints (Device Update account and its storage account, with public network access disabled and private DNS zones for the account and blob hosts), so device and operator traffic can be kept inside a virtual network. Outbound egress from the service itself is not customer-configurable: the service reaches the linked storage account and Microsoft-managed endpoints on its own, and there is no NSG or Azure Firewall attachment point on the managed service. Inspection of device-to-service traffic is therefore only achievable by routing device egress through a customer NVA or Azure Firewall in the spoke, which is a customer-built measure rather than a Device Update capability.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Device Update access control and managed identities"
+          "title": "Device Update security",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/private-link",
           "rel": "reference",
-          "title": "Device Update resource and private endpoint support"
+          "title": "Private Link support for Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -912,17 +1007,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "7b198164-e1a5-4265-9f1b-442c8b092af3",
       "status": "partial",
-      "statement": "Device Update does not provide a service-level backup or restore capability for its accounts, instances, or update history; Microsoft manages the underlying platform resilience and there is no customer-facing restore point or restore test. Customers can back up the components they own: the source update files and import manifests in their storage account (with versioning, soft delete, and optionally Azure Backup for blobs), the device group and deployment definitions exported as infrastructure as code, and the linked IoT hub configuration. Restoration is then validated by re-importing content and re-creating the account and instance from code in a test subscription. That is a customer-built process rather than a proven native restore, so the control is only partly supported and the validation of restoration must be evidenced by the organisation.",
+      "statement": "Device Update does not provide a service-native backup or restore capability, and Microsoft does not document a restore procedure for a deleted account or instance. Recovery of the service configuration therefore depends on the customer keeping the account, instance, IoT hub link and diagnostic settings as infrastructure as code and redeploying them, and on re-importing update content from the immutable storage copy. Restoration can be validated by redeploying into a separate subscription or resource group and re-importing a representative update, but this is a customer-built process rather than a documented service capability. Regular backup of the service itself is not something the service supports.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/blob-backup-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/recoverability",
           "rel": "reference",
-          "title": "Azure Backup for blobs overview"
+          "title": "Azure resource recoverability",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
-          "title": "Device Update access control and roles"
+          "title": "Device Update resources",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -933,17 +1030,19 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "23b8f430-20e3-4b81-93cf-abe05250c833",
       "status": "partial",
-      "statement": "Azure Device Update is an Azure resource provider, so every action on an instance, its accounts, groups, deployments and device classes is authorised through Azure RBAC. Built-in roles exist at the control-plane level (Owner, Contributor, Reader, and the Device Update-specific roles such as Device Update Administrator, Content Administrator, Deployments Administrator, Deployments Reader and Content Reader), and custom role definitions can be authored against the Microsoft.DeviceUpdate resource provider operations to narrow actions further. Assignments can be scoped to a management group, subscription, resource group or the individual Device Update account, so a team can be given rights over one instance only. Least privilege is therefore achievable, but only through deliberate role design and assignment hygiene; the service does not enforce a minimum by itself, and data-plane access to imported content and deployment history is governed by the same role assignments rather than finer-grained per-object permissions. Treat as partial because the outcome depends on customer configuration.",
+      "statement": "Azure Device Update is an Azure resource provider, so every action on an instance, its accounts, groups, deployments and device classes is authorised through Azure RBAC. The built-in roles are coarse: Owner, Contributor and Reader apply at the resource level, and the Device Update-specific roles (Device Update Administrator, Device Update Reader, Device Update Content Administrator, Device Update Content Reader, Device Update Deployments Administrator, Device Update Deployments Reader) separate content import from deployment and from read-only visibility. Assignments can be scoped to a management group, subscription, resource group or the individual Device Update account, so a team can be confined to one instance. Least privilege is achievable in practice only if the customer designs the assignment matrix and avoids subscription-wide Contributor; the service does not enforce a minimum itself, and there is no data-plane permission model finer than these roles (for example, no per-device-group authorisation).",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
+          "href": "https://learn.microsoft.com/en-us/azure/device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Azure Device Update control access / RBAC"
+          "title": "Azure Device Update access control with RBAC",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -954,17 +1053,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "6ed6ea5d-71ed-4448-b289-036c0f5c9b99",
       "status": "partial",
-      "statement": "Azure Device Update is a managed service whose control plane is reached through the public ARM endpoint; the data plane (device update imports, device management, diagnostics) is exposed on a public service endpoint by default. Private Link support for Device Update is limited: the service does not offer a first-party private endpoint resource type for its data plane, so inbound restriction relies on the customer's own network design rather than a native private endpoint. Segmentation can be achieved by placing the Device Update instance's linked IoT hub and storage/container accounts behind private endpoints, restricting those accounts to selected virtual networks, and using NSGs and Azure Firewall to control east-west and egress paths between zones. Device Update itself does not provide zone-to-zone policy or traffic monitoring, so the control is only partly met by the service and depends on the surrounding hub-and-spoke design and firewall logging.",
+      "statement": "Azure Device Update is a managed service whose control plane and data plane endpoints are public by default. Microsoft documents Private Link support for Device Update, which creates a private endpoint in your virtual network and a private DNS zone so that device and client traffic to the account and instance endpoints resolves to a private IP; combined with disabling public network access on the Device Update account, this removes the internet-facing path. Segmentation between zones is then expressed with network security groups on the endpoint subnet, subnet delegation and route tables, and Azure Firewall for egress from the spoke. What the service does not do is define zones, decide trust levels or monitor inter-zone flows for you: the zone model, NSG rule sets, firewall policy and flow logging are customer-built and must be designed and operated. Device Update also has no per-zone network policy of its own beyond the public/private switch.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
-          "title": "Device Update resource and linked resource requirements"
+          "title": "Device Update access control",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-private-link",
           "rel": "reference",
-          "title": "Device Update security overview"
+          "title": "Private Link support for Device Update",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -974,7 +1075,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Device Update for IoT Hub is a managed OTA update service. From an Australian cloud-security perspective the applicable controls are: ACSC ISM guidelines on software and patch management, cryptographic approval (ASD-approved algorithms), event logging and monitoring, and supply chain/third-party risk; the Privacy Act 1988 APP 11 (security of personal information) where device telemetry or update metadata touches personal data; and, for government users, PSPF/ISM cloud assessment expectations. Device Update can support patch orchestration, signed update packages, and diagnostic logging to Log Analytics, but it does not itself evidence compliance — logging retention, key custody and approval of algorithms remain tenant responsibilities.",
+      "summary": "Azure Device Update for IoT Hub is a managed OTA update service for device fleets. From an Australian cloud security perspective, the controls that bite are: ISM device and software management, patching and vulnerability remediation, cryptographic signing of update packages, and supply chain integrity (ACSC, ISM chapters on guidelines for system management, cryptography, and guidelines for software development). The Privacy Act 1988 / APPs (OAIC) apply if update metadata or device telemetry identifies individuals. The Security of Critical Infrastructure Act 2018 (CISC) and its Rules (Cyber and Infrastructure Security Centre) apply where the service supports critical infrastructure asset classes. SOCI/ISM aside, the service itself cannot satisfy any control; it only offers capabilities you must configure and evidence.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -987,19 +1088,19 @@
           "title": "Azure Device Update for IoT Hub documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
-          "rel": "reference",
-          "title": "Device Update security overview"
-        },
-        {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
           "title": "OAIC Australian Privacy Principles"
+        },
+        {
+          "href": "https://www.cisc.gov.au/",
+          "rel": "reference",
+          "title": "Cyber and Infrastructure Security Centre"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Device Update for IoT Hub is a managed service for distributing over-the-air updates (packages, images, and import manifests) to IoT devices and device classes. It handles import, grouping, deployment scheduling, and compliance reporting, with delta/optimised downloads and rollback support. It is typically paired with IoT Hub (device identity and messaging), Device Provisioning Service, Azure Storage (import containers), Event Grid/Event Hubs (import and deployment notifications), and Microsoft Entra ID plus Azure RBAC for access control. Security relies on managed identities for storage access, private endpoints and disabling public network access, customer-managed keys, TLS with certificate-based device authentication, signed update packages, staged/ring deployments, and diagnostic logging to Log Analytics or Event Hubs. Note it does not itself enforce device-side integrity or attestation; that depends on the device and on IoT Hub configuration.",
+      "summary": "Azure Device Update for IoT Hub is a managed service for distributing over-the-air updates (firmware, packages, images) to IoT devices and device classes, with import, grouping, deployment scheduling, rollback and compliance reporting. It is used alongside IoT Hub, Device Provisioning Service, Storage accounts, Event Grid/Event Hubs and Microsoft Entra ID. Security relies on Entra ID RBAC and managed identities, private endpoints and network restrictions on the account, storage and IoT Hub, customer-managed keys, signed update packages, staged rollouts with rollback, and monitoring via diagnostic settings and Defender for IoT. It does not itself enforce device-side trust or ISM-specific controls; those depend on your configuration and device implementation.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/",
@@ -1009,57 +1110,47 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-security",
           "rel": "reference",
-          "title": "Device Update security overview"
+          "title": "Device Update security"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
           "rel": "reference",
           "title": "Device Update access control (RBAC)"
         },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
-          "rel": "reference",
-          "title": "Device Update resource and account setup"
-        }
-      ]
-    },
-    "service_levels": {
-      "summary": "Azure Device Update for IoT Hub is covered by the standard Azure SLA framework: the Microsoft Online Services Service Level Agreement (the general Azure SLA) applies, with the service-specific commitment published in the Azure SLA summary for Device Update (a monthly uptime percentage for the service, with service credits as the remedy). That SLA addresses availability only — it is a financial remedy, not a guarantee of recovery. It says nothing about RTO or RPO. Disaster recovery for Device Update is regional: the service is deployed per IoT Hub/account region, and Microsoft documents that data is replicated within the region/paired region per the service's data residency behaviour, but no customer-configurable backup, point-in-time restore or cross-region failover with defined RTO/RPO is offered. Organisations needing defined RTO/RPO must design their own update-pipeline redundancy (e.g. duplicate accounts/hubs in a second region, re-import of update packages from source artefacts) and document those as compensating arrangements. Verify current SLA terms and service-region availability in the Microsoft Product Terms and Azure SLA pages before relying on them.",
-      "links": [
-        {
-          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
-          "rel": "reference",
-          "title": "Microsoft Online Services SLA"
-        },
-        {
-          "href": "https://azure.microsoft.com/support/legal/sla/",
-          "rel": "reference",
-          "title": "Azure SLA summary"
-        },
-        {
-          "href": "https://learn.microsoft.com/azure/iot-hub-device-update/device-update-resources",
-          "rel": "reference",
-          "title": "Device Update for IoT Hub resources and limits"
-        },
-        {
-          "href": "https://learn.microsoft.com/azure/iot-hub-device-update/device-update-region-support",
-          "rel": "reference",
-          "title": "Device Update region support"
-        },
-        {
-          "href": "https://learn.microsoft.com/azure/reliability/",
-          "rel": "reference",
-          "title": "Azure reliability / business continuity documentation"
-        }
-      ]
-    },
-    "cost_control": {
-      "summary": "Azure Device Update for IoT Hub has no compute tier to deallocate: cost is driven by the IoT Hub it attaches to, the device-update account and instance (a fixed monthly charge per account), and the storage/egress of update files. Options: delete the account/instance when not needed (the only true \"shutdown\"); keep one account per environment rather than per tenant; use the free tier IoT Hub for non-production; apply tags and budgets/Cost Management alerts; restrict who can create instances via RBAC and Azure Policy. Security implications: deleting an account removes update history and audit trail, so export logs first; cost controls must not be delegated to roles that also grant update-deployment rights; budgets are alerting only and do not stop spend.",
-      "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-resources",
           "rel": "reference",
           "title": "Device Update resources and accounts"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Device Update for IoT Hub is covered by the standard Azure SLA framework, but the relevant commitment is the 99.9% availability SLA for IoT Hub (Device Update is delivered as a feature of, and depends on, IoT Hub), not a standalone Device Update SLA. That SLA is a monthly uptime financial-backstop commitment for the service endpoint; it is not an RTO or RPO guarantee. Microsoft does not publish a Device Update-specific RTO/RPO. Disaster recovery is largely a customer design responsibility: Device Update accounts are regional, and cross-region resilience requires paired-region deployment, import of update content into each region, and re-pointing devices. Customers must define their own RTO/RPO and test failover; the SLA does not assure data recovery points.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-device-update/device-update-resources",
+          "rel": "reference",
+          "title": "Device Update for IoT Hub resources and limits"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview",
+          "rel": "reference",
+          "title": "Azure reliability documentation"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Azure Device Update for IoT Hub has no dedicated compute to deallocate: it is a managed service billed per device, per update attempt and per data transferred, so there is no \"stop the VM\" lever. Cost control comes from deleting or recreating the account and its linked IoT hub, removing device groups and stopping update deployments, choosing the free tier where eligible, and trimming data transfer and retention. Security implications: deleting the account or hub destroys update history and audit trails, so export logs first; stopping deployments leaves devices on older, potentially vulnerable firmware; and any automation that tears down resources needs tightly scoped RBAC and protected credentials. Note that the IoT hub itself is the main cost driver and can be scaled down or deleted, which breaks device connectivity.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/understand-device-update",
+          "rel": "reference",
+          "title": "Device Update for IoT Hub overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
@@ -1067,34 +1158,34 @@
           "title": "Device Update access control (RBAC)"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "href": "https://azure.microsoft.com/en-us/pricing/details/iot-hub/",
           "rel": "reference",
-          "title": "Create and manage budgets"
+          "title": "Azure IoT Hub pricing"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Device Update for IoT Hub is a managed service, so throughput tuning is mostly about how you structure the account, groups and update content rather than scaling knobs. Options: choose the right tier/SKU and region placement close to devices; use device groups and subgroup tags to control the blast radius and concurrency of rollouts; split large payloads into smaller update files and use delta/related-file imports to cut download volume; pre-stage content in the account so imports are not on the critical path; use the import manifest's file/step structure to parallelise device-side installs; and use IoT Hub device twins and the ADU agent's retry/backoff settings to smooth request rates. Security implications: group tags and RBAC scope who can target which devices, so over-broad groups widen impact; import requires write access to the storage account holding payloads, so use private endpoints and least-privilege SAS; and loosening retry or concurrency settings can mask failures and increase exposure during a bad rollout. There is no documented per-account throughput quota you can raise, so plan capacity around IoT Hub limits and device-side bandwidth.",
+      "summary": "Azure Device Update for IoT Hub is a managed OTA update service; its throughput is governed mainly by the IoT Hub tier/units behind it, the device grouping and rollout design, and the size and delta of update payloads rather than by many tunable knobs. Practical levers: scale the linked IoT Hub (tier and unit count) since import and device-facing operations ride on it; use delta updates and optimised import manifests to cut payload size; stage rollouts in waves with groups and deployment scheduling to spread load; use the Device Update agent's download/install retry and throttling settings on devices; and co-locate the account with the hub region. Security implications: scaling the hub raises cost and broadens the blast radius of a compromised hub credential; delta updates reduce exposure window but require signed, verified payloads; group-based staged rollouts limit blast radius but rely on correct RBAC on groups and deployments; agent-side throttling settings are device-side config that must be protected from tampering. Device Update itself offers no dedicated throughput quota or performance tier to tune.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-control-access",
-          "rel": "reference",
-          "title": "Device Update access control"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-limits",
           "rel": "reference",
-          "title": "Device Update limits"
+          "title": "Device Update limits and quotas"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-import-manifest",
           "rel": "reference",
-          "title": "Import manifest schema"
+          "title": "Import manifest and delta updates"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-azure-prerequisites",
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-rollout",
           "rel": "reference",
-          "title": "Device Update prerequisites"
+          "title": "Device Update rollouts and groups"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/iot-hub-device-update/device-update-agent-proxy",
+          "rel": "reference",
+          "title": "Device Update agent configuration"
         }
       ]
     }

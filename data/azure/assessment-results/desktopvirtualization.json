@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:45:45Z",
+    "generated": "2026-12-09T12:11:37Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "ccea228b-0c05-407c-94b0-a7c43c9f51a8",
-      "status": "partial",
-      "statement": "Azure Virtual Desktop does not decrypt and inspect TLS on its own. The AVD gateway and broker endpoints are Microsoft-operated and their TLS is terminated by Microsoft, so a customer cannot insert inspection there. What can be done is to place inspection on the customer-controlled legs: route session host egress through Azure Firewall with TLS inspection enabled (Premium SKU, a key vault-held intermediate CA, and the firewall's certificate trusted by session hosts), and use a reverse-connect or RDP Shortpath design so the client-to-host stream traverses a firewall or proxy that can be inspected. Outbound TLS from applications on the session host can be decrypted and verified this way. Traffic that stays inside the Microsoft-managed gateway path, and any application using certificate pinning, cannot be inspected, so the control is only partly achievable.",
+      "status": "not-supported",
+      "statement": "Azure Virtual Desktop does not offer any mechanism to decrypt and inspect the TLS-protected session traffic it carries. The reverse-connect transport between session hosts and the AVD gateway, and the client-to-gateway connection, are terminated and encrypted by Microsoft; Microsoft states it does not inspect customer RDP sessions and customers cannot insert a TLS-terminating proxy into that path. Azure Firewall Premium TLS inspection can decrypt and inspect TLS that session hosts initiate outbound to other endpoints, and can be combined with NSGs and user-defined routes to force that egress through the firewall, but this does not touch the AVD service's own gateway traffic. Any claim that AVD gateway TLS is inspected would be inaccurate.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features including TLS inspection"
+          "title": "Azure Firewall Premium features (TLS inspection)",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rdp-shortpath",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
           "rel": "reference",
-          "title": "RDP Shortpath for Azure Virtual Desktop"
+          "title": "Azure Virtual Desktop network connectivity",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "a356e188-188f-4994-8390-5bc0722240d4",
       "status": "partial",
-      "statement": "Azure Virtual Desktop is a control-plane and brokering service: session host virtual machines, their OS disks, FSLogix profile containers and any data the user touches live in customer subscriptions (Compute, Storage, Key Vault), so the sanitisation procedures that matter are those of the underlying services, not of AVD itself. What AVD contributes is the lifecycle hooks that make sanitisation possible and auditable: session hosts can be drained, scaled in and deleted through documented automation, host pool and application group objects can be removed, and all of that activity is recorded in the Azure Activity Log. Those records can be routed to a Log Analytics workspace via a diagnostic setting on the subscription, and retained or exported to immutable storage. AVD does not itself define, document or enforce a sanitisation procedure, and it does not sanitise disks on your behalf; the procedure, its approval and its evidence remain a customer responsibility, with disk-level sanitisation handled by the Compute and Storage services.",
+      "statement": "Azure Virtual Desktop is a control-plane and session-broker service; the data that matters (session host OS disks, FSLogix profile containers, MSIX app attach packages, and the storage accounts and key vaults behind them) lives in other Azure services, so AVD itself has no media sanitisation process to configure. What AVD does offer is the logging substrate: host pool, application group, workspace and session host diagnostic settings can be routed to a Log Analytics workspace, a storage account or an event hub, and Azure Activity Log records control-plane deletions of AVD objects. Deletion of the underlying disks, snapshots, storage blobs and keys is recorded by those services' own resource logs, not by AVD. A documented sanitisation procedure, the retention period for those logs, and the decision on which log categories are enabled all remain customer responsibilities. Treat AVD as one evidence source in a procedure that spans the whole resource group.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/",
-          "rel": "reference",
-          "title": "Azure Virtual Desktop documentation"
+          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,17 +69,25 @@
       "control-id": "ism-0400",
       "uuid": "5bf12b93-4680-4ed7-bc5a-a826924c4c17",
       "status": "partial",
-      "statement": "Azure Virtual Desktop has no environment concept of its own: a host pool, workspace, application group and session hosts are just resources, and nothing in the service stops a production host pool and a test host pool from sitting in the same subscription, resource group or virtual network. Segregation is therefore achieved with the surrounding Azure constructs. Separate subscriptions give the strongest boundary, since resource providers, quotas, role assignments, policy and Azure RBAC scope all stop at the subscription edge, and AVD's own diagnostic settings, scaling plans and host pool registration keys are per-resource. Management groups group subscriptions for policy and access but do not themselves separate data. Resource groups and virtual networks give administrative and network separation only, and are weak boundaries because a role assignment at a higher scope, or a peering, crosses them. Note also that AVD session hosts are ordinary VMs, so any data on their OS disks or FSLogix profiles lives in storage and compute outside the AVD resource model and must be segregated separately. The service supports the pattern; it does not enforce it.",
+      "statement": "Azure Virtual Desktop has no environment-segregation feature of its own; separation is achieved with the surrounding Azure constructs. Host pools, application groups, workspaces and session hosts are resource types that can be placed in separate subscriptions, resource groups and virtual networks, and Azure RBAC scoped at subscription or resource-group level keeps AVD administrator and user roles apart per environment. Management groups give policy and access inheritance boundaries above subscriptions. Limits: AVD itself does not enforce that a host pool in one subscription is unreachable from another; a user granted the Desktop Virtualization User role on a production application group can still be assigned to it, and cross-environment access is prevented only by RBAC and identity design. Session host VMs in a shared virtual network can reach each other unless network security groups and peering rules are configured. Resource-group separation alone is weak because it shares subscription-level quotas, policy exemptions and service principals. Microsoft does not document a native AVD control that proves segregation; it must be evidenced from subscription, RBAC and network configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org",
+          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
           "rel": "reference",
-          "title": "Resource organisation design area"
+          "title": "Azure management groups overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/architecture",
           "rel": "reference",
-          "title": "Azure Virtual Desktop architecture"
+          "title": "Azure Virtual Desktop architecture",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
+          "rel": "reference",
+          "title": "Built-in RBAC roles for Azure Virtual Desktop",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +98,18 @@
       "control-id": "ism-0430",
       "uuid": "3352a053-9e09-49bb-ac43-b2ecf912d491",
       "status": "partial",
-      "statement": "Azure Virtual Desktop has no service-level switch that suspends a user's access to the service. Access is governed by Microsoft Entra ID sign-in and by the RBAC roles that grant the Desktop Virtualization User role on application groups, so the same-day removal path is to delete or disable the account, remove the application group role assignment, or exclude the user from the group that holds it. Session hosts can also be drained or removed from the host pool so no new sessions land. Revoking sessions and refresh tokens forces re-authentication but does not by itself remove the entitlement, and a user who still holds the role can sign in again. Disabling public network access on the service does not exist as a per-user control and would affect all users, not one. Azure Policy denies affect resource configuration, not user access, so it cannot suspend an individual's access. The organisation must run a joiner-mover-leaver process to make removal same-day.",
+      "statement": "Azure Virtual Desktop has no service-level switch that suspends a user's access to the service as a whole. Access is governed by Microsoft Entra ID: disabling the account, removing it from the host pool's assigned application group (RBAC role assignment on the app group or workspace), or removing it from the desktop application group blocks new connections, and re-enabling is a single directory or role-assignment change. Existing sessions are not terminated by these changes, so a user already connected keeps working until the session ends or is explicitly signed off. Session host local accounts and RDP access to hosts are outside Entra control and must be handled separately. The same-day requirement is achievable operationally, but it depends on a joiner/mover/leaver process driving Entra and app group assignments, not on a capability of AVD itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/assign-access",
           "rel": "reference",
-          "title": "Azure Virtual Desktop built-in roles"
+          "title": "Manage access to Azure Virtual Desktop resources",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-host-pool-load-balancing",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -112,17 +120,19 @@
       "control-id": "ism-0445",
       "uuid": "ed980d44-d5cb-474c-89df-2c817817f5f2",
       "status": "partial",
-      "statement": "Azure Virtual Desktop does not itself define who holds a privileged identity; that is decided by Microsoft Entra ID and Azure RBAC role assignments. The service-specific roles it contributes are Desktop Virtualization Contributor, Desktop Virtualization Reader, Desktop Virtualization Host Pool Contributor, Desktop Virtualization Application Group Contributor, Desktop Virtualization Workspace Contributor, Desktop Virtualization User Session Operator, Desktop Virtualization Session Host Operator and Desktop Virtualization User. These are additive to the generic Owner, Contributor and Reader roles, and nothing in the service prevents a person's everyday account from also holding them. Separation of a dedicated privileged account is achievable only through Entra ID governance: separate accounts, privileged access groups, and eligibility-based activation with approval. AVD's own sign-in path (the Remote Desktop client and web client) accepts whichever account is presented, so the service cannot enforce that a privileged account is used solely for privileged duties. Treat this as a customer identity-design obligation that AVD consumes rather than satisfies.",
+      "statement": "Azure Virtual Desktop has no role model of its own: access is granted through Azure RBAC roles such as Owner, Contributor, Reader and the service-specific Desktop Virtualization roles (Desktop Virtualization User, Reader, Contributor, Host Pool Contributor, Application Group Contributor, Workspace Contributor, Session Host Operator, User Session Operator). These are Azure identities, not dedicated privileged accounts, and the service does not require or enforce that a person holds a separate account for administrative duties. Microsoft Entra ID can support the practice through separate admin accounts, privileged access groups and Privileged Identity Management, but that is a directory-level arrangement the customer designs and operates. Assigning Owner or Contributor at subscription scope to a group gives every member standing administrative rights over all host pools, session hosts, application groups and workspaces in the subscription, which works against the intent of a dedicated, narrowly used privileged account. The service itself neither creates nor constrains such accounts.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
           "rel": "reference",
-          "title": "Built-in Azure Virtual Desktop roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/privileged-access-groups",
-          "rel": "reference",
-          "title": "Privileged access groups in Microsoft Entra ID"
+          "title": "Built-in Azure Virtual Desktop roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -133,17 +143,19 @@
       "control-id": "ism-1030",
       "uuid": "89d0b730-70af-4d07-aa13-0738e8096a5f",
       "status": "not-supported",
-      "statement": "Azure Virtual Desktop provides no network intrusion detection or prevention capability. It is a brokering and session-hosting service; the reverse connect transport between session hosts and the service is outbound TLS to Microsoft endpoints and is not a customer-inspectable gateway. There is no AVD feature that inspects traffic for firewall ruleset violations or generates NIDS/NIPS alerts. Azure Firewall Premium offers IDPS with signature-based alerts and deny actions, and network security groups and Azure Firewall can log flows, but these are separate services the customer must deploy and position in the traffic path. AVD cannot place an inspection engine immediately inside an outer firewall on its own, and no AVD setting substitutes for that placement.",
+      "statement": "AVD does not provide a network intrusion detection or prevention system, and nothing in the service inspects session traffic against a firewall ruleset to generate alerts. AVD session traffic is RDP over TLS to the service's gateway endpoints; the gateway is Microsoft-operated and the customer cannot place an inline inspection appliance immediately inside it. Network security groups, Azure Firewall and Azure Firewall Premium IDPS can inspect traffic at the customer's own boundaries, such as egress from session host subnets or traffic through a hub virtual network, and can log and alert on rule violations, but that is a different vantage point from the one the control describes. Meeting this control requires a customer-deployed NIDS/NIPS or a firewall with intrusion detection placed at the customer-controlled perimeter, plus its own logging pipeline.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium IDPS",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/required-fqdn-endpoint",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
           "rel": "reference",
-          "title": "Required FQDNs and endpoints for Azure Virtual Desktop"
+          "title": "Understanding AVD network connectivity",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -154,17 +166,19 @@
       "control-id": "ism-1139",
       "uuid": "69e16cab-43a0-4b0f-956c-30cde5b63010",
       "status": "partial",
-      "statement": "The AVD client-to-service and service-to-host connections are terminated by Microsoft-managed endpoints, and Microsoft documents that its front-end services negotiate modern TLS versions; there is no AVD-specific setting that lets a customer pin the TLS version used on those Microsoft-terminated legs. What a customer can control is the TLS version on the legs they own: the host VM operating system and its Schannel/OpenSSL configuration, any reverse proxy or gateway in front of session hosts, and the storage and Key Vault endpoints the hosts talk to, all of which can be restricted to TLS 1.2 or later (TLS 1.3 where supported). Because the Microsoft-terminated portion cannot be pinned by the customer, the control is only partly supportable from the AVD configuration surface.",
+      "statement": "The Azure Virtual Desktop control plane (broker, web client, gateway) is documented by Microsoft as requiring TLS 1.2 or later, and Microsoft has been retiring TLS 1.0/1.1 across Azure front-end services. The service does not expose a customer-facing setting to force TLS 1.3 only for the brokering endpoints; the minimum version is set by Microsoft. For the RDP session transport, TLS version negotiation is governed by the session host operating system and the RDP client, which you configure through registry and Group Policy on the hosts. So the control plane side is largely met by the provider's documented minimum, but the session transport side is a customer configuration responsibility and cannot be guaranteed by the service alone. This is partial rather than implemented because the service offers no single switch that pins every connection to the newest TLS version.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/tls-support",
           "rel": "reference",
-          "title": "Azure encryption overview"
+          "title": "Azure TLS support and deprecation of older versions",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -174,23 +188,14 @@
     {
       "control-id": "ism-1175",
       "uuid": "3b1fb485-90bb-41dd-a028-ace59a3b211f",
-      "status": "partial",
-      "statement": "AVD does not itself restrict what a privileged account can reach from inside a session; the session host's network path and the account's entitlements determine that. Documented options: force session host egress through Azure Firewall or a user-defined route to a filtered egress point and deny internet, email and web categories for privileged users; use NSG rules to block outbound to the internet from the host subnet; and use Conditional Access with an AVD-specific policy to block privileged accounts from signing in to the host pool, keeping administrative work on a separate, non-internet-connected management path via Bastion. The gap: there is no AVD setting that identifies privileged accounts and blocks their internet access from within a session. Enforcement relies on Conditional Access exclusions, separate admin accounts, and network egress filtering you configure; if a privileged user can reach a session host with internet egress, AVD will not stop them.",
+      "status": "not-supported",
+      "statement": "AVD has no native mechanism to stop a privileged account from reaching the internet, email or web services. A session host is a general-purpose Windows desktop, and an administrator who signs in to it can browse, use mail clients and reach the internet unless something else blocks them. The service does not inspect or restrict what a signed-in user does inside a session. Compensating measures exist but are all customer-built and outside the service: egress filtering with Azure Firewall or an NV A, NSG rules denying outbound internet from the session host subnet, a locked-down host pool image with no browser or mail client, and conditional access or app control policies. Because the control is about the behaviour of privileged accounts rather than about the service's configuration, AVD cannot be said to support it; the organisation must implement and enforce the restriction itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Azure Firewall overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/set-up-mfa",
-          "rel": "reference",
-          "title": "Set up MFA for Azure Virtual Desktop"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
-          "rel": "reference",
-          "title": "Conditional Access overview"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -201,17 +206,19 @@
       "control-id": "ism-1263",
       "uuid": "abccb01b-3569-4b0e-b05e-67c20d312928",
       "status": "partial",
-      "statement": "AVD has no concept of a per-application administrative account. Administrative authority over the service is expressed as Azure RBAC role assignments at host pool, application group, workspace or subscription scope, and the Desktop Virtualization roles are scoped to those resources rather than to an individual published application. Where individual server applications are hosted on session hosts, the accounts used to administer them are operating-system and application identities inside the VM, which AVD does not create, name or constrain; that is a Windows or application-tier decision. The service does support the separation that makes unique accounts practical: distinct role assignments per host pool and application group, and Entra ID sign-in to session hosts so that administrative access is attributable to a named identity rather than a shared local account. It cannot, however, enforce that each application has its own unique administrative account.",
+      "statement": "Azure Virtual Desktop does not define per-application administrative accounts, and the Desktop Virtualization roles are scoped to host pools, application groups and workspaces rather than to individual applications published within them. The closest native construct is role assignment at the narrowest scope: granting Desktop Virtualization Host Pool Contributor or Application Group Contributor on a single host pool or application group, rather than Contributor at subscription scope, so that a group administering one published application set holds no rights over others. That gives separation of administrative duty by resource, not a unique account per server application. Whether each administrator uses a distinct account is a Microsoft Entra ID identity-governance decision, supported by PIM and access reviews but not enforced by the service. Subscription-scope Contributor or Owner collapses this separation entirely, since it covers every host pool and application group in the subscription.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-host-pool-personal-desktop-assignment-type",
-          "rel": "reference",
-          "title": "Host pool and application group scoping"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
           "rel": "reference",
-          "title": "Built-in Azure Virtual Desktop roles"
+          "title": "Built-in Azure Virtual Desktop roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rdp-bandwidth",
+          "rel": "reference",
+          "title": "Azure Virtual Desktop documentation",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -222,17 +229,19 @@
       "control-id": "ism-1369",
       "uuid": "7aeb0a7f-23eb-424e-8e26-10b341fb14d9",
       "status": "partial",
-      "statement": "Cipher suite selection for the Microsoft-terminated AVD client and reverse-connect endpoints is not exposed to customers; Microsoft manages the negotiation and documents use of AEAD suites including AES-GCM on its front ends, but a customer cannot enforce or audit the suite list for those legs. On the legs the customer controls, AES-GCM can be enforced through the host operating system cipher suite order (for example the Schannel TLS cipher suite policy on Windows session hosts) and through the TLS settings of any customer-deployed gateway, load balancer or storage endpoint. The result is that AES-GCM is achievable and enforceable for customer-owned hops, but not verifiable end to end for the AVD service hops.",
+      "statement": "Microsoft documents that Azure front-end services, including the Azure Virtual Desktop brokering endpoints, negotiate TLS cipher suites that include AES-GCM variants, and that older CBC suites are being phased out. The service does not provide a customer-configurable cipher suite order or allowlist for the brokering endpoints; the suite list is managed by Microsoft and can change. For the RDP session itself, cipher selection is a function of the session host OS and the negotiated RDP security layer, which you influence through host policy rather than through an Azure Virtual Desktop setting. Consequently the service can support AES-GCM for its own TLS endpoints as documented, but it cannot be said to guarantee AES-GCM for all connections in the deployment, and it offers no per-tenant cipher control. This is partial.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/tls-support",
+          "rel": "reference",
+          "title": "Azure TLS cipher suites",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/windows-server/security/tls/manage-tls",
-          "rel": "reference",
-          "title": "Manage TLS cipher suites (Windows Server)"
+          "title": "Azure Virtual Desktop security guide",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -243,22 +252,19 @@
       "control-id": "ism-1385",
       "uuid": "2c1a677a-b2cc-4a43-b993-ba62edc91fad",
       "status": "partial",
-      "statement": "AVD separates the user session plane from the management plane, but administrative access to session hosts is not segregated by default. Documented options: deploy Azure Bastion in a dedicated AzureBastionSubnet and use it for RDP/SSH to session hosts so no public IP or inbound 3389/22 from the internet is required; restrict the host subnet NSG to accept RDP only from the Bastion subnet; use a separate management subnet or hub for jump hosts and management tooling; and use Azure Firewall or NSG rules to block session hosts from reaching the internet directly for management purposes. Just-in-time access via Defender for Cloud and privileged identity controls (PIM, separate admin accounts) complement this. The gap: AVD itself does not create a segregated administrative network or enforce that administrators only connect through it; that depends on your subnet design, NSG rules, Bastion deployment and routing, and on administrators not being given other paths in.",
+      "statement": "AVD does not ship a separate administrative plane that is isolated from the internet; the management portal and the AVD service endpoints are internet-facing Microsoft services. Segregation of administrative access is achieved by customer configuration: a dedicated management subnet or jump host, Azure Bastion in a dedicated AzureBastionSubnet for RDP/SSH to session hosts without public IPs, just-in-time VM access via Microsoft Defender for Cloud, and NSG rules that permit management traffic only from the Bastion subnet or a private management network. Session hosts should have no public IP addresses and no inbound RDP from the internet. Administrative roles in AVD (for example the desktop virtualisation contributor roles) are Entra ID RBAC assignments, and privileged access should be governed by PIM and conditional access. The service supports these patterns but does not enforce them; the isolation itself is a deployment decision and must be verified in your environment.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-connect-to-vm",
-          "rel": "reference",
-          "title": "Connect to a VM through Azure Bastion"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Just-in-time VM access"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -269,17 +275,19 @@
       "control-id": "ism-1416",
       "uuid": "66caf17d-244f-4bfd-ba96-3db493f1d35d",
       "status": "partial",
-      "statement": "AVD session hosts are ordinary Windows or Linux VMs, so a host-based firewall is available and configurable, but AVD does not manage it for you. Documented options: enable Windows Defender Firewall with Advanced Security (or the Linux equivalent) on the session host image, set default inbound deny and default outbound deny, and define approved rules for the AVD service endpoints, your management tooling and required applications; distribute the policy through Group Policy, Intune or a custom image so every host pool member inherits it; and use Azure Policy guest configuration or Defender for Cloud to audit drift. NSGs and Azure Firewall filter at the network layer and do not substitute for a host firewall. The gap: the control requires application-level allow-listing on the host, and AVD provides no native mechanism to define or enforce an approved application set; that must be built with Windows Firewall rules, AppLocker/WDAC and configuration management, and verified per host.",
+      "statement": "AVD session hosts are ordinary Windows VMs, so a host-based firewall is available: Windows Defender Firewall with Advanced Security, configurable through Group Policy, Intune or local policy, and Microsoft Defender for Cloud can assess and enforce firewall state. The AVD service itself does not configure or guarantee host firewall rules, and the AVD agent and the RDP Shortpath/Reverse Connect components require specific inbound and outbound rules to function, so the approved rule set must be built and maintained by the customer. Network security groups and Azure Firewall provide network-level filtering but are not a substitute for a host firewall on the session host. Restricting outbound connections to an approved application and service list is achievable with Windows Firewall outbound rules plus application control, but the definition and upkeep of that approved list is entirely a customer process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/apply-security-baseline",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
+          "title": "Apply the Microsoft cloud security benchmark in Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/windows/network-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
           "rel": "reference",
-          "title": "Azure VM network overview"
+          "title": "Azure Virtual Desktop network connectivity",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -290,22 +298,25 @@
       "control-id": "ism-1431",
       "uuid": "86ffe5b5-3ac3-488b-b173-e53f194dd1d3",
       "status": "partial",
-      "statement": "Azure Virtual Desktop is a control-plane service (broker, gateway, web client, diagnostics) that runs on Microsoft-managed infrastructure; Microsoft documents that its multi-tenant gateway and broker are designed for high availability and that Azure's global network absorbs volumetric attacks, but Microsoft does not publish per-service capacity figures, DoS cost exposure, or notification thresholds for AVD specifically. The organisation must obtain those commitments through the Microsoft Enterprise Agreement, the Microsoft Trust Center, and a support/incident response arrangement, and must define its own availability monitoring (Azure Monitor, Service Health alerts, Log Analytics session host and connection diagnostics), its own thresholds for disabling access (for example conditional access policies, host pool drain mode, disabling public access), and pre-approved runbook actions. Upstream scrubbing is provided by Azure DDoS Protection on the virtual network and by Azure Front Door for published web endpoints, but AVD's own gateway traffic is not customer-configurable for upstream filtering. Treat the discussion items as contractual and operational tasks, not service features.",
+      "statement": "Azure Virtual Desktop is a managed control-plane service (broker, gateway, web client) fronted by Microsoft's global edge, and Microsoft publishes its DDoS resilience posture and shared-responsibility split, but the ISM items are largely contractual and operational rather than service features. Microsoft's DDoS Response Team and Azure DDoS Protection Standard (with Rapid Response support) provide attack-time engagement, and Azure Service Health, Defender for Cloud alerts and DDoS attack telemetry give availability monitoring with configurable alert thresholds. Cost exposure is only partly addressable: DDoS Protection Standard includes attack-time scaling credits for protected public IPs, but AVD session host compute, storage and egress consumed during an attack are billed normally, so the financial impact must be modelled by the organisation. Thresholds for disabling functionality and pre-approved actions are customer-side runbook decisions; AVD offers no built-in kill switch beyond disabling host pools, removing user access or blocking at NSG/Firewall. Upstream scrubbing arrangements are Microsoft-internal and not documented per-customer. All of these points must be confirmed in the contract and support plan, not assumed from the service.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/service-health-alerts",
-          "rel": "reference",
-          "title": "Service health alerts for Azure Virtual Desktop"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -316,17 +327,25 @@
       "control-id": "ism-1436",
       "uuid": "93813cc4-b14a-4dc2-838f-09d85290f59a",
       "status": "partial",
-      "statement": "AVD itself does not segregate one deployment from another; segregation is achieved through the Azure resources the customer builds around it. Host pools, session hosts, storage accounts (FSLogix profiles), and the virtual networks they sit in can be placed in separate subscriptions, resource groups, and virtual networks, with separate private endpoints, NSGs, and Azure Firewall policies, so a critical desktop estate is isolated from a more exposed one. Access to the AVD control plane can be scoped with Azure RBAC and conditional access per host pool. However, all AVD tenants share Microsoft's multi-tenant broker and gateway, and the public AVD service endpoints cannot be dedicated or separated per customer, so isolation is limited to the customer-controlled data plane and identity layer. Front Door and DDoS Protection can be applied to the exposed estate's ingress without affecting the critical estate.",
+      "statement": "AVD itself does not segregate one deployment from another; separation is achieved through the Azure constructs the customer designs around it. Distinct host pools, resource groups, subscriptions, virtual networks and dedicated public IPs let a high-profile AVD estate be isolated from other internet-facing workloads, and DDoS Protection Standard is applied per virtual network so protection and tuning can be scoped to the critical estate only. Network Security Groups, Azure Firewall and private endpoints on storage and Key Vault keep session host traffic off shared public paths. However, the AVD broker and gateway endpoints are Microsoft-managed and shared across tenants, so the customer cannot place the control plane in a dedicated, separately protected tier; only the customer-controlled components can be segregated. Segregation therefore depends on landing-zone design and must be evidenced by the organisation's own architecture, not by the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Understanding Azure Virtual Desktop network connectivity"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/architecture",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
+          "title": "Azure Virtual Desktop architecture",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -337,17 +356,25 @@
       "control-id": "ism-1508",
       "uuid": "009a2b35-8418-40e0-a3ad-fb3097ca381d",
       "status": "partial",
-      "statement": "Privileged access to AVD management planes can be constrained with Azure RBAC: assign the Desktop Virtualization Host Pool Contributor, Session Host Configuration Operator or Application Group Contributor roles at the narrowest scope (host pool or resource group) rather than subscription Owner. Custom roles can exclude destructive actions such as host pool deletion or session host drain/remove. Privileged Identity Management can make these assignments eligible rather than permanent, with activation requiring approval, MFA, justification and a bounded duration, and access reviews can re-certify them. The gap is that AVD does not itself define what a privileged operator may do inside a session host; local administrator rights on session hosts, and the VM Contributor role that permits running commands on hosts, must be governed separately through VM RBAC, Microsoft Entra groups and image hardening. The service supplies the controls; whether privilege is actually minimal is a configuration and governance outcome.",
+      "statement": "Privileged access to AVD is expressed through Azure RBAC roles such as Desktop Virtualization Host Pool Contributor, Session Host Operator and Application Group Contributor, and through the Owner, Contributor and User Access Administrator roles at subscription or resource group scope. These can be assigned at the narrowest scope that still permits the task, and custom roles can be defined to strip unneeded actions. Privileged Identity Management can make these assignments eligible rather than permanent, requiring activation with justification, approval, MFA and a bounded duration, and can require approval for the most sensitive roles. PIM also provides access reviews and alerts on assignments outside PIM. The gap is that AVD session hosts are Windows machines: local administrator rights inside a session host, and the AVD 'local admin' behaviour of adding users to the local Administrators group, are not governed by Azure RBAC and must be controlled separately through Intune or Group Policy.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-host-pool-personal-desktop-assignment-type",
+          "rel": "reference",
+          "title": "Configure personal desktop assignment",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
           "rel": "reference",
-          "title": "Azure Virtual Desktop built-in roles"
+          "title": "Built-in roles for Azure Virtual Desktop",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -358,17 +385,25 @@
       "control-id": "ism-1509",
       "uuid": "1592ec4e-9114-4b77-abc4-d087f06e90ad",
       "status": "partial",
-      "statement": "Privileged actions against AVD resources are recorded in the Azure Activity Log as control-plane operations, and Entra ID sign-in and audit logs capture privileged identity activity including PIM activations and role assignments. These logs are only centralised if the organisation routes them to a Log Analytics workspace, storage account or event hub through diagnostic settings, and AVD's host pool diagnostics add session connection and management activity. The gap is that the Activity Log is per-subscription and short-lived by default, and session-host local administrator activity is only captured if the guest operating system is configured to forward its own logs. Enabling the diagnostic settings and guest-level collection is a customer configuration task, so the control is supported but not satisfied by the service alone.",
+      "statement": "Privileged activity relevant to Azure Virtual Desktop is recorded in several places rather than one: Entra ID sign-in and audit logs capture role activations, PIM events and privileged sign-ins; Azure Activity Log records control-plane changes to host pools, session hosts, application groups and workspaces; and Azure Virtual Desktop diagnostic settings can send host pool, connection and error events to a Log Analytics workspace or storage account. These can be consolidated in a workspace and forwarded to Microsoft Sentinel or another SIEM. The gap is that the service does not by itself provide a single central privileged-access log, and in-session activity on session hosts (including local administrator actions) is not captured unless you enable guest-level logging or a session recording solution. Centralisation and retention are customer configuration choices.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
           "rel": "reference",
-          "title": "Send diagnostic data to Log Analytics"
+          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "rel": "reference",
+          "title": "Microsoft Entra audit logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -379,17 +414,19 @@
       "control-id": "ism-1511",
       "uuid": "4f3870f2-ec3e-4f5b-b63b-abc36b10612a",
       "status": "partial",
-      "statement": "AVD provides no retention policy of its own; retention is set per protected item in Azure Backup policy, per container in immutable blob storage, and per repository history in source control. This means retention can be aligned to business criticality, but only by the customer designing separate policies for session host VMs, profile containers and configuration artefacts, and by tagging or grouping resources so criticality drives the policy. Azure Backup supports daily, weekly, monthly and yearly retention points and backup policies can be assigned per vault or per item, which gives the granularity needed. The service does not assess business continuity requirements, does not enforce that a policy exists for every AVD component, and does not detect unprotected host pools. Coverage gaps, such as newly scaled-out session hosts that are not added to a policy, are a real risk and must be managed through automation and monitoring.",
+      "statement": "Retention in AVD is expressed through the backup policies of the dependent services rather than the AVD resource. Azure Backup policies set daily, weekly, monthly and yearly retention points for session host VMs, and Azure Files backup policies do the same for FSLogix shares; both can be aligned to business criticality per host pool. AVD configuration itself is retained only as long as the IaC repository and deployment history keep it, so retention there is a source-control decision. Soft delete (14 days by default for Backup, configurable for storage) and purge protection give a recovery window after accidental deletion, and CanNotDelete resource locks on host pools, workspaces and vaults prevent deletion in the first place. The organisation must map host pools to tiers and set policy retention accordingly; AVD provides no retention setting of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-policy-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Azure Policy built-in definitions for Azure Backup"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-automation",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
           "rel": "reference",
-          "title": "Deploy and manage backup for Azure VMs"
+          "title": "Azure VM backup and retention",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -399,23 +436,14 @@
     {
       "control-id": "ism-1574",
       "uuid": "2312d31e-d3d3-44c0-a8c1-57d63c9f1345",
-      "status": "partial",
-      "statement": "AVD itself is not a data store, so the portability of user data depends on the services you pair with it. The documented, contractually supported paths are: FSLogix profile containers in Azure Files or Azure NetApp Files, which can be copied out with standard SMB tooling or AzCopy; session host disks as managed disks or images, exportable as VHDs or reusable as a Shared Image Gallery version; and Azure Backup vaults, which support restore to a new location. Microsoft's Online Services Terms and the Microsoft Products and Services Data Protection Addendum set out the retention and deletion commitments, including the retention period after subscription termination, and the Azure data export and migration guidance describes the supported mechanisms. What AVD does not provide is a single contractual statement covering the whole desktop estate, and no AVD setting enforces exportability. The organisation must document in its own contract or cloud service agreement which stores hold AVD user data, the export method for each, and the decommissioning sequence, and must verify restores rather than assume them.",
+      "status": "not-applicable",
+      "statement": "This control concerns what a contract with a service provider must document about portable data storage for backup, migration and decommissioning. It is a procurement and contract-drafting obligation on the organisation, not a capability that a technical service implements, so there is no AVD setting that satisfies or fails it. AVD does have relevant technical facts that should feed the contract: host pool and application group definitions are exportable as ARM or Bicep templates, FSLogix profile containers sit in a customer-owned storage account and can be copied out, and session host images can be captured as managed images or Azure Compute Gallery versions. Those support migration and decommissioning in practice, but the requirement to record them in contractual arrangements is met by the contract, not by the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-plan-security",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/fslogix-profile-container-concepts",
           "rel": "reference",
-          "title": "Azure data protection and retention"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/fslogix-profile-containers",
-          "rel": "reference",
-          "title": "FSLogix profile containers and Azure Files"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-australia",
-          "rel": "reference",
-          "title": "Microsoft ISM compliance offering"
+          "title": "FSLogix profile containers in Azure Virtual Desktop",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -426,17 +454,19 @@
       "control-id": "ism-1579",
       "uuid": "3039ba50-bb5c-4956-a37a-25f454676833",
       "status": "partial",
-      "statement": "Autoscale in Azure Virtual Desktop adjusts the number of running session hosts against a schedule and a capacity threshold, starting hosts as load rises and deallocating them as it falls, with scaling plans applied per host pool and a maximum session limit per host. That is documented dynamic scaling of the customer's compute tier, and it can be exercised deliberately: drive synthetic load with a test tool, watch the scaling plan's host count and the session count per host, and confirm hosts start within the expected window. Two limits matter for the control. Autoscale reacts to session counts and schedule, not to a measured demand forecast, and it cannot scale the AVD brokering service, so provider-side elasticity in response to genuine spikes is not something the customer can verify from telemetry. Scaling is also bounded by the maximum hosts in the plan and by subscription quota for the VM family, so a genuine spike can be capped. Verification of provider scaling therefore rests on Microsoft's published commitments and service health history, not on customer testing.",
+      "statement": "Autoscale in Azure Virtual Desktop is a documented, customer-configurable feature for pooled host pools: a scaling plan with schedule-based ramp-up, peak, ramp-down and off-peak phases, capacity thresholds, minimum and maximum host percentages, and a scaling algorithm that starts, stops or deallocates session hosts. It responds to session count against a capacity threshold, so it handles demand growth from user connections, but it is not an elastic response to arbitrary load spikes and it does not scale the Microsoft-managed brokering service. Personal host pools are not covered by autoscale. Dynamic scaling also depends on the subscription having quota headroom for the VM size and on hosts being able to start within the ramp window. Verification is a customer exercise: run a load test that drives concurrent sessions past the threshold and observe host start events, session placement and time to capacity, then compare against the documented scaling plan settings. Microsoft's own capacity commitments for the service are not published in a form the customer can independently test.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/autoscale-create-assign-scaling-plan",
           "rel": "reference",
-          "title": "Create and assign a scaling plan"
+          "title": "Create and assign a scaling plan",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/autoscale-scaling-plan",
           "rel": "reference",
-          "title": "Autoscale scaling plans"
+          "title": "Autoscale scaling plans",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -447,22 +477,25 @@
       "control-id": "ism-1580",
       "uuid": "e8f19bfe-2950-4fb9-9b72-426cccf3de9f",
       "status": "partial",
-      "statement": "Azure Virtual Desktop splits into a Microsoft-managed control plane and customer-deployed components, and only the customer side can be architected for zone resilience. Host pools, session hosts, FSLogix profile storage and the Azure Files or NetApp volumes behind them can be pinned to or spread across availability zones, and zone-redundant storage or ZRS-backed file shares keep profiles reachable if a zone fails. The AVD service itself is a Microsoft regional service with no customer-selectable zone or region-pair configuration, and Microsoft does not publish a per-region zone-redundancy commitment for the broker and gateway roles, so automatic transition of the brokering path is a provider assurance rather than something the customer configures or tests. Session host drain and autoscale can move load away from a failed zone, but that is a customer-built response, not automatic zone transition. Cross-region continuity requires a second host pool in a paired region with its own identity, storage and image pipeline, which is a design decision the customer must build and maintain.",
+      "statement": "Azure Virtual Desktop splits into a Microsoft-managed control plane (host pools, brokers, gateways, web client) and customer-deployed session hosts. The control plane is Microsoft-operated and regionally resilient, but Microsoft does not expose its zone architecture or let a customer configure zone redundancy for it, so the customer cannot verify automatic zone transition for that portion. For session hosts, the customer can spread VMs across availability zones within a region, or across zone-redundant scale sets, and Azure's zone-balancing behaviour plus the host pool's breadth-first or depth-first assignment determines how sessions land. Automatic failover of a user's session to a surviving host is not native: the user reconnects and the broker places them on a remaining host, which may mean a new session and loss of unsaved state. Cross-region continuity relies on a second host pool in a paired region with its own session hosts and a separate connection path, not on automatic transition. Testing: deliberately stop or deallocate all session hosts in one zone and confirm reconnection succeeds on hosts in other zones; review host pool assignment settings and scale set zone configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
           "rel": "reference",
-          "title": "Availability zone service support"
+          "title": "Availability zone overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/architecture",
+          "rel": "reference",
+          "title": "Azure Virtual Desktop architecture",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/availability-zones",
           "rel": "reference",
-          "title": "Azure Virtual Desktop and availability zones"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/disaster-recovery",
-          "rel": "reference",
-          "title": "Azure Virtual Desktop disaster recovery"
+          "title": "Azure Virtual Desktop and availability zones",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -472,23 +505,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "14aac7b1-f7b7-44ad-abf1-e24511bc0441",
-      "status": "implemented",
-      "statement": "Azure Monitor provides the telemetry needed for continuous capacity and availability monitoring of the customer-controlled parts of Azure Virtual Desktop. Host pool and session host insights expose active and disconnected sessions, session host availability and status, connection success and failure, and round-trip latency, and platform metrics cover CPU, memory pressure, disk queue and available memory per host. Metric alerts, log search alerts and activity log alerts can fire on thresholds such as hosts available falling below a floor, connection failures rising, or CPU sustained above a limit, and action groups route them to email, SMS, webhooks, ITSM or automation runbooks. Diagnostic settings stream host pool and connection logs to a Log Analytics workspace for retention and query. The gap is scope: the AVD brokering and gateway roles are Microsoft-operated and expose no customer-facing capacity or availability metrics, so monitoring of that tier depends on service health notifications and the published SLA rather than on the customer's own telemetry.",
+      "status": "partial",
+      "statement": "Azure Virtual Desktop emits host pool, session host, connection and scaling-plan telemetry into Azure Monitor, and Azure Monitor metrics and log alerts can be configured on session host counts, available sessions, active sessions, connection failures and scaling plan activity. Azure Monitor alerts are near-real-time for platform metrics and depend on log ingestion latency for log-based rules. What the service does not provide is a built-in capacity or availability dashboard with alerting out of the box: the customer must author the metrics, log queries, alert rules and action groups, and must decide thresholds. Monitoring of the Microsoft-managed brokering and gateway components is Microsoft's responsibility and is surfaced only through service health notifications, not through customer-visible capacity metrics. Continuous monitoring of the customer's own session host fleet, and of the end-to-end user connection path, is therefore achievable but is a customer-built configuration that must be tested by triggering alerts deliberately.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-monitor",
           "rel": "reference",
-          "title": "Send diagnostics to Log Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/insights",
-          "rel": "reference",
-          "title": "Azure Virtual Desktop Insights"
+          "title": "Azure Monitor for Azure Virtual Desktop",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -499,22 +529,25 @@
       "control-id": "ism-1586",
       "uuid": "05e0e2eb-4fe8-4a1a-a746-df3fa391604a",
       "status": "partial",
-      "statement": "Azure Virtual Desktop produces connection and host diagnostics that can be sent to a Log Analytics workspace or storage account through diagnostic settings: host pool and workspace error logs, connection and registration events, and session host health. Azure Firewall and NSG flow logs record network-level egress from session hosts, and Azure Storage logging records access to any file shares or storage accounts the hosts use. These together give a record of data leaving the environment at the network and storage layers. The service does not, however, log file-level imports and exports performed inside a user session, and it has no native data loss prevention engine for session content; that requires Defender for Cloud Apps session control, Purview DLP on the underlying storage, or a third-party agent on the session host. Log retention and review are customer responsibilities.",
+      "statement": "AVD has no native data-transfer log that records imports and exports. What is available is component-level evidence that must be assembled by the customer: diagnostic settings on host pools, workspaces and application groups (checkpoint, error, management activity logs) sent to a Log Analytics workspace or storage account; Azure Storage diagnostic logs and blob inventory for file movement to and from FSLogix or profile containers; Key Vault logging; Azure Firewall structured logs for allowed and denied egress flows; and NSG flow logs. Microsoft Defender for Cloud and Defender for Storage can flag anomalous transfers. None of these produce a consolidated record of data imports and exports per system, so meeting the control requires a customer-built correlation and retention process over these sources.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Configure diagnostics for Azure Virtual Desktop"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-inventory",
+          "rel": "reference",
+          "title": "Azure Storage blob inventory",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
           "rel": "reference",
-          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/flow-logs-overview",
-          "rel": "reference",
-          "title": "Virtual network flow logs overview"
+          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -525,17 +558,17 @@
       "control-id": "ism-1591",
       "uuid": "28c295d0-508c-4f94-9d99-2c94be6c1890",
       "status": "partial",
-      "statement": "There is no AVD-specific kill switch for a suspected malicious user. The fastest documented levers are disabling the Entra ID account, which blocks new sign-ins to the service, and revoking refresh tokens so existing sessions cannot be renewed. Removing the Desktop Virtualization User role assignment on the application group ends the entitlement. To cut off an active session immediately, the administrator can sign the user out of the session host or reset the host, since AVD does not offer a native per-session terminate control in the portal beyond sign-out and host restart. Disabling public network access, rotating keys or SAS tokens, and Azure Policy deny assignments do not target a user and would either have no effect on an already-authenticated session or disrupt all users. Detection itself depends on Microsoft Defender for Cloud Apps, Entra ID Protection or Sentinel, not on AVD.",
+      "statement": "For malicious activity, the fastest AVD-specific lever is removing the user's role assignment on the desktop application group or workspace, which prevents new connections immediately and is trivially reversible. Disabling the Entra account or revoking its sessions blocks further token acquisition. Neither terminates a live session: an attacker already connected to a session host continues until the session is logged off, so incident response must also sign off or restart the host, or use host-level controls. Conditional Access can block sign-in to the AVD cloud app, but it acts at authentication time only. There is no AVD control that forcibly disconnects active sessions across a host pool; that gap must be closed with session management, host restarts, or network-level blocking.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/assign-access",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -546,17 +579,25 @@
       "control-id": "ism-1610",
       "uuid": "107a66f3-c75d-4509-b2eb-4312112d4cee",
       "status": "partial",
-      "statement": "Azure Virtual Desktop itself provides no emergency-access mechanism; it is a brokering and session-hosting layer whose access paths are Entra ID identities, Azure RBAC role assignments on the host pool, application group and workspace, and the session hosts' own operating systems. Break-glass capability therefore has to be built from adjacent services: dedicated Entra ID accounts excluded from Conditional Access and PIM, permanently assigned or PIM-eligible Owner and Desktop Virtualization Contributor roles, and local administrator accounts on session hosts. Microsoft documents the pattern and its risks, but the organisation must write the procedure, including how to reach the AVD control plane and session hosts when normal identity or network paths fail, and must schedule and record the test. Nothing in AVD tests the procedure for you, and a test that only signs in to the portal does not exercise session-host access, so treat this as partial and evidence the test separately.",
+      "statement": "Azure Virtual Desktop itself has no emergency-access feature; break-glass access is assembled from platform identity and access components. Documented options include dedicated Entra ID break-glass accounts excluded from Conditional Access and from PIM, PIM emergency activation for eligible role assignments (with approval bypass and shorter activation windows), and customer lockout for provider access via the Customer Lockbox feature, which requires an approver to release a support request. Each option carries risk: standing break-glass credentials are a permanent high-value target; PIM emergency activation can be abused if the emergency path is not monitored; Customer Lockbox depends on the approver being reachable. Mitigations include FIDO2 or certificate-based credentials stored offline, exclusion from routine policy so the path cannot be broken by misconfiguration, alerting on any use, and periodic testing. The service supports the mechanism but does not document or test the procedure for you, and testing after infrastructure change is a customer process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac-built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Built-in roles for Azure Virtual Desktop"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/purview/customer-lockbox-requests",
+          "rel": "reference",
+          "title": "Microsoft Purview Customer Lockbox",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -567,17 +608,19 @@
       "control-id": "ism-1649",
       "uuid": "92a097df-5e66-44f4-a5b1-9acc6a5a88be",
       "status": "partial",
-      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including the AVD roles, and for Entra directory roles and groups. An administrator can make AVD management roles eligible, require MFA and justification at activation, require approval by a nominated approver, cap activation duration, and require re-authentication. PIM for Groups can make membership of the group holding the Desktop Virtualization User role eligible, giving time-bound connection entitlement. Access reviews and alerts on out-of-band activation support ongoing assurance. The gap is that PIM covers role and group activation only; it does not broker interactive logon to a session host or elevate within a session. Just-in-time local administrator access on session hosts, and just-in-time elevation inside the desktop, require separate mechanisms such as Windows LAPS, Entra ID Governance access packages or a third-party PAM tool.",
+      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including the AVD management roles and subscription-level Owner and Contributor. An administrator makes an assignment eligible with a maximum activation duration, requires justification, optionally requires approval and MFA, and can require a ticket reference; the role is then held only for the activated window. PIM access reviews and audit history support ongoing assurance. This covers control-plane administration of AVD objects. It does not cover just-in-time elevation inside a session host, such as adding an account to the local Administrators group on demand; that requires a separate mechanism such as Windows LAPS, Intune-managed local group policy or a third-party privileged access tool. PIM also does not apply to the Desktop Virtualization User role in the sense of gating session connections, which are governed by Conditional Access instead.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-activate",
-          "rel": "reference",
-          "title": "Activate eligible role assignments"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-add-role-to-user",
+          "rel": "reference",
+          "title": "Assign PIM eligible roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -587,18 +630,20 @@
     {
       "control-id": "ism-1689",
       "uuid": "a97677d6-248d-4518-bf1c-2207a89f2c3c",
-      "status": "partial",
-      "statement": "AVD does not classify environments as privileged or unprivileged, so it cannot block a privileged account from being used to sign in to a session host. What it does offer is the mechanism to build that restriction: session hosts can be Entra ID joined or Entra Domain Services joined, and Conditional Access policies can be targeted at the Azure Virtual Desktop cloud app to require compliant devices, specific authentication strengths or group membership before a session is granted. Combined with Entra ID directory role settings and authentication context, an organisation can refuse privileged identities at the AVD sign-in path. The service also supports disabling local administrator rights on session hosts through image and policy configuration. None of this is on by default, and the enforcement lives in Conditional Access and Windows policy rather than in AVD itself, so the control is only partly supported by the service.",
+      "status": "not-supported",
+      "statement": "Azure Virtual Desktop has no mechanism that prevents a privileged account from being used to sign in to a less privileged environment. Session host sign-in is governed by Microsoft Entra ID, Active Directory domain policy and local group membership on the host, and the service does not inspect which account type is connecting or block an administrator identity from reaching an unprivileged host pool or desktop. Conditional Access authentication strength, device and location conditions, and Entra ID administrative unit or directory role restrictions can be configured to limit where privileged identities may authenticate, but those are directory and policy controls the customer builds, not capabilities of Azure Virtual Desktop. Assigning Desktop Virtualization User at subscription scope would also let privileged administrators reach every host pool, so scope discipline is the only service-side lever and it is not an enforcement of this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
           "rel": "reference",
-          "title": "Azure Virtual Desktop authentication"
+          "title": "Built-in Azure Virtual Desktop roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/set-up-conditional-access",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common",
           "rel": "reference",
-          "title": "Set up Conditional Access for Azure Virtual Desktop"
+          "title": "Common Conditional Access policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -609,17 +654,19 @@
       "control-id": "ism-1707",
       "uuid": "efdca8e7-aa4d-44e1-985c-18c9e744d45c",
       "status": "partial",
-      "statement": "Azure Backup offers several documented mechanisms that separate backup administration from general privileged access: the Backup centre and vault access control using Azure RBAC roles such as Backup Contributor, Backup Operator and Backup Reader; resource locks on the vault; multi-user authorisation, which requires a second approver for critical operations on the vault; and immutable vault with a locked retention policy. Combined, these can stop a subscription owner who is not a backup administrator from deleting recovery points. The limitation is that the highest-privilege roles in a subscription, and anyone able to change role assignments or remove locks, can still disable these protections unless immutability has been irreversibly locked and the vault sits in a separately governed subscription. AVD itself has no backup-administrator separation, and the AVD service roles (Desktop Virtualization Contributor and similar) do not govern backup data at all.",
+      "statement": "Azure Backup supports separation of duties through resource guard and multi-user authorisation: critical operations such as deleting recovery points, stopping protection with data retained, or disabling soft delete and immutability require approval from a security principal in a different subscription or tenant. Combined with Azure RBAC (Backup Contributor versus Backup Operator versus a separate security team holding the guard), this keeps backup administrators from unilaterally destroying backups. The gap is that this is configuration, not a default: a subscription Owner can still remove the guard unless the guard lives in a separate, tightly held subscription, and AVD itself has no backup-administrator role to exclude. Resource locks on the vault and on AVD resources add a further barrier but are removable by anyone with Owner or User Access Administrator.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
           "rel": "reference",
-          "title": "Multi-user authorisation for Azure Backup"
+          "title": "Azure Backup resource guard and MUA",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC roles for Azure Backup"
+          "title": "Azure Backup built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -629,13 +676,20 @@
     {
       "control-id": "ism-1735",
       "uuid": "4ece10ea-6d99-4dc4-834e-05477aa30874",
-      "status": "not-applicable",
-      "statement": "This control concerns physical destruction of media that cannot be sanitised, and Azure Virtual Desktop has no media of its own to destroy. AVD is a brokering and gateway service; it holds no customer data at rest on hardware you could be asked to destroy, and the disks, storage accounts and backup vaults that do hold data belong to other Azure services with their own end-of-life handling. Microsoft's media destruction and disposal practices for its datacentre hardware are covered by the compliance program and the Microsoft Product Terms / Online Services Terms rather than by any AVD configuration option. There is therefore nothing in AVD to configure, and no AVD capability that could satisfy or fail this requirement. Assess this control against the Compute, Storage and Backup services that actually hold the media, and against Microsoft's datacentre disposal attestations.",
+      "status": "partial",
+      "statement": "AVD cannot destroy media. Session host VMs, their OS and data disks, and the storage accounts holding FSLogix profiles are separate resources; destruction is performed by deleting those resources and, where required, by the platform's own disk and storage disposal behaviour, which Microsoft documents but does not expose as a per-resource sanitisation certificate. Cryptographic erasure is the practical lever: put session host disks, profile storage and app attach packages under customer-managed keys in Azure Key Vault or Managed HSM, enable soft delete and purge protection on the vault so keys survive accidental deletion, and then destroy the key material to render the ciphertext unrecoverable. Note the tension: purge protection deliberately blocks immediate key purge, so a documented waiting period or a break-glass process is needed before erasure completes. Immutability policies on the storage account protect profile data from alteration but do not destroy it. Evidence of the destruction step comes from Key Vault and storage diagnostic logs sent to a workspace, not from AVD.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/compliance/assurance/assurance-data-retention-deletion-and-destruction-on-termination",
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
           "rel": "reference",
-          "title": "Data retention, deletion and destruction on termination"
+          "title": "Azure Key Vault soft-delete and purge protection",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/disk-encryption",
+          "rel": "reference",
+          "title": "Customer-managed keys for AVD session host disks",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -646,17 +700,19 @@
       "control-id": "ism-1781",
       "uuid": "7fef356b-2696-46ef-bfda-677210481cc1",
       "status": "partial",
-      "statement": "AVD does not carry user data over the public internet in clear: the client connects to the AVD gateway over TLS, and session hosts maintain outbound-only reverse-connect channels to the service, so no inbound listening ports are required on the host. However, the RDP payload inside that tunnel is protected by the RDP security layer negotiated between client and host, which by default is enhanced RDP security (TLS) but can be configured otherwise, and the host's own RDP listener settings determine whether encryption is enforced. Customers can also restrict the service to private connectivity using Azure Private Link for AVD with private endpoints and DNS, and can apply NSGs and Azure Firewall to host traffic. Full assurance that all traffic is encrypted with ASD-approved cryptography depends on host-side RDP policy and on the storage and profile traffic being separately secured, so the control is only partly met by AVD itself.",
+      "statement": "Traffic between clients and the Azure Virtual Desktop gateway, and between the gateway and session hosts, is encrypted by the service using TLS, and Microsoft documents that the reverse connect transport does not require inbound RDP ports to be opened to the internet. RDP Shortpath can use UDP with DTLS-based transport security, and you can restrict it to private networks. However, the service does not encrypt all traffic by default in every configuration: if you enable public RDP access or use certain fallback transports, the encryption depends on host and client policy, and the service does not provide a blanket guarantee that every path is encrypted with ASD-approved algorithms. Network controls such as private endpoints, NSGs and Azure Firewall help constrain paths but do not themselves add cryptography. The control is therefore partially supported by documented service behaviour plus customer configuration of the session hosts and network design.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rdp-shortpath",
           "rel": "reference",
-          "title": "Understanding Azure Virtual Desktop network connectivity"
+          "title": "RDP Shortpath for Azure Virtual Desktop",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/private-link-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Private Link for Azure Virtual Desktop"
+          "title": "Azure Virtual Desktop security guide",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -667,17 +723,19 @@
       "control-id": "ism-1852",
       "uuid": "44543f63-2cab-4391-a9f8-faff3b511cd6",
       "status": "partial",
-      "statement": "Unprivileged AVD users can be limited to the Desktop Virtualization User role on a specific application group, which grants only the ability to connect to the desktops or RemoteApps published there and nothing on the host pool, workspace or session host objects. Combined with Entra group-based assignment, users receive only the resources published to their group. Custom roles can further restrict actions if the built-in role is too broad. The limitation is that this governs the control plane and connection entitlement only; what an unprivileged user can reach once connected (file shares, applications, local drives, clipboard and printer redirection) is determined by the session host image, FSLogix profile containers, RDP properties on the host pool and Conditional Access, not by AVD RBAC. Those must be configured and assessed separately.",
+      "statement": "Unprivileged AVD users need only the Desktop Virtualization User role on an application group, which permits connecting to a session and nothing more. Assigning that role at application group scope rather than subscription scope confines a user to the specific published desktop or RemoteApp they need. Custom roles can further restrict actions if required. Conditional Access policies can add conditions on sign-in, and AVD supports restricting which client devices may connect. The service does not itself determine what an unprivileged user's duties require, and it does not restrict what a user can do once inside the session: application-level and data-level authorisation inside the session host is outside Azure RBAC and must be handled by the operating system, application configuration and file permissions.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-host-pool-personal-desktop-assignment-type",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-device-redirections",
           "rel": "reference",
-          "title": "Host pool RDP properties"
+          "title": "Configure device redirections",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
           "rel": "reference",
-          "title": "Azure Virtual Desktop built-in roles"
+          "title": "Built-in roles for Azure Virtual Desktop",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -688,17 +746,19 @@
       "control-id": "ism-2124",
       "uuid": "45b0194e-8471-4404-905c-121f81b2ae2f",
       "status": "partial",
-      "statement": "Microsoft operates Azure Virtual Desktop as a managed service, and the organisation cannot restrict Microsoft's own service-to-tenant access to approved management tools, source addresses or time windows; that access is governed by the Microsoft Online Services Terms and the customer lockbox process rather than by network or time constraints the customer sets. What the service does let the organisation control is access by its own administrators and by any third-party managed service provider: Azure RBAC on the host pool and application group scope, Entra ID Conditional Access with named locations and sign-in frequency, PIM for just-in-time role activation, and private endpoints or service tags with Azure Firewall to constrain the management path. These constrain customer and partner access, not the provider's platform access, so the control is only partly addressable within the service.",
+      "statement": "Azure Virtual Desktop is a customer-operated service: Microsoft does not hold standing administrative access into a customer's host pools, session hosts or user sessions, and there is no vendor remote-management channel into the deployment that the organisation must approve. Access to the control plane is governed by Entra ID and Azure RBAC, so the organisation defines who can reach the service, from which networks (via conditional access and service tags such as WindowsVirtualDesktop) and under what conditions. However, the service itself does not enforce source-address allowlists or time-window restrictions on administrative access; those depend on customer-configured conditional access, PIM and network controls. Where a third-party managed service provider is granted access, that access is a customer-created role assignment and is not time-bounded or tool-restricted by Azure Virtual Desktop.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/privatelink-overview",
-          "rel": "reference",
-          "title": "Private Link overview for Azure Virtual Desktop"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/required-fqdn-endpoint",
           "rel": "reference",
-          "title": "Required FQDNs and endpoints for Azure Virtual Desktop"
+          "title": "Required FQDNs and endpoints for Azure Virtual Desktop",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
+          "rel": "reference",
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -709,17 +769,25 @@
       "control-id": "ism-2125",
       "uuid": "4073cd40-58a3-4c50-8c43-9d0f4345c2c5",
       "status": "partial",
-      "statement": "Microsoft's own personnel access to customer data is governed by the Lockbox process for most support scenarios, which requires customer approval and generates an audit record, and by Customer Lockbox for explicit approval workflows. Those records are visible to the organisation in the Azure portal and through the audit log, but they are produced and held by Microsoft, so they do not meet the requirement for logging the provider cannot alter. To get provider-independent logging the organisation must export its own telemetry, including Activity Log entries for support and Lockbox operations, to a destination it controls, such as a storage account with immutable retention or a SIEM outside the tenant, and then analyse it. Microsoft does not offer a mechanism that guarantees its access is recorded in a store it cannot modify, so this remains partial and depends on customer-side export and monitoring.",
+      "statement": "Microsoft's own administrative access to the Azure platform is logged in Microsoft's internal systems, and Customer Lockbox gives the organisation an approval gate and a record of approved data-access requests, but the underlying provider-side logs are held by Microsoft and are not independently produced or held by the customer, so the requirement for logging the provider cannot modify or delete is not fully met. For provider access to the customer's own tenant and subscriptions, the organisation can independently log it: Entra ID audit and sign-in logs, Azure Activity Log, and Azure Virtual Desktop diagnostics can be exported to a workspace or storage account in a separate subscription with immutable retention (for example a locked storage account or immutable blob policy) so the provider cannot alter them. Timely analysis requires the customer to build alerting, for example in Microsoft Sentinel. The independent, tamper-proof capture of Microsoft's internal access remains a gap.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-export",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
           "rel": "reference",
-          "title": "Export the Azure Activity Log"
+          "title": "Log retention and archive in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/purview/customer-lockbox-requests",
+          "rel": "reference",
+          "title": "Microsoft Purview Customer Lockbox",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -730,17 +798,19 @@
       "control-id": "ism-2138",
       "uuid": "f94652fe-0eb2-422e-b2d3-874fd6688811",
       "status": "partial",
-      "statement": "Azure Virtual Desktop relies on two first-party service principals in the tenant: the Azure Virtual Desktop service principal (app ID a85cf489-4bf8-488a-883e-c8111ccc10be) and the Azure Virtual Desktop ARM provider principal (50e95039-b200-4007-bc97-8d5790743a63). Both are created in the tenant when an administrator consents during host pool or workspace setup, and the ARM provider principal is granted the Desktop Virtualization Contributor role at subscription scope so the service can manage host pools, session hosts and app groups. Microsoft documents these as required and does not provide a way to scope them more narrowly than the subscription, nor a built-in expiry or periodic re-consent. Reviewing the consents, their granted permissions and revoking unused ones is therefore a customer governance process run through Entra ID enterprise applications, consent review and access reviews; the service supplies no automated six-monthly review or unused-application detection of its own.",
+      "statement": "Azure Virtual Desktop does not create application registrations or service principals in the customer tenant as part of normal use. The host pool deployment does create a system-assigned managed identity on the host pool resource, and the optional ARM-template deployment path creates a service principal (Azure Virtual Desktop ARM template service principal) with a client secret, granted the Desktop Virtualization Contributor role at subscription scope. That service principal is a standing, tenant-resident identity with broad rights over all Desktop Virtualization resources in the subscription, and it is the kind of object a consent review should surface. Microsoft does not review the customer's consents, does not expire or revoke unused registrations, and does not report on excessive permissions; the review cadence, inventory and revocation are entirely customer-run, typically via Entra ID sign-in and audit logs and access reviews. The service supplies the evidence but performs none of the review.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-advisor-recommendations",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-host-pool-personal-desktop-assignment-type",
           "rel": "reference",
-          "title": "Azure Virtual Desktop Advisor recommendations"
+          "title": "Azure Virtual Desktop host pool managed identity",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/required-fqdn-endpoint",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/service-principal",
           "rel": "reference",
-          "title": "Required FQDNs and endpoints for Azure Virtual Desktop"
+          "title": "Create service principal and role assignments for Azure Virtual Desktop",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -751,17 +821,19 @@
       "control-id": "ism-2143",
       "uuid": "569f4f47-1afe-481c-a800-bb21d1b85166",
       "status": "partial",
-      "statement": "AVD itself holds no application credentials; the identity that matters is the managed identity or service principal used by AVD's supporting components and by the workloads running on session hosts. Managed identities are created per Azure resource and cannot be shared between resources, so a host pool's or scaling plan's identity is inherently distinct, and separate subscriptions or resource groups give separate identity namespaces. The limits are real: a single user-assigned managed identity can be attached to many resources, including session hosts in different environments, so uniqueness depends on the customer not reusing one; the AVD service's own first-party access to a host pool is not something the customer can re-key per environment; and credentials inside applications on the session hosts (database connection strings, API keys, domain join accounts) are outside AVD's control entirely. Host pool registration keys are shared secrets scoped to a host pool and expire, so they are not per-environment credentials in the ISM sense. Uniqueness across environments is achievable by design, not by the service.",
+      "statement": "AVD session hosts can be domain-joined or Entra ID-joined and each environment's hosts can use distinct computer accounts, distinct Entra device identities and distinct service principals or managed identities for AVD management operations. Host pool registration keys are per host pool, so a key from one environment's pool cannot register a host into another pool. Limits: AVD does not issue or rotate credentials for the workloads running inside session hosts; application credentials on the hosts are the customer's responsibility. The AVD service's own first-party identity is shared across tenants and is not something the customer separates. Where FSLogix or Azure Files profiles are used, the storage account key or Kerberos identity must be scoped per environment by the customer. Managed identities assigned to session hosts are per-VM resources and can be separated, but nothing in AVD prevents reuse of one identity across environments. Uniqueness across environments therefore depends on subscription and identity governance, not on an AVD control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/service-principal-assign-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-ad-joined-session-hosts",
           "rel": "reference",
-          "title": "Create service principals and role assignments with PowerShell for Azure Virtual Desktop"
+          "title": "Entra ID-joined session hosts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/create-host-pools-azure-marketplace",
           "rel": "reference",
-          "title": "Managed identities for Azure resources overview"
+          "title": "Create a host pool and registration key",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -772,12 +844,19 @@
       "control-id": "ism-2146",
       "uuid": "7245c839-5606-422c-921a-9b7e3af4946b",
       "status": "partial",
-      "statement": "Azure Virtual Desktop itself does not issue long-lived static secrets for its own service principals; the first-party principals authenticate through Microsoft-managed credentials and the ARM provider principal's role assignment is the standing grant rather than a secret. Where customers join session hosts to Entra ID, the Entra ID join is performed with a managed identity or a provisioning token, and Microsoft documents that the bulk join token is short-lived and should not be stored. However, the service does not revoke or expire customer-created credentials: app registrations, service principal secrets and certificates used for host pool deployment automation, FSLogix storage access keys, and local session host admin accounts are all outside its control. Revoking those when no longer required is a customer task using Entra ID and Key Vault tooling; the service provides no credential lifecycle management or automatic revocation.",
+      "statement": "The main static credential associated with Azure Virtual Desktop is the client secret of the ARM-template service principal, which is created with a customer-chosen validity period and must be rotated or deleted by the customer. Microsoft does not revoke it automatically when the deployment is finished, and the secret remains valid until it expires or is removed. The preferred path avoids this entirely: the host pool's system-assigned managed identity, and user-assigned managed identities attached to session hosts for FSLogix storage access, use certificate-based tokens with no stored secret, and deleting the identity or its role assignments removes the access. Session host local admin credentials and domain join accounts are also customer-managed. So the service offers a credential-free option and documents rotation, but revocation on completion is a customer process, not a service behaviour.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-ad-joined-session-hosts",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/managed-identities",
           "rel": "reference",
-          "title": "Entra ID-joined session hosts in Azure Virtual Desktop"
+          "title": "Managed identities in Azure Virtual Desktop",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/service-principal",
+          "rel": "reference",
+          "title": "Service principal and role assignments for Azure Virtual Desktop",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -788,17 +867,17 @@
       "control-id": "ism-2148",
       "uuid": "0aa34cd0-fc6c-44fe-b10a-823008f8ff2e",
       "status": "partial",
-      "statement": "AVD relies on Microsoft Entra ID for authentication artefacts, so revocation is performed there rather than in the AVD service. Revoking refresh tokens invalidates the refresh tokens issued to the user, and a password reset or re-registration of authentication methods can be configured to require re-authentication. Conditional Access can enforce sign-in frequency and can block or require re-authentication when a device falls out of compliance or when Entra ID Protection raises the sign-in risk to high. The gap is that AVD sessions already established on a session host are not terminated by token revocation; the user keeps working in the existing remote session until it is signed out or the host is restarted. Revocation is also not instantaneous for every client, and the organisation must configure the Conditional Access policies and risk-based conditions itself, since AVD does not enable them by default.",
+      "statement": "AVD relies on Microsoft Entra ID for authentication artefacts. Revoking refresh tokens (Revoke-MgUserSignInSession or the portal's revoke sessions action) invalidates refresh tokens so new access tokens cannot be minted, and reauthentication is then required; Conditional Access sign-in frequency and the continuous access evaluation settings shorten the window. However, already-issued access tokens remain valid until expiry (typically up to an hour), and AVD sessions already established on a session host are not torn down by token revocation. So revocation stops new connections and token renewal but does not by itself end an active desktop session. Device compliance and high-risk sign-in signals can be enforced through Conditional Access against the AVD cloud app, but the resulting session termination on the host is not automatic.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
           "rel": "reference",
-          "title": "Identity Protection risk detections"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-grant",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Conditional Access grant controls"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -809,17 +888,19 @@
       "control-id": "ism-2151",
       "uuid": "6b404f03-ed65-4381-82b1-9116341fd97a",
       "status": "partial",
-      "statement": "Azure Virtual Desktop is a control-plane service: it holds host pool, application group, workspace and scaling-plan definitions, not the session hosts' disks or user data. Immutability therefore has to be applied to the stores that hold the recoverable artefacts, not to AVD itself. Recovery Services vaults support immutable vault configuration, which can be enabled irreversibly and combined with a retention lock so recovery points cannot be shortened or removed for the configured period. Storage accounts holding FSLogix profiles or golden images can use immutable blob storage with time-based retention and legal holds. The gap is that AVD's own resource definitions have no immutability mechanism; their protection depends on export to version-controlled infrastructure as code and on resource locks, which an owner can remove. Immutability is also only as strong as the vault's subscription-level controls, since a sufficiently privileged operator can still alter vault settings before immutability is locked.",
+      "statement": "Azure Virtual Desktop is a control-plane service: it holds host pool, application group, workspace and scaling-plan definitions, not the session hosts' disks or user data. Immutability therefore has to come from the stores that hold the backups. Azure Backup recovery services vaults support immutable vault configuration, which can be locked so the setting cannot be reversed, and hardened with vault-level multi-user authorisation so a second approver is needed to disable it. Backup policy retention governs how long recovery points are kept. Azure Storage immutable containers with time-based retention and legal hold can protect exported artefacts such as golden images or FSLogix profile containers. None of this is native to the AVD resource itself, so the control is only met once those dependent services are configured and locked.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -830,22 +911,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "52a8a2bc-7ee7-45e6-be8d-95eced67a423",
       "status": "partial",
-      "statement": "Azure Virtual Desktop is a control plane over session hosts, so the logs that matter are produced by the host VMs, the AVD service itself and the surrounding Azure resources. Diagnostic settings on the host pool, application group, workspace and scaling plan can stream AVD service logs (connections, errors, checkpoints, host registration, agent health) to a Log Analytics workspace, storage account or event hub; guest OS and application logs require the Azure Monitor Agent with a data collection rule, and activity logs capture control-plane changes. Central collection is therefore achievable, but it is assembled from several services rather than being native to AVD. Protection against modification or deletion depends on workspace configuration: immutable storage with legal hold or time-based retention, resource locks, and restricted RBAC on the workspace and storage account. Retention is set per destination and is not enforced by AVD itself. Nothing is collected or protected until the customer configures it.",
+      "statement": "Azure Virtual Desktop is a control plane over session hosts, so the logs that matter are produced by the host VMs, the AVD service itself and the Entra/Azure platform. Diagnostic settings on the AVD host pool, workspace and application groups can stream service-side activity (connections, feed subscriptions, host registration, errors) to a Log Analytics workspace, storage account or event hub. Guest OS and application logs, including Windows security events, Sysmon and AVD agent logs, require the Azure Monitor Agent with a data collection rule, or Defender for Servers' built-in collection. Centralisation, immutability and retention are properties of the chosen destination, not of AVD: workspace retention, immutable blob storage with legal hold or time-based retention, and Azure Policy to enforce diagnostic settings are separate configurations the customer must design and operate. AVD itself provides no tamper-proofing of collected logs.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-rule-overview",
           "rel": "reference",
-          "title": "Data collection rules"
+          "title": "Data collection rules in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
           "rel": "reference",
-          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics"
+          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -856,27 +940,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "31cb3e92-2f1b-47a2-a6cc-479cc148a7c5",
       "status": "partial",
-      "statement": "Azure Virtual Desktop emits host pool, session host, connection and error diagnostics to Log Analytics, and Entra ID sign-in and audit logs cover the identity plane. Microsoft Defender for Cloud can raise alerts on suspicious activity in the subscription and on session hosts, and Microsoft Sentinel analytics rules can correlate AVD sign-in, host and identity events into incidents. Activity log alert rules cover control-plane changes such as host pool or application group edits. What the service does not do is analyse anything by itself: detection depends on the customer enabling diagnostic settings, choosing which Defender plans to buy, authoring or tuning Sentinel rules, and staffing triage. Nothing in AVD classifies an event as anomalous out of the box, and in-session activity on the session host is only visible if you deploy agents and collect the relevant telemetry. Timeliness is a customer operating decision, not a service guarantee.",
+      "statement": "Azure Virtual Desktop emits host pool, session host, connection and error diagnostics to Log Analytics, and Entra ID sign-in and audit logs cover the identity plane. Microsoft Defender for Cloud can raise alerts on suspicious session host behaviour (for example anomalous sign-ins, credential access tooling, or suspicious process execution) when Defender for Servers or Defender for Endpoint is enabled on the session hosts, and Microsoft Sentinel analytics rules can correlate AVD connection events with identity and endpoint signals. Activity log alert rules cover control-plane changes such as host pool or application group modifications. None of these analyse anything by default: each requires deliberate configuration, a log destination, and a triage process. The service itself performs no behavioural analysis and produces no security findings of its own, so timely analysis depends entirely on the customer enabling, tuning and staffing these pipelines.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-activity-log",
           "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
           "rel": "reference",
-          "title": "Security alerts in Microsoft Defender for Cloud"
+          "title": "Security alerts in Microsoft Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/azure-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
           "rel": "reference",
-          "title": "Azure Monitor for Azure Virtual Desktop"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-diagnostics",
-          "rel": "reference",
-          "title": "Configure diagnostics for Azure Virtual Desktop"
+          "title": "Send Azure Virtual Desktop diagnostics to Log Analytics",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -888,22 +970,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "e0a2aa7f-d0e0-4225-938f-bbead70c8811",
       "status": "partial",
-      "statement": "AVD gives you the raw material for identity, privileged access and remote access baselines but no baseline of its own. Entra ID sign-in logs record which user connected, from where, on which device and with what client, and AVD connection diagnostics add session host, gateway and error detail. Privileged activity is visible through Entra ID role assignment audit records, PIM activation logs and Azure activity logs for host pool and application group changes. Entra ID Protection contributes risk detections such as unfamiliar sign-in properties and atypical travel, which are comparative rather than a stored baseline. Building and maintaining the baseline is customer work: you must retain logs long enough, define normal patterns per user population and host pool, and review them as the estate changes. Sentinel watchlists, custom analytics rules and workbook thresholds are the usual mechanisms, and they are all customer-authored.",
+      "statement": "AVD provides the raw material for identity, privileged access and remote access baselines but does not establish or maintain baselines itself. Entra ID sign-in logs, AVD connection diagnostics (including the gateway, broker and session host hops), and privileged role activation records can be retained in Log Analytics and used to derive normal patterns. Microsoft Sentinel supports scheduled analytics and anomaly rules, and Entra ID Protection builds its own risk baselines for user and sign-in behaviour, but neither learns an AVD-specific baseline of who connects from where, at what times, to which host pools, or which administrative actions are normal. Establishing and maintaining that baseline is a customer analytics exercise. Note also that AVD session host OS-level activity baselines require Defender for Endpoint or another agent, not the AVD service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/scheduled-analytics-rules",
           "rel": "reference",
-          "title": "AVD diagnostics reference"
+          "title": "Microsoft Sentinel scheduled analytics rules",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/diagnostics-log-analytics",
+          "rel": "reference",
+          "title": "Azure Virtual Desktop diagnostics schema",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
           "rel": "reference",
-          "title": "Entra ID Protection risk detections"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-sign-ins",
-          "rel": "reference",
-          "title": "Entra ID sign-in logs"
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -914,22 +999,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "c8a2ceb1-8c83-4d60-8736-b97d6d62d1e4",
       "status": "partial",
-      "statement": "Microsoft supplies the inputs for continuous refinement but not the process. Sentinel analytics rules can be version-controlled and tested against historical data, Defender for Cloud exposes alert tuning and suppression, and Microsoft's threat intelligence connectors and the Defender threat intelligence feed bring current strategic and sector context into the workspace. Sentinel's SOC optimisation and MITRE coverage workbooks help measure which techniques are covered. None of this evaluates itself: there is no built-in effectiveness testing, no automatic retirement of noisy rules, and no AVD-specific assurance that detections still fire after a service change. Sector-specific intelligence relevant to an Australian organisation generally has to be sourced and mapped by the customer. Treat this as a customer-run detection engineering cycle that the platform supports with data, connectors and testing tools.",
+      "statement": "Microsoft Sentinel supports continuous refinement through analytics rule tuning, threat intelligence connectors that ingest indicators, and the matching analytics rule template that generates incidents from those indicators; Defender for Cloud similarly updates its detection logic as part of the service. Microsoft also publishes AVD-relevant guidance and hunting queries. What the platform does not do is evaluate whether your AVD detections are effective: coverage assessment, purple-team or adversary-simulation testing against AVD scenarios, false positive review, and incorporation of sector-specific intelligence relevant to your environment remain customer responsibilities. There is no AVD-native detection effectiveness reporting, and threat intelligence ingestion must be licensed, connected and mapped to your log schema before it influences any detection.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/manage-alerts",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
           "rel": "reference",
-          "title": "Manage and respond to security alerts"
+          "title": "Defender for Cloud posture and detection coverage",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
           "rel": "reference",
-          "title": "Connect threat intelligence to Microsoft Sentinel"
+          "title": "Connect threat intelligence to Microsoft Sentinel",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/soc-optimization/soc-optimization-access",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
           "rel": "reference",
-          "title": "SOC optimization in Microsoft Sentinel"
+          "title": "Import threat intelligence into Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -940,17 +1028,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "79db05ca-d85f-48e7-887d-fc30f408cb67",
       "status": "partial",
-      "statement": "Azure Virtual Desktop is a control-plane and brokering service; the session data itself lives in the host VMs, their OS disks, and any FSLogix or Azure Files profile containers, so encryption at rest is delivered by those underlying services rather than by AVD. AVD's own service metadata is encrypted at rest by Microsoft using platform-managed keys, and customer-managed keys are not offered for the AVD service objects themselves. In transit, the AVD client-to-gateway and gateway-to-host legs use TLS, and the reverse-connect transport is encrypted, but the RDP session inside that tunnel is governed by host and client configuration. ASD-approved algorithms are therefore achievable, but only by combining AVD with correctly configured disks, storage, Key Vault and host hardening; AVD alone does not satisfy the principle.",
+      "statement": "Azure Virtual Desktop is a control-plane and brokering service; the session data itself flows over RDP to session hosts you own, so the cryptography protecting that traffic is largely determined by the host configuration and the RDP transport you choose. Microsoft documents that host pools, app groups and workspace metadata are protected at rest by platform-managed keys, with customer-managed keys available for disk encryption on session host VMs via Azure Disk Encryption or encryption at rest with a customer-managed key in Key Vault or Managed HSDM. In transit, the service supports TLS 1.2+ on the gateway and RDP Shortpath with UDP transport, and Microsoft documents RDP encryption levels. However, the service does not itself enforce an ASD-approved algorithm suite end to end, and the customer must configure host-side policy, certificate and cipher settings. Treat this as partial: the platform provides the mechanisms, but satisfying the principle depends on session host and client configuration you control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/encryption-at-rest",
           "rel": "reference",
-          "title": "Understanding Azure Virtual Desktop network connectivity"
+          "title": "Encryption at rest for Azure Virtual Desktop",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -961,22 +1051,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "c28ebfa3-ab61-47cf-885e-c1811fd502ef",
       "status": "partial",
-      "statement": "Azure Virtual Desktop separates the control plane (broker, web client, gateway) from the session data plane, and Microsoft documents several ways to constrain and inspect the crossings. Host pool and workspace access can be limited to private endpoints, which removes public broker and gateway exposure and forces client and host traffic through the customer VNet. Session hosts sit in a subnet where network security groups and Azure Firewall govern egress, and RDP/RemoteApp traffic can be forced through a firewall for inspection. Conditional Access and Intune compliance policies verify the identity and device posture of the connecting user before a session is brokered. The gap is that the service itself does not inspect or verify the content of the session stream between client and host; that inspection depends on customer-deployed firewall, proxy or DLP components, and the AVD gateway path is Microsoft-managed and not customer-inspectable.",
+      "statement": "Azure Virtual Desktop separates the control plane (broker, web client, gateway) from the session data plane, and Microsoft documents that session host traffic can be constrained with NSGs, Azure Firewall, route tables and private endpoints for supporting storage, Key Vault and file services. However, the AVD gateway itself is Microsoft-managed and cannot be placed behind a customer firewall or inspected, so the RDP/RemoteApp stream between client and session host is not subject to customer-controlled inspection. Cross-domain control is therefore achievable for the supporting data paths and for egress from session hosts, but not for the AVD service's own transport. Verification of what crosses domains depends on customer-built logging and policy, not on a native AVD feature.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Virtual Desktop"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/private-link-overview",
-          "rel": "reference",
-          "title": "Private Link for Azure Virtual Desktop"
+          "title": "Azure Virtual Desktop network connectivity",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Azure Virtual Desktop security best practices"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -987,17 +1074,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "5d7cc901-7764-4380-a220-92944f5c7f20",
       "status": "partial",
-      "statement": "AVD does not back itself up. Backup coverage must be assembled from adjacent services: Azure Backup for session host virtual machines (including application-consistent snapshots where the guest supports it), Azure Files or Blob backup for FSLogix profile containers and image stores, and infrastructure-as-code repositories for host pools, application groups, workspaces, scaling plans and their settings. Restoration validation is supported through documented test-restore workflows, file-level recovery, and alternate-location restores into an isolated host pool, but Azure Backup does not schedule or prove restores for you; the organisation must run and record those exercises. Configuration recovery is only as good as the completeness and freshness of the IaC definitions, which is a customer discipline rather than a service guarantee. Nothing in AVD enforces a backup schedule, so the control is met only through deliberate configuration across several services.",
+      "statement": "AVD does not back itself up. The service's own configuration objects (host pools, application groups, workspaces, scaling plans, session host registrations) have no native backup or point-in-time restore, so recovery depends on infrastructure as code — ARM/Bicep/Terraform templates kept in source control — plus Azure Resource Manager deployment history and exported templates. Session host virtual machines can be protected with Azure Backup, and FSLogix profile containers in Azure Files or Azure NetApp Files have their own snapshot and backup options. Restore validation is a customer process: Azure Backup offers restore testing and, for VMs, file-level recovery and alternate-location restores, but nothing in AVD proves a restore works. Treat the control as met only when IaC, VM backup and profile backup are combined and restores are exercised.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms",
           "rel": "reference",
-          "title": "Restore Azure VMs"
+          "title": "Restore Azure virtual machines",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/templates/microsoft.desktopvirtualization/hostpools",
           "rel": "reference",
-          "title": "About Azure VM backups"
+          "title": "AVD ARM/Bicep resource definitions",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1008,17 +1097,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "221ee90a-2efb-40c6-b237-65a1b2784b79",
       "status": "partial",
-      "statement": "Azure Virtual Desktop access is governed by Azure RBAC, which can be scoped to management groups, subscriptions, resource groups, or individual host pools, application groups, workspaces and session hosts. Built-in roles such as Desktop Virtualization User, Desktop Virtualization Host Pool Contributor and Desktop Virtualization Application Group Contributor separate the ability to connect to a session from the ability to change the pool, and custom role definitions can narrow actions further. Entitlement via application groups means a user only sees the published desktops and RemoteApps assigned to them. However, RBAC alone does not enforce least privilege: it provides the mechanism, and the organisation must design role assignments, avoid broad Owner/Contributor grants, and review them. In-session restrictions (what a user can do inside the session, and access to data) depend on the image, FSLogix configuration and Conditional Access, not on the AVD service itself.",
+      "statement": "Azure Virtual Desktop access is governed by Azure RBAC, which is the primary mechanism for granting least privilege. AVD defines purpose-built roles: Desktop Virtualization User (connect to a session, nothing else), plus Host Pool Contributor, Application Group Contributor, Workspace Contributor, Session Host Configuration Operator and Session Host Operator for management tasks. Assignments can be scoped to management group, subscription, resource group, host pool, application group or workspace, so a user can be limited to a single pool or a single published app. Custom role definitions can be built from the Desktop Virtualization provider's operations where the built-in roles are too broad. However, RBAC alone does not enforce least privilege: it provides the capability, and the organisation must design role assignments, review them, and combine them with Conditional Access and session-level controls. The service cannot decide what a user's duties require.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Understand scope for Azure RBAC",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rbac",
           "rel": "reference",
-          "title": "Azure Virtual Desktop built-in roles"
+          "title": "Built-in roles for Azure Virtual Desktop",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1029,27 +1126,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "bd2a4b86-5d2b-437c-a91b-87485b4f7186",
       "status": "partial",
-      "statement": "Azure Virtual Desktop is a managed control plane plus session hosts that run in your subscription, so zoning is largely yours to build. Documented options: put session hosts in a dedicated subnet, use network security groups on that subnet and on any peered or hub networks to allow only required flows (RDP/HTTPS from the AVD service tag or from a private endpoint subnet, outbound to the AVD service tags and to your identity and management endpoints), and use Azure Firewall in a hub virtual network with forced tunnelling from the host subnet for egress filtering and logging. Private endpoints and Private Link can be used for the supporting services session hosts consume (storage, Key Vault, SQL, and the AVD host pool feed and initial connection endpoints via private link where supported), and public network access can be disabled on those PaaS services. The gap: the AVD service itself does not provide zone definition, inter-zone policy or traffic monitoring; segmentation, deny-by-default rules and flow logs must be designed and operated by you across NSGs, Azure Firewall and routing. Nothing in the service enforces that only authorised paths exist.",
+      "statement": "Azure Virtual Desktop is a managed control plane plus session hosts that live in your subscription, so zoning is largely yours to build. The AVD service endpoints (the broker and gateway) are Microsoft-managed and reachable over the internet by design; you cannot put the AVD control plane itself behind a private endpoint. What you can do: place session hosts in dedicated subnets inside a hub-and-spoke or segmented virtual network, use network security groups on the session host subnet and on any other subnet to allow only the required flows (RDP/HTTPS from the AVD service tag, outbound to the service tag and to your dependencies), and use Azure Firewall or a firewall NV A for east-west and egress filtering with logging. Private endpoints and Private Link apply to the supporting services (storage, Key Vault, Azure Files, SQL) rather than to AVD itself. Monitoring of permitted paths comes from NSG flow logs, firewall logs and AVD diagnostics, not from the service automatically. Segmentation design, zone definition and approval of paths remain customer responsibilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
           "rel": "reference",
-          "title": "Azure Firewall overview"
+          "title": "Azure Virtual Desktop network connectivity",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/private-link-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Private Link for Azure Virtual Desktop"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/required-url-check-tool",
-          "rel": "reference",
-          "title": "Required URL check tool / AVD network requirements"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
-          "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Azure Virtual Desktop security best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1059,7 +1148,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Virtual Desktop (AVD) is a managed desktop/application virtualisation service. From an Australian cloud security perspective, the controls that bite are: ACSC ISM (host virtualisation, hardening, multi-factor authentication, session locking, event logging, data-at-rest protection, privileged access, media/removable device control, patching); Privacy Act 1988 / APPs (APP 8 cross-border disclosure, APP 11 security of personal information, APP 12/13 access and correction) administered by OAIC; and, where in scope, the Security of Critical Infrastructure Act 2018 (SOCI) obligations administered by the Cyber and Infrastructure Security Centre (CISC), plus ASD's reporting obligations for cyber incidents. AVD's own capabilities support many of these, but session hosts, images, FSLogix profiles and identity configuration remain the customer's responsibility.",
+      "summary": "Azure Virtual Desktop (AVD) is a managed desktop/application virtualisation service. From an Australian cloud-security perspective the main obligations come from the ACSC ISM (host virtualisation, hardening, identity, logging, data protection, gateway/remote access), the Privacy Act 1988 / APPs and the Notifiable Data Breaches scheme for personal information in session hosts and profiles, the Security of Critical Infrastructure Act 2018 where AVD supports a critical infrastructure asset, and PSPF/ISM-derived obligations for Commonwealth entities. AVD's own controls are limited: it provides brokering, reverse-connect transport, FSLogix profile options and Entra/RBAC integration, but OS hardening, patching, session recording, data loss prevention and log retention are customer responsibilities or depend on adjacent services. No live deployment is asserted as compliant.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1072,24 +1161,19 @@
           "title": "Azure Virtual Desktop documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-australia",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-guide",
           "rel": "reference",
-          "title": "Microsoft ISM (Australia) compliance offering"
+          "title": "AVD security best practices"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
           "title": "OAIC Australian Privacy Principles"
-        },
-        {
-          "href": "https://www.cisc.gov.au/",
-          "rel": "reference",
-          "title": "Cyber and Infrastructure Security Centre"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Virtual Desktop is Microsoft's desktop and application virtualisation service: it brokers user sessions to pooled or personal Windows hosts running in your subscription, with FSLogix profile containers, autoscaling, and a web/Remote Desktop client front end. Access control is Entra ID with Conditional Access and MFA; the reverse-connect transport means hosts need no inbound RDP, and you can remove public IPs entirely using Private Link and private endpoints. Hosts are hardened with Defender for Cloud, Defender for Endpoint, Azure Policy, trusted launch and image controls, plus NSGs, Azure Firewall and Bastion for management. Segmentation, session isolation, screen capture protection, watermarking and clipboard/drive redirection restrictions address insider risk. Note the service supports these controls; it does not itself guarantee ISM compliance, and gaps remain around host-level data egress and BYOD client trust.",
+      "summary": "Azure Virtual Desktop is Microsoft's desktop and application virtualisation service: it brokers user sessions to pooled or personal Windows hosts in Azure, streaming full desktops or individual RemoteApp programs over a Microsoft-managed gateway. Key features include host pools, app groups, FSLogix profile containers, autoscaling, and Entra-based or AD DS/Entra Domain Services join. It is typically paired with Entra ID, Conditional Access, Intune, Azure Files or NetApp Files for profiles, Key Vault, Log Analytics, Azure Firewall, and Private Link. Security rests on identity controls (MFA, Conditional Access, PIM), network isolation (private endpoints, no public RDP ingress, NSGs, forced tunnelling), hardened images, session host patching, and monitoring. Note that ISM compliance depends on configuration, not the service itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/overview",
@@ -1102,39 +1186,34 @@
           "title": "Azure Virtual Desktop security best practices"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/private-link-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/security-controls-policy",
           "rel": "reference",
-          "title": "Private Link for Azure Virtual Desktop"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/watermarking",
-          "rel": "reference",
-          "title": "Screen capture protection and watermarking"
+          "title": "Regulatory compliance controls for AVD"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Virtual Desktop itself carries no standalone SLA; availability commitments come from the underlying components you deploy — Virtual Machines (single-instance or availability set/zone variants), Managed Disks, Storage, Azure Files or NetApp Files for FSLogix profiles, Azure SQL or other backends, and ExpressRoute/VPN for connectivity. Each has its own monthly uptime percentage and service credit terms. None of these SLAs is an RTO or RPO commitment: they describe provider-side service availability, not your recovery objectives. AVD's host pool, scaling and FSLogix design determine actual recovery behaviour, and Microsoft's documented disaster recovery guidance (multi-region host pools, profile replication, golden images) is what you must map to your own RTO/RPO. Treat SLA figures as inputs to your availability design, not evidence of DR capability.",
+      "summary": "Azure Virtual Desktop itself has no standalone SLA; availability commitments come from the underlying components you deploy — Virtual Machines (single-instance or availability set/zone variants), Managed Disks, Azure Files or NetApp Files for FSLogix profiles, and networking — each with its own uptime percentage and, for multi-instance deployments, a composite figure. These SLAs cover service availability only. They say nothing about RTO or RPO: Microsoft does not commit to recovery time or data loss windows for AVD, and no SLA guarantees session host state, user profile data, or host pool configuration. DR must be designed by you — multi-region host pools, profile replication, image pipelines — and RTO/RPO targets derived from your own testing, not from the SLA.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
-          "title": "Microsoft Service Level Agreements for Online Services"
+          "title": "Microsoft Online Services SLA"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/disaster-recovery",
           "rel": "reference",
-          "title": "Azure Virtual Desktop disaster recovery"
+          "title": "AVD disaster recovery guidance"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/service-level-agreement",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-service-by-service",
           "rel": "reference",
-          "title": "AVD service-level agreement guidance"
+          "title": "Azure service reliability and SLA summary"
         }
       ]
     },
     "cost_control": {
-      "summary": "AVD cost control rests on session host compute, which bills while running. Options: Autoscale (scaling plan) to start/stop hosts on schedule or capacity thresholds; Start VM on Connect so deallocated hosts power up on user connection; manual or scripted deallocation (stop-deallocated, not just shutdown, to release compute billing); right-sizing and reserved instances/savings plans; Azure Automation or Logic Apps runbooks for scheduled shutdown; and cost visibility via Cost Management budgets and tags. Security implications: deallocated hosts lose their dynamic private IP and may get a new one, so NSG and firewall rules must not rely on IPs; patching, Defender for Cloud and monitoring agents stop reporting while hosts are off, creating compliance blind spots; autoscale service principals and runbook identities need least privilege; and shutdown scripts must not leave credentials or leave disks unencrypted.",
+      "summary": "AVD cost control rests on session-host compute, which is billed while VMs run. Options: Autoscale scaling plans (breadth-first/depth-first, scheduled or capacity-based ramp-up/ramp-down, with a forced log-off delay) to start/stop hosts; Start VM on Connect so deallocated personal or pooled hosts power on at user connection; scheduled shutdown via Azure Automation, Logic Apps or DevTest Labs auto-shutdown; right-sizing and reserved instances/savings plans; and FSLogix storage tiering. Deallocation stops compute billing but leaves disks and public IPs charged. Security implications: deallocated hosts lose patching and monitoring coverage, so schedule maintenance windows; forced log-off can discard unsaved work; automation runbooks and managed identities need least privilege; Start VM on Connect grants sign-in-triggered power rights; and shutdown must not bypass session-lock or conditional access controls.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/autoscale-scaling-plan",
@@ -1147,19 +1226,14 @@
           "title": "Start VM on Connect"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/reserved-vm-instance-cost-optimization",
           "rel": "reference",
-          "title": "VM states and billing"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
-          "rel": "reference",
-          "title": "Azure budgets"
+          "title": "Reserved instances / savings plans"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Virtual Desktop performance is tuned mostly through host pool and session host design rather than a single service setting. Key levers: choose a VM size and disk type that match the workload (including GPU SKUs for graphics-heavy apps), use FSLogix profile containers on Azure Files or Azure NetApp Files with the right performance tier, place session hosts and storage in the same region as users, select the RDP Shortpath transport (managed or public networks) to cut latency, and scale hosts with autoscale to keep capacity matched to demand. Security implications: Shortpath opens UDP endpoints and needs careful network rules; storage must use private endpoints, Kerberos or Entra-based auth and encryption; autoscale and image management need RBAC and hardened golden images. None of this proves a live deployment meets ISM controls.",
+      "summary": "Azure Virtual Desktop performance is tuned mostly through host pool and session host design rather than a single service setting. Key levers: choose a VM size and GPU SKU matched to workload; use FSLogix profile containers on Azure Files (premium, private endpoint) or Azure NetApp Files for fast profile load; place session hosts in the same region as users and storage; use the RDP Shortpath option (managed or public networks) to cut latency; scale session hosts with autoscale to right-size capacity; and tune RDP properties (bandwidth limits, graphics mode, multimonitor, H.264/AVC444) via host pool RDP properties. Security implications: Shortpath exposes UDP endpoints and needs firewall/NSG review; autoscale and image management need least-privilege RBAC; storage must use private endpoints, encryption and restricted SMB access; RDP property changes can weaken session security if redirection features are enabled.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/rdp-shortpath",
@@ -1169,7 +1243,7 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-host-pool-load-balancing",
           "rel": "reference",
-          "title": "Configure host pool load balancing"
+          "title": "Host pool load balancing"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/autoscale-scaling-plan",
@@ -1177,19 +1251,19 @@
           "title": "Autoscale scaling plans"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/fslogix/overview-what-is-fslogix",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/fslogix-profile-containers",
           "rel": "reference",
-          "title": "FSLogix overview"
+          "title": "FSLogix profile containers"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/customize-rdp-properties",
+          "rel": "reference",
+          "title": "Customize RDP properties"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/configure-vm-gpu",
           "rel": "reference",
-          "title": "Configure GPU for Azure Virtual Desktop"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-desktop/network-connectivity",
-          "rel": "reference",
-          "title": "Azure Virtual Desktop network connectivity"
+          "title": "Configure GPU acceleration"
         }
       ]
     }

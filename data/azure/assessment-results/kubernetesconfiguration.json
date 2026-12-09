@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T22:12:47Z",
+    "generated": "2026-12-09T12:51:56Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "eb59a8be-a45b-4a09-8a88-04aeeae6d8d6",
-      "status": "not-supported",
-      "statement": "Azure Kubernetes Configuration does not operate a gateway through which customer TLS sessions pass, so there is no TLS traffic of yours for it to decrypt. The service's own connections to the Git repository and to the cluster agent are Microsoft-managed and are not exposed to customer TLS inspection. If you need decryption and inspection of the cluster's outbound TLS, that has to be built on the cluster side: force egress through Azure Firewall with TLS inspection enabled (a Key Vault-held CA certificate, plus the firewall's managed identity granted Key Vault certificate access), and install the firewall's CA certificate into the node trust store so the agent's Git and OCI pulls are intercepted. That is an Azure Firewall and AKS capability, not a capability of the configuration service, and it will not cover the service's own control-plane calls.",
+      "status": "partial",
+      "statement": "Azure Kubernetes Configuration does not terminate or proxy TLS on the customer's behalf, so there is no gateway in the service where decryption could occur. The relevant TLS sessions are the Flux agent's outbound HTTPS connections to Git, Helm OCI and Azure Blob endpoints. Azure Firewall Premium can perform TLS inspection on those flows when the cluster's egress is forced through the firewall via user-defined routes and the firewall policy has TLS inspection enabled with a customer-managed key vault certificate; the Flux agent must then trust the firewall's inspection CA, which for the extension means supplying the CA through the cluster's trusted certificate configuration or the Flux proxy/CA settings. This is a customer-built arrangement, not a feature of the Kubernetes Configuration resource, and it only covers traffic that actually traverses the firewall. Traffic to Azure PaaS endpoints reached over private endpoints, and the extension's own control-plane traffic to Azure, are not inspected.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 in Azure Kubernetes Configuration"
+          "title": "GitOps with Flux v2 configuration options",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall Premium features including TLS inspection",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,25 @@
       "control-id": "ism-0348",
       "uuid": "ca83e423-3ee9-402f-ad0f-6298d71d712a",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the managed extension and Flux configuration resource provider) stores configuration objects, not customer data volumes. Its native disposal mechanisms are soft delete with purge protection on the configuration resources, and deletion of the customer-managed key used to encrypt them, which renders the stored configuration unreadable. Diagnostic settings can route resource logs and activity log entries for delete and purge operations to a Log Analytics workspace, a storage account or an event hub, giving an auditable record of destruction. What the service does not provide is a sanitisation procedure: it offers no media-level sanitisation of the underlying disks, no sanitisation report, and no evidence artefact that a given piece of media was wiped. The organisation must document its own procedure, define retention and review of the deletion logs, and rely on Microsoft's published data handling for the physical layer. Treat the logging and key deletion as supporting evidence for a procedure you own, not as the procedure itself.",
+      "statement": "Azure Kubernetes Configuration (the managed extension and Flux configuration resource provider) stores configuration objects, not bulk data, and exposes no media sanitisation capability of its own. Deletion of a configuration or extension resource removes the resource record; the underlying storage media is abstracted and Microsoft does not expose sanitisation evidence for it. What the service does offer is a deletion audit trail: resource write and delete operations on Microsoft.KubernetesConfiguration resources are recorded in the Azure Activity Log, and can be routed to a Log Analytics workspace, storage account or event hub via a diagnostic setting on the subscription. That gives a record of when configuration data was destroyed, but it is a logging control, not a sanitisation process. Soft delete, purge protection and immutability policies are not features of this resource provider, so they cannot be relied on here. The organisational sanitisation procedure and its maintenance remain a customer responsibility.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-extensions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/extensions",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes cluster extensions"
+          "title": "Azure Arc-enabled Kubernetes cluster extensions",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/delete-resource-group",
-          "rel": "reference",
-          "title": "Resource deletion and soft delete behaviour"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,22 +75,25 @@
       "control-id": "ism-0400",
       "uuid": "3888ded3-f4a5-4672-9efc-3e1d278f11ee",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the fleet and GitOps configuration resource provider) is a control-plane service: it stores cluster-scoped configuration objects such as Flux configurations, extensions and fleet membership, and applies them to target clusters. It has no environment model of its own. Segregation is therefore achieved by the surrounding Azure constructs the customer chooses: separate subscriptions per environment (the strongest boundary, giving separate resource quotas, RBAC scope, policy and billing), management groups to apply differing policy and access at scale, resource groups to scope the configuration resources themselves, and virtual networks where private endpoints or cluster networking are used. The service does not enforce that a configuration resource in one environment cannot target a cluster in another; a Flux configuration or fleet can reference any cluster the deploying identity can reach. Isolation depends on scoping managed identities and RBAC so cross-environment targeting is not permitted, and on naming and tagging discipline. Nothing in the service prevents comingling if identities are over-privileged.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration resource provider, which delivers GitOps configurations and cluster extensions to clusters) has no environment model of its own. It is a control-plane resource: each configuration or extension is a resource in a subscription and resource group, and its scope is the cluster it targets. Segregation therefore comes from the surrounding Azure hierarchy rather than from the service. Separate subscriptions give the strongest boundary, with separate management groups above them for policy and access; resource groups alone separate objects but share subscription-level RBAC, policy exemptions and quota. Flux configurations and extensions can be scoped to a single cluster, and a cluster can be restricted to one namespace, but nothing in the service prevents a configuration in a shared subscription from being pointed at a production cluster. Virtual network separation is a property of the AKS clusters, not of this provider. The service supports the segregation; it does not enforce it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS clusters"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS clusters",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits",
           "rel": "reference",
-          "title": "Azure Resource Manager overview (scopes and management groups)"
+          "title": "Azure subscription and service limits",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
           "rel": "reference",
-          "title": "Azure Kubernetes Fleet Manager overview"
+          "title": "Azure management groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,22 +104,19 @@
       "control-id": "ism-0430",
       "uuid": "a7b4e039-af41-40f7-893e-2ab6e291c3ea",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the resource provider behind Fleet and GitOps/Flux configuration resources) has no service-level switch that suspends a user's access. The levers available are indirect: removing the user's Azure RBAC role assignments on the configuration resources or their resource group, which takes effect immediately and is trivially reversible; disabling public network access on the resource so that only private endpoint or trusted-network paths remain; and Azure Policy deny effects, which only block new or modified deployments and do not remove existing access. Deleting or rotating keys and SAS tokens is largely inapplicable because the service does not issue long-lived shared keys for configuration access; authentication is via Microsoft Entra ID tokens. Revoking sign-in sessions through Entra ID Conditional Access or Revoke-SignInSessions affects the whole identity, not just this service. The gap is that none of these is a single documented 'disable access to this service' control, and the organisation must define the joiner/mover/leaver process that drives role removal.",
+      "statement": "Azure Kubernetes Configuration (the KubernetesConfiguration resource provider, which stores Flux configuration, extensions and connected-cluster resources) has no service-level switch that suspends a user's access. The practical levers are: removing the user's Azure RBAC role assignments on the resource group or subscription, which takes effect within minutes and is reversible by re-assigning the role; and disabling public network access on the resource provider or on the clusters it configures, which blocks the data path but not the control-plane API. Deleting or rotating credentials is not applicable in the usual sense because the service does not issue long-lived access keys or SAS tokens to users; it relies on Entra ID tokens and, for cluster access, on cluster kubeconfig credentials. Azure Policy deny assignments can block new deployments but do not remove existing access. None of these is a single documented 'disable access' control, so the requirement is met only by combining RBAC removal with network restrictions and a documented process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes identity and access overview"
+          "title": "Azure Kubernetes Configuration / GitOps with Flux",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/security-controls-policy",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes network requirements"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effect-deny",
-          "rel": "reference",
-          "title": "Azure Policy deny effect"
+          "title": "Azure Policy regulatory compliance controls for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -122,17 +127,19 @@
       "control-id": "ism-0445",
       "uuid": "ce72e741-c176-45a7-bb5d-aa4deda088ce",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Microsoft.KubernetesConfiguration resource provider, which delivers Flux-based GitOps configuration, extensions and cluster extension management) has no identity model of its own. Authorisation is entirely Azure RBAC on the resource: Owner, Contributor, Reader, plus service-specific roles such as Kubernetes Configuration Operator and Kubernetes Configuration Extension Operator, and Kubernetes Cluster Admin / Azure Arc Kubernetes Cluster Admin for the connected-cluster side. Whether a person uses a dedicated privileged account is a property of the tenant's identity governance, not of this resource provider. What the service does support is the separation that makes dedicated accounts workable: role assignments can be scoped to an individual configuration or extension resource rather than the subscription, and privileged operations can be gated behind Privileged Identity Management and conditional access at the Entra ID layer. The service itself neither enforces nor evidences that a privileged operator signs in with an account reserved for privileged duties, so the control is only partly supported by what the provider documents.",
+      "statement": "Azure Kubernetes Configuration (the Microsoft.KubernetesConfiguration resource provider, which backs Flux-based GitOps configuration, extensions and cluster extensions) has no identity model of its own. Every operation is performed by an Entra ID principal holding an Azure RBAC role assignment on the resource, so whether a person uses a dedicated privileged account is decided by the customer's directory and assignment practice, not by the service. The service does support the pattern: role assignments can be made to individual accounts or groups, and privileged operations (writing configuration, creating cluster extensions) can be separated from read-only ones via Contributor versus Reader. However, nothing in the service enforces one-account-per-person, prevents a privileged account from also being used for routine work, or blocks assignment of Owner/Contributor to a shared or day-to-day account. Conditional Access and PIM, configured in Entra ID, are what actually deliver this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access",
           "rel": "reference",
-          "title": "Identity and access for Azure Arc-enabled Kubernetes"
+          "title": "Identity and access for Azure Arc-enabled Kubernetes / Kubernetes Configuration",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -143,12 +150,13 @@
       "control-id": "ism-1030",
       "uuid": "f6980580-53d7-4087-9aff-a5dc11af6b2a",
       "status": "not-applicable",
-      "statement": "Azure Kubernetes Configuration is a control-plane resource provider that stores GitOps configuration and extension definitions and pushes them to a target cluster. It does not sit in a network path, does not carry workload traffic, and has no firewall ruleset of its own, so there is no gateway position at which a network intrusion detection or prevention system could be placed for this service. Network inspection for the clusters it configures belongs to the cluster's own ingress and egress controls, such as Azure Firewall with threat intelligence and IDPS, network security groups flow logs, or a third-party NIDS deployed inside the cluster network. Those are separate services and separate assessments.",
+      "statement": "Azure Kubernetes Configuration is a control-plane resource provider that stores Git repository, branch, path and authentication references and instructs an in-cluster Flux operator to reconcile manifests. It does not carry, route or inspect workload network traffic, and it has no gateway or firewall ruleset of its own, so there is no position inside an outer firewall at which a network intrusion detection or prevention system could sit for this service. Network-level inspection for the clusters it configures is a property of the cluster's own networking (for example Azure Firewall with IDPS, or a network virtual appliance) and of the virtual network, not of this resource. No compensating measure exists within the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/idps-protection-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Azure Firewall IDPS"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -159,12 +167,19 @@
       "control-id": "ism-1139",
       "uuid": "8d427460-34a2-4185-a630-6de844f90267",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration's management endpoints are served by Azure Resource Manager and the service's own front end, which accept TLS 1.2 and above; TLS 1.0 and 1.1 are retired across Azure front-end services. However, the service exposes no per-resource setting to pin the minimum version to TLS 1.3, and the Flux extension's outbound connections to the customer's Git repository or Helm registry negotiate whatever the remote endpoint supports, which the customer must secure separately. The latest-version requirement can therefore only be met for the Azure-side leg, and only by relying on the platform default rather than an explicit configuration. The Git-server leg is outside the service's control.",
+      "statement": "The Kubernetes Configuration resource provider is a first-party Azure service fronted by Azure Resource Manager endpoints, which Microsoft documents as requiring TLS 1.2 or later and rejecting older protocol versions. Microsoft's broader commitment is that TLS 1.2 is the minimum for Azure service endpoints, with TLS 1.3 available on some front ends. The service does not expose a customer-facing setting to pin the minimum TLS version to 1.3, and it does not publish a per-service TLS 1.3 guarantee for the extension and Flux configuration endpoints. Where the control requires the newest TLS version only, this service cannot be configured to enforce that; the achievable position is TLS 1.2 as the floor. The TLS version used between the service and the target cluster's API server is likewise not customer-configurable.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/tls-support",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/transport-layer-security-support",
           "rel": "reference",
-          "title": "Azure TLS support and cipher suites"
+          "title": "ARM TLS support",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview - TLS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -174,17 +189,20 @@
     {
       "control-id": "ism-1175",
       "uuid": "3058de31-2c8a-462d-bbf8-970519ee7b32",
-      "status": "partial",
-      "statement": "Kubernetes Configuration does not authenticate privileged users itself; it relies on Microsoft Entra ID and Azure RBAC. Preventing privileged accounts from reaching the internet, email and web services is therefore an Entra ID and network concern: Conditional Access policies can block or restrict such accounts, and the administrative path can be confined to a private network using a private endpoint for the resource with public network access disabled, Azure Bastion for host access and Azure Firewall to deny egress from administrative subnets. The service supports these arrangements but enforces none of them; it cannot block a privileged user's browser or mailbox. Note also that the service's own agents and the Azure portal path require outbound access to Azure endpoints, which must be explicitly allowed in any deny-by-default egress design.",
+      "status": "not-supported",
+      "statement": "Kubernetes Configuration has no concept of a privileged user account that it could block from internet, email or web access. Authentication to the resource is via Microsoft Entra ID, and the service cannot restrict what a privileged identity does elsewhere on the internet. The nearest available measures are identity-side: Conditional Access policies that block or limit access to cloud apps and the Azure management plane for privileged roles, and Privileged Identity Management to make admin roles just-in-time. Those are Entra ID capabilities applied to the accounts, not features of Kubernetes Configuration, and they do not stop a privileged user browsing the web from an unmanaged device. Enforcing that requires network egress control on the user's device or network, which is outside this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Microsoft Entra Conditional Access"
+          "title": "Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -195,17 +213,19 @@
       "control-id": "ism-1263",
       "uuid": "0c0cb89e-13c3-431b-a610-78e687e586d8",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration does not create or manage human identities, so it cannot itself guarantee that each server application is administered through a unique privileged account. It does, however, expose the granularity needed to build that separation: the Kubernetes Configuration Operator and Kubernetes Configuration Extension Operator roles can be assigned per configuration or per extension resource, and the cluster-side roles (Kubernetes Cluster Admin, Azure Arc Kubernetes Cluster Admin) can be scoped to a single connected cluster. That allows, for example, one group to administer GitOps configuration for one application's cluster and a different group for another, each through its own dedicated account. The mapping of accounts to applications, and the prohibition on sharing them, remains a customer identity-governance obligation; the resource provider has no concept of an application owner and no mechanism to detect a shared account.",
+      "statement": "Kubernetes Configuration does not define any service-specific built-in roles; administration is expressed entirely through generic Azure RBAC roles (Owner, Contributor, Reader, and narrower roles such as Kubernetes Cluster Extension Contributor or Kubernetes Configuration Private Link Scope Contributor where they exist for related resources). Because the roles are generic and assignable at subscription, resource group or individual configuration/extension scope, an organisation can create per-application separation by assigning distinct groups to distinct scopes, and can use distinct accounts for each application's configuration. The service does not itself create, name or enforce unique per-application administrative accounts, and a subscription-scope Contributor assignment collapses that separation across every Kubernetes configuration resource in the subscription. Achieving the control depends on the customer's group design and on scoping assignments narrowly.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/extensions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access",
           "rel": "reference",
-          "title": "Cluster extensions for Azure Arc-enabled Kubernetes"
+          "title": "Identity and access for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
           "rel": "reference",
-          "title": "Identity and access for Azure Arc-enabled Kubernetes"
+          "title": "Understand scope for Azure RBAC",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -215,13 +235,14 @@
     {
       "control-id": "ism-1369",
       "uuid": "62be0292-a3e5-469b-b1c6-7f618cf2cda6",
-      "status": "partial",
-      "statement": "Azure front-end services, including the endpoints used by Azure Kubernetes Configuration, negotiate TLS 1.2/1.3 cipher suites that include AES-GCM variants (for example TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 and the TLS 1.3 AES-GCM suites). The service does not expose a setting to restrict the negotiated suite list to AES-GCM only, and the customer cannot pin suites on the connection between the configuration resource and the cluster extension. Where the Flux extension pulls from an external Git or OCI source, the suite is chosen by that server. AES-GCM is available and is used in practice, but it cannot be enforced through this service's configuration surface, so the control is only partly supportable.",
+      "status": "not-supported",
+      "statement": "Azure Kubernetes Configuration does not expose any configuration for TLS cipher suites. Cipher suite negotiation for connections to the resource provider is handled by the shared Azure front-end infrastructure, and Microsoft does not publish a per-service cipher suite list or a customer control to restrict negotiation to AES-GCM suites for this resource type. There is no setting in the extension or Flux configuration resource that constrains cipher selection, and no policy or diagnostic surface that reports the negotiated suite. Because the control names a specific cipher mode and the service offers neither a configuration point nor documented assurance for it, this cannot be satisfied through Kubernetes Configuration itself. Any AES-GCM assurance would have to come from the platform front end and be evidenced separately, not from this service's configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/tls-support",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
           "rel": "reference",
-          "title": "Azure TLS support and cipher suites"
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -232,16 +253,25 @@
       "control-id": "ism-1385",
       "uuid": "c80422c7-d1fe-41dc-ba20-87f822c05c28",
       "status": "partial",
-      "statement": "Administration of Kubernetes Configuration is performed through the Azure control plane (portal, CLI, ARM/Bicep) and through the cluster's GitOps agent. Segregation is achievable by combining a private endpoint for the Microsoft.KubernetesConfiguration resource with public network access disabled, so administrative calls arrive only from inside the private network, and by restricting who can reach that network with Azure Bastion for jump-host access and Azure Firewall for egress control. Role assignments (Owner, Contributor, Kubernetes Configuration Operator) scope who may change configuration. The service itself does not provide an administrative network, session isolation or a bastion capability; those are separate Azure services the customer must deploy and route correctly. Without those, the control is not met by Kubernetes Configuration alone.",
+      "statement": "Administration of Kubernetes Configuration resources happens through the Azure control plane (portal, CLI, ARM/Bicep, GitOps pipelines) rather than through a network path into the service, so there is no service-side admin plane to place in a segregated zone. Segregation is therefore built from surrounding Azure services: restrict who can reach the Azure management plane using Entra ID Conditional Access with named locations and require compliant, managed devices; use Azure Bastion to reach jump hosts or build agents without exposing RDP/SSH to the internet; and place any self-hosted agents or GitOps runners in a dedicated management subnet with NSGs and Azure Firewall egress rules. Private endpoints for the AKS API server keep cluster administration off the internet. The service does not itself provide an administrative network zone, private endpoint, or IP allow-list for its own resource management, so the control depends on customer-built identity, device and network controls.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/aks/private-clusters",
+          "rel": "reference",
+          "title": "Private AKS clusters",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Microsoft Entra Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -252,11 +282,19 @@
       "control-id": "ism-1416",
       "uuid": "c0326e46-ccec-448d-8c2f-cd0b69888dfc",
       "status": "not-applicable",
-      "statement": "Kubernetes Configuration is a managed control-plane resource provider. It has no workstation or server operating system, no host firewall and no inbound or outbound connection table that a software firewall on the host could filter. The comparable restriction is applied at the network layer by the customer: NSGs on the subnets hosting private endpoints and cluster nodes, Azure Firewall for egress from the cluster, and the service's own private-endpoint and public-network-access settings. Those are network controls, not a host-based software firewall on a server belonging to this service, so the control's subject matter does not exist here.",
+      "statement": "Azure Kubernetes Configuration is a managed control-plane resource provider; it does not run customer workloads on customer-controlled operating systems, and there are no workstations or servers belonging to the service on which a host-based software firewall could be installed. The comparable capability in scope is network filtering around the AKS clusters the extension configures: NSG rules on node and pod subnets, Azure Firewall or a third-party NVA for egress, and Azure Policy for Kubernetes to enforce network policies. Those controls apply to the cluster and its nodes, not to the Kubernetes Configuration service, and host firewalls on any jump hosts or build agents used to administer it remain the customer's responsibility.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/aks/limit-egress-traffic",
+          "rel": "reference",
+          "title": "Control egress traffic for AKS",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/aks/use-network-policies",
+          "rel": "reference",
+          "title": "Secure pod traffic with network policies in AKS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -267,22 +305,25 @@
       "control-id": "ism-1431",
       "uuid": "db8e9430-10ba-4bd3-97c5-cbc42ae50c65",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider) is a control-plane service: it stores Flux configuration and cluster extension objects and reconciles them into connected clusters. It does not itself expose a customer-facing data plane that processes bulk data on another service, so throttling of a backend is largely a matter of the customer's own design: the service's managed identity and the Flux agent pull from your Git repository and push to your clusters, and you control that rate through Flux sync intervals, cluster-level resource limits and, where you front the repository, API Management rate limits or Front Door. For denial-of-service, Microsoft publishes Azure DDoS Protection (network layer, on by default for Azure infrastructure) and Front Door/WAF for HTTP endpoints, but the Kubernetes Configuration resource provider is not a customer-configurable endpoint you can place behind Front Door, and Microsoft does not publish per-service capacity figures, DoS cost apportionment, notification thresholds, service-shutdown thresholds or pre-approved DoS actions for this service. Those points must be agreed with Microsoft through your account team or the Azure support/incident process; the service's own documentation does not supply them.",
+      "statement": "Azure Kubernetes Configuration (the managed Flux/GitOps extension resource provider) is a control-plane service that pulls configuration from Git repositories and applies it to AKS clusters; it does not itself expose a customer-facing data plane that can be rate-limited by API Management. Microsoft documents platform-level DDoS protection for Azure's own infrastructure and publishes shared-responsibility and DDoS response guidance, and Azure DDoS Protection (Network/IP or IP Protection) plus Azure Front Door can be applied to any customer endpoints that front the workloads the configuration drives. However, the specific discussion items the control names - capacity commitments, cost exposure from an attack, notification thresholds, service-shutdown thresholds, pre-approved actions and upstream-provider traffic blocking - are contractual and operational matters that must be agreed with Microsoft (account team, support plan, DDoS Response Team) and cannot be evidenced from the service's documented capabilities alone. Throttling of the backend Git source is a customer-side concern (repository rate limits, reconciliation interval tuning).",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-kubernetes/kubernetes-configuration-overview",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS"
+          "title": "Azure Kubernetes Configuration overview",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-response-strategy",
           "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "Azure DDoS Protection response strategy",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -293,17 +334,19 @@
       "control-id": "ism-1436",
       "uuid": "a0eebec1-873b-4cbb-98e1-a5979230c63d",
       "status": "partial",
-      "statement": "Kubernetes Configuration is a shared, Microsoft-managed resource provider with no dedicated or isolated deployment option for a single customer, so you cannot segregate the service itself from other tenants. What you can segregate is the customer-side surface that is more likely to be targeted: the clusters the configuration is applied to, the Git repositories and any webhooks or endpoints Flux calls, and the identities used. Those can be placed in separate subscriptions, resource groups, virtual networks and clusters from internet-facing workloads, and the Flux agent's outbound access can be constrained with private endpoints, firewall egress rules and separate managed identities per cluster. The service does not offer a documented mechanism to isolate its own control plane, so the segregation is achieved by how you partition the dependent resources rather than by the service.",
+      "statement": "Azure Kubernetes Configuration is a managed resource provider in Microsoft's subscription, not a workload you deploy, so segregation is achieved by how you scope and isolate the extension instances and the clusters they target rather than by network separation of the service itself. Documented options include deploying the extension per cluster with its own managed identity and least-privilege role assignments, using separate clusters or node pools for internet-facing workloads versus internal ones, and applying Azure Policy, resource locks and separate resource groups/subscriptions to keep the GitOps configuration plane distinct from more exposed services. Network-level segregation of the exposed workloads is delivered by AKS network policies, private clusters and Azure Firewall or Front Door, not by the configuration service. The service does not provide a dedicated isolation tier or DDoS-specific segregation feature, so the control depends on customer architecture and must be assessed at the deployment level.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
+          "href": "https://learn.microsoft.com/en-us/azure/architecture/guide/kubernetes/kubernetes-network-isolation",
           "rel": "reference",
-          "title": "GitOps with Flux v2"
+          "title": "AKS network isolation guidance",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-kubernetes/kubernetes-configuration-overview",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes network requirements"
+          "title": "Azure Kubernetes Configuration overview",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -314,22 +357,25 @@
       "control-id": "ism-1508",
       "uuid": "3c589729-e015-4a64-a3e5-502edfe30b89",
       "status": "partial",
-      "statement": "Privileged operations on Kubernetes Configuration resources (creating or deleting Flux configurations, installing or upgrading cluster extensions, changing the extension's managed identity or configuration settings) require write-level Azure RBAC roles. These can be scoped narrowly to the individual configuration or extension resource rather than the subscription, and custom roles can be built that grant only the specific actions needed. Microsoft Entra Privileged Identity Management can make these assignments eligible rather than permanent, with approval, justification, MFA and a maximum activation duration, so administrative rights exist only while activated. The gap is that PIM eligibility and role scoping are configuration the customer must perform; the service does not restrict privileged access by default, and the cluster-side permissions granted to the extension's managed identity (for example cluster-admin on the target cluster) are not themselves time-bound by PIM.",
+      "statement": "Privileged operations on Azure Kubernetes Configuration resources are the create, update and delete of Flux configurations, extensions and extension-associated resources, plus the managed identity or service principal the configuration uses to reconcile into the cluster. Azure RBAC restricts these to the Kubernetes Configuration Operator, Kubernetes Configuration Extension Operator and Contributor/Owner roles, and custom roles can be defined that permit only the specific Microsoft.KubernetesConfiguration operations required, excluding delete. Scope can be set at management group, subscription, resource group or the individual configuration resource. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification, ticket reference and a bounded activation window, and access reviews can re-certify them. The gap is that the service itself does not limit the privilege of the identity Flux uses inside the cluster: if the configuration's identity is granted cluster-admin or broad write on the target namespace, the service will apply whatever it is given. Constraining that requires AKS Kubernetes RBAC and namespace scoping, which is outside this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/extensions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Cluster extensions for Azure Arc-enabled Kubernetes"
+          "title": "GitOps with Flux v2 for Azure Kubernetes Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Azure built-in roles for containers",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -340,22 +386,25 @@
       "control-id": "ism-1509",
       "uuid": "bcb68cb3-d365-4fd3-81cd-b33c9a66e759",
       "status": "partial",
-      "statement": "Privileged operations on Kubernetes Configuration resources are ARM control-plane operations, so they are captured in the Azure Activity Log with caller identity, operation, target resource and outcome, and can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting. Entra ID sign-in and audit events for the identities performing them, including PIM activation and role assignment changes, are captured separately in Entra ID logs and must also be exported. The gap is that the service does not log privileged activity inside the target cluster: actions performed by the Flux configuration or extension agents, and Kubernetes API actions by cluster administrators, are not part of the resource provider's log stream and require the cluster's own audit logging and Azure Monitor collection. Central logging is therefore achievable but only by combining resource, identity and cluster-level sources.",
+      "statement": "Privileged operations on Kubernetes Configuration resources are recorded in the Azure Activity Log as ARM control-plane events: who created, updated or deleted an extension or Flux configuration, and role assignment changes made through Entra ID and PIM. These entries can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting, and PIM activation history is separately retained in Entra ID audit logs. However, the Activity Log is not enabled for export by default and its default retention is short, so central logging only exists once the customer configures the diagnostic setting and a destination. The service also does not log the privileged actions taken inside the connected cluster by the agents it deploys; those appear only in the cluster's own audit logs. Central logging of privileged access is thus achievable but is a customer configuration, not a service default.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/containers/container-insights-enable-arc-enabled-clusters",
-          "rel": "reference",
-          "title": "Monitor Arc-enabled Kubernetes clusters"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Microsoft Entra audit logs"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-use-audit-log",
+          "rel": "reference",
+          "title": "View audit history for PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -366,12 +415,19 @@
       "control-id": "ism-1511",
       "uuid": "d55ea3d5-2b23-4473-9ffb-b07d986f8ffd",
       "status": "partial",
-      "statement": "Kubernetes Configuration does not perform backups or apply retention. What it does provide is the ability to keep configuration definitions in source control and reapply them, which supports recovery of settings to the extent your business continuity requirements demand and your pipeline is maintained. Retention of backups, and alignment of retention periods with business criticality, must be configured in the backup or storage service you use, such as Azure Backup retention policies or blob immutability policies. The service also supports soft delete of configuration resources only indirectly, through ARM's general behaviour for resource groups, and does not offer a purge protection window of its own. Treat the service as a configuration source, not a backup target.",
+      "statement": "Azure Kubernetes Configuration holds relatively little state of its own: the configuration objects are small and are normally regenerable from source control, so business criticality is usually driven by how quickly clusters must be reconnected and re-synced rather than by data volume. The service supports this indirectly through infrastructure as code, deployment history and resource locks, and retention of the authoritative copy can be set on the Git repository or an immutable storage account to match business continuity requirements. The service provides no configurable backup schedule, retention period or recovery point objective of its own, so the cadence and retention must be defined and operated by the customer outside the service, aligned to the organisation's business continuity and disaster recovery assessments.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/extensions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes cluster extensions"
+          "title": "Azure Resource Manager overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -382,17 +438,25 @@
       "control-id": "ism-1574",
       "uuid": "4ea6ee92-376e-4309-812e-de87f5dd1d26",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration stores its objects in a Microsoft-managed resource provider, and the documented export path is the ARM REST API and templates: extension and Flux configuration resources can be read and exported as JSON, and GitOps configuration is by design held in the customer's Git repository, which is the authoritative portable copy. That supports migration and decommissioning without loss for the configuration itself. What is not covered is a contractual, provider-acknowledged commitment to portability: the service documentation describes export mechanics but does not itself constitute a contractual arrangement, and there is no bulk export or backup facility for the resource provider beyond reading resources individually. The organisation must place the portability and return-of-data terms in its agreement with Microsoft and record the export procedure, including the Git repository as the source of truth, in its own documentation.",
+      "statement": "Azure Kubernetes Configuration stores configuration as declarative resource definitions that can be exported and recreated: extension and Flux configuration resources can be read via the Azure Resource Manager API, CLI or Bicep/ARM templates, and GitOps configuration is by design sourced from a customer-controlled Git repository, which is the authoritative portable copy. That supports migration and decommissioning without loss of the configuration itself. However, the service does not provide a native backup or export feature for its resources, and there is no service-level guarantee of data portability in the product documentation; portability depends on the customer scripting export and retaining the source repository. Contractual documentation of portability sits in the Microsoft Products and Services Agreement and the Microsoft Online Services Terms rather than in this service's configuration. The customer must document the export and retention arrangement in its own contract and procedures.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/extensions",
           "rel": "reference",
-          "title": "Create and manage Azure Arc-enabled Kubernetes cluster extensions"
+          "title": "Azure Arc-enabled Kubernetes cluster extensions",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/templates/microsoft.kubernetesconfiguration/allversions",
+          "rel": "reference",
+          "title": "Microsoft.KubernetesConfiguration resource types",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -403,17 +467,19 @@
       "control-id": "ism-1579",
       "uuid": "7fc727df-0a52-499c-ae1d-28a1615291d5",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration has no autoscale rules, no capacity units and no dynamic scaling behaviour of its own; it is a declarative configuration resource, so provider-side elastic scaling in response to demand spikes is not a capability it offers. What it can do is carry the scaling policy as configuration: Flux can deploy and reconcile Kubernetes manifests such as HorizontalPodAutoscaler, Cluster Autoscaler or KEDA ScaledObjects, and AKS node pool autoscaling can be enabled through the same GitOps path, giving a version-controlled, auditable record of the scaling rules. Verification is therefore indirect: confirm the manifests are reconciled and drift-corrected on the cluster, then load-test the cluster and observe scale-out. The provider's own scaling of this resource is not something the customer can discuss or verify, so the control is only partly addressed.",
+      "statement": "Azure Kubernetes Configuration has no autoscale capability of its own: it is a configuration delivery service, and it does not scale compute, replicas or throughput in response to demand. Scaling of the online service is performed by AKS (cluster autoscaler, node pool autoscaling, KEDA or horizontal pod autoscaling) and by the resources the configuration deploys, and those autoscale rules can be expressed declaratively in the Flux configuration or extension so that they are version-controlled and applied consistently. The provider's documented options therefore support the discussion and verification of scaling only indirectly: the service can be used to deploy and audit the autoscale definitions, and its compliance and status reporting shows whether the desired state was applied. Genuine demand-spike behaviour must be verified by load testing the cluster and observing the autoscalers, not by anything in this service. Capacity planning evidence for the provider's own scaling of the configuration resource is not published in a form that can be verified by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/aks/cluster-autoscaler-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/aks/cluster-autoscaler",
           "rel": "reference",
-          "title": "Cluster autoscaling in AKS"
+          "title": "Use the cluster autoscaler in AKS",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Deploy configurations using GitOps with Flux v2"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -424,17 +490,25 @@
       "control-id": "ism-1580",
       "uuid": "88621ae2-def5-4dcb-bdcd-d95285d6d4f9",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the GitOps/Flux configuration resource type, formerly part of Azure Arc-enabled Kubernetes) is a regional control-plane resource that stores desired-state configuration and reconciles it onto target clusters. It is not itself an online service that serves user traffic, so the availability-zone question really falls on the clusters it configures. The resource can be created in an availability-zone-supporting region, and Microsoft documents zone-redundancy for the underlying platform in supported regions, but the configuration resource exposes no zone-redundant or multi-zone replica option of its own and no customer-controlled failover between zones. Automatic transition between zones for the workloads is a property of the AKS cluster (node pool zones, zone-redundant control plane) and of the Git source (for example a geo-replicated repository), not of this resource. Treat this as partial: the service does not obstruct zone-resilient architecture, but it does not deliver the transition itself.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension and connected cluster resource provider) is a control-plane service that stores and delivers configuration to clusters; it does not host the workload, so zone transition of the online service itself is a property of the AKS clusters and workloads it configures, not of this resource. The service is offered as a regional resource and Microsoft documents it as zone-redundant where the region supports availability zones, with paired-region metadata available for cross-region planning. What the service can support is the configuration mechanism: Flux configurations and the cluster extension can be applied identically across clusters in different zones and regions, so a workload can be kept in step across zones. It cannot itself move a workload between zones, and it does not provide a failover or traffic-routing mechanism. Zone transition must be architected in AKS node pools, load balancing and the application, and verified by testing that the configuration reconciles correctly in a second zone.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/availability-zones",
+          "rel": "reference",
+          "title": "Availability zone support for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
           "rel": "reference",
-          "title": "Azure availability zones overview"
+          "title": "Availability zone and region concepts in Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -445,17 +519,19 @@
       "control-id": "ism-1581",
       "uuid": "7a2c127c-bd92-4e0d-a4ec-806203d7b788",
       "status": "partial",
-      "statement": "The resource emits platform metrics and activity-log events through Azure Monitor, and Azure Monitor alert rules can be created on those signals, including alerts on the resource's compliance/reconciliation state and on the health of the Flux extension on connected clusters. That gives real-time alerting on whether configuration is being applied, which is a genuine availability signal for the delivery path. It does not give capacity monitoring: the resource has no capacity dimension, and CPU, memory and replica headroom live on the AKS cluster and are monitored through Container Insights, metrics alerts and dashboards there. Continuous monitoring of the service's own capacity is therefore not something this resource can support, and availability monitoring is limited to configuration and reconciliation health. A complete answer needs Azure Monitor on the clusters plus alert routing to an on-call channel.",
+      "statement": "Azure Kubernetes Configuration exposes operational state through Azure Resource Manager: the extension and Flux configuration resources report provisioning state, compliance state and status conditions, and these can be queried and alerted on through Azure Monitor activity logs and resource health. That gives continuous, near-real-time visibility of whether the configuration itself is applied and healthy, and it can be wired into alert rules and action groups. It does not monitor the capacity or availability of the online service running in the cluster: pod, node and workload metrics, saturation and availability signals come from Container Insights, Prometheus metrics and the cluster's own monitoring, and alerts on those must be configured separately. There is no built-in capacity alerting in this service, and no SLA-backed real-time telemetry stream beyond the standard resource health and activity log signals. Continuous monitoring of service capacity therefore depends on combining this service's configuration health signals with AKS monitoring.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
+          "rel": "reference",
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/containers/container-insights-overview",
           "rel": "reference",
-          "title": "Container insights overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/metrics-supported",
-          "rel": "reference",
-          "title": "Supported metrics for Microsoft.KubernetesConfiguration"
+          "title": "Container insights overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -465,18 +541,20 @@
     {
       "control-id": "ism-1586",
       "uuid": "c384adaf-74a3-4da8-b908-459eb1145188",
-      "status": "partial",
-      "statement": "The service emits control-plane diagnostic logs for the KubernetesConfiguration resource (for example extension and Flux configuration create, update and delete operations, and source sync status) which can be routed to a Log Analytics workspace, storage account or event hub via a diagnostic setting. These record configuration changes and reconciliation outcomes, not the content or volume of data imported from the Git repository or exported to the cluster. There is no native data-transfer or DLP log for the manifests the agent pulls. To get import/export records you must add cluster-side evidence: Azure Firewall or NSG flow logs on the egress path, and Git server audit logs for repository fetches. Those are separate services and must be correlated by you.",
+      "status": "not-supported",
+      "statement": "Azure Kubernetes Configuration does not produce a data transfer log. The service records control-plane operations on the GitOps configuration resource (create, update, delete of fluxConfigurations) in the Azure Activity Log, and AKS control-plane diagnostic logs can be sent to a Log Analytics workspace, storage account or event hub, but neither records the content or volume of manifests, Helm charts or blobs that the Flux agent pulls into the cluster. There is no import/export ledger, no per-object transfer record, and no native export of transfer metadata. The closest available evidence is the Flux agent's own container logs and any logging at the Git server, registry or storage account that the agent reads from, which the customer must collect and correlate themselves. The service cannot satisfy a requirement to record all data imports and exports.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 in Azure Kubernetes Configuration"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Diagnostic logs for KubernetesConfiguration"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -487,17 +565,19 @@
       "control-id": "ism-1591",
       "uuid": "d9ce5d9e-f328-40c4-90e1-6039b50cd15c",
       "status": "partial",
-      "statement": "For rapid containment of a suspected malicious actor, the fastest documented levers are Entra ID based: revoking the user's refresh tokens and sessions (which invalidates existing tokens within minutes for most clients) and removing their Azure RBAC assignments on the Kubernetes configuration resources. Conditional Access can also block the identity outright. Disabling public network access on the resource, or applying a deny-effect Azure Policy, restricts the network or deployment path but does not stop an already-authenticated principal using an existing token, and policy deny does not affect existing resources. The service itself offers no per-service 'suspend access' or break-glass switch, and there is no service-issued key or SAS token to delete or rotate for configuration access. Containment therefore depends on the organisation's identity and RBAC incident-response runbook rather than on a capability of Azure Kubernetes Configuration.",
+      "statement": "For suspected malicious activity, the fastest documented levers are removing or narrowing the user's Azure RBAC assignments (including at the resource-group scope) and revoking their Entra ID sign-in sessions, which invalidates refresh tokens so existing sessions cannot be renewed. Because the service authenticates callers through Entra ID, session revocation propagates to the control plane without any service-specific action. However, the service itself offers no emergency 'disable' or 'lock' control, and any access token already issued remains valid until it expires (typically up to an hour), so revocation is not instantaneous. Deleting or rotating keys and SAS tokens does not apply, as the service does not issue them to users. Azure Policy deny assignments prevent new or modified resources but do not stop read operations or existing access. Rapid containment therefore depends on customer-run RBAC and Entra ID processes rather than a capability of this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes identity and access overview"
+          "title": "Azure RBAC overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -508,22 +588,25 @@
       "control-id": "ism-1610",
       "uuid": "fe7e497d-6e75-4abb-bdf4-fe6261703bf2",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the KubernetesConfiguration resource provider, which creates and manages connected-cluster and extension resources such as Flux configurations and cluster extensions) has no emergency-access construct of its own. Break-glass access to the clusters it configures is delivered by Microsoft Entra ID emergency accounts and by PIM emergency activation, and provider-side access is governed by Customer Lockout on the subscription. What the service contributes is the ability to document and test the path: configuration and extension resources can be deployed and removed through ARM/Bicep templates and CLI, so a break-glass procedure can be exercised repeatably and the resulting state changes observed. The service itself does not record that a test occurred, does not enforce periodic testing, and does not detect fundamental infrastructure change; the documented procedure, its schedule and its re-test triggers must be maintained by the organisation outside the service.",
+      "statement": "Azure Kubernetes Configuration (the managed extension and Flux configuration resource provider) has no break-glass account of its own. Emergency access is delivered by the surrounding platform: Entra ID emergency accounts excluded from Conditional Access, and Privileged Identity Management emergency activation for the Owner, Contributor and Kubernetes Configuration Extension Contributor roles that can create, modify or delete extensions and Flux configurations on a connected cluster. Microsoft documents these patterns and the need to test them, but the documentation and the periodic test are customer obligations; the service supplies no built-in emergency-access workflow, no test harness and no evidence that a test occurred. Customer lockout is a separate mechanism: it restricts Microsoft support engineers from accessing customer data without explicit approval, and is not a substitute for an organisation's own emergency access path. The control is therefore only partly supported by the service and depends on a customer-run, customer-recorded test process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-extensions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes cluster extensions"
+          "title": "Lock your Azure resources to protect them",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/customer-lockout-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/manage-resource-groups-portal",
           "rel": "reference",
-          "title": "Customer Lockout for Azure managed applications"
+          "title": "Manage Azure resource groups",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -534,17 +617,19 @@
       "control-id": "ism-1649",
       "uuid": "ba5f2048-beca-4314-a4ea-187f5ae0517d",
       "status": "partial",
-      "statement": "Just-in-time administration of Kubernetes Configuration resources is achievable by making Azure RBAC role assignments eligible in Privileged Identity Management rather than permanent, with activation requiring justification, approval, and MFA, and expiring after a configured window. Because the service's control plane is Azure Resource Manager, PIM applies to it directly: an administrator activates Kubernetes Extension Contributor or a custom write role only for the duration of a change, then the assignment lapses. PIM does not, however, govern the Kubernetes data plane or the standing permissions of the extension's managed identity, which remain continuously effective once configured. The service provides no native JIT mechanism of its own; the capability comes from PIM and must be configured by the customer.",
+      "statement": "Azure Kubernetes Configuration has no just-in-time mechanism of its own; it inherits whatever Microsoft Entra Privileged Identity Management provides for the Azure roles that govern its resources. PIM can make Kubernetes Configuration Operator, Extension Operator, Contributor or a custom role eligible rather than active, requiring activation with MFA, justification, approval and a maximum duration, after which the assignment expires. Eligible assignments can be scoped to a management group, subscription, resource group or a single configuration resource, and access reviews can periodically re-validate them. This gives time-bound administrative access to the configuration resources. It does not give just-in-time access inside the cluster: the identity Flux uses to reconcile is a standing managed identity or service principal, and the service offers no way to make that identity's cluster permissions time-bound. Time-bound cluster administration must be handled separately through AKS and Entra ID integration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers",
           "rel": "reference",
-          "title": "Azure built-in roles for containers"
+          "title": "Azure built-in roles for containers",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -555,12 +640,13 @@
       "control-id": "ism-1689",
       "uuid": "78102883-f2e0-42c5-9843-142e56a6da43",
       "status": "not-applicable",
-      "statement": "This control concerns logging on to operating environments, and Azure Kubernetes Configuration has no operating environment of its own. It is a control-plane resource provider: it stores Flux configuration, extension and cluster-extension objects and reconciles them against a connected cluster. There is no host, no local administrator account and no interactive logon surface belonging to the service, so there is nothing for a privileged account to log on to. The operating environments that do exist in a GitOps deployment are the AKS nodes and the Arc-connected clusters, and restricting privileged accounts from logging on to those is a matter for AKS node access, SSH configuration and cluster RBAC rather than for this resource provider. The control is therefore out of scope for the service itself, not satisfied by it.",
+      "statement": "This control concerns operating-system logon: keeping privileged accounts out of unprivileged operating environments. Kubernetes Configuration is a control-plane resource provider with no operating system, no local accounts and no interactive logon surface of its own; its operations are Azure control-plane API calls authorised by Entra ID tokens. There is therefore no logon event in this service for the control to govern. The equivalent concern for this service is whether a privileged Entra ID account can be used to authenticate to other, less privileged Azure resources, which is governed by Entra ID Conditional Access and by the scope of the role assignments, not by Kubernetes Configuration. Any operating-system-level logon on the cluster nodes is a matter for the cluster's own configuration and the underlying compute service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-access",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS"
+          "title": "Identity and access for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -571,17 +657,19 @@
       "control-id": "ism-1707",
       "uuid": "920912f2-e461-4d7e-b83a-a46af87ceef1",
       "status": "partial",
-      "statement": "Kubernetes Configuration has no backup administrator role and no separation between backup operators and other privileged users, because it holds no backups. Its own privileged roles, such as Kubernetes Configuration Contributor and the Owner role at scope, can delete configuration resources, and resource locks are the only native barrier: a CanNotDelete lock blocks deletion by any principal, including Owners, until the lock itself is removed, and removing a lock requires Microsoft.Authorization/locks/delete permission. That is a partial measure because a sufficiently privileged account can remove the lock. True separation of backup administration from other privileged access must be implemented in the backup service you use, for example through Azure Backup's resource guard and multi-user authorisation, which are outside this service.",
+      "statement": "Resource locks are the service's native protection against deletion, but they are not a separation-of-duties control: anyone holding Owner or User Access Administrator on the scope, or the Microsoft.Authorization/locks/* permission, can remove a CanNotDelete lock and then delete the resource. Azure Policy can deny lock deletion and deny removal of the resource, and Privileged Identity Management plus custom roles can keep lock management away from day-to-day operators, but a subscription Owner can still change policy assignments. To genuinely keep backup administrators separate, the retained copies must live in a different scope with its own access model, such as an immutable blob container or a Recovery Services vault with a distinct role set, so that the people who administer the Kubernetes configuration cannot alter the backups. The service alone cannot enforce that separation.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Considerations for resource locks",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure Backup resource guard"
+          "title": "Azure Backup role-based access control",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -591,13 +679,14 @@
     {
       "control-id": "ism-1735",
       "uuid": "32826a16-5db4-4792-ae62-da75ba5fc3e4",
-      "status": "not-supported",
-      "statement": "This control concerns physical destruction of media that cannot be sanitised. Azure Kubernetes Configuration is a control-plane resource provider; the customer never holds or disposes of the media on which its configuration objects reside, and the service exposes no mechanism for the customer to request destruction of a disk, host or storage device. Cryptographic erasure via customer-managed key deletion is sometimes offered as an equivalent, but it is not destruction of media and should not be recorded as satisfying this control. Physical media destruction is performed by Microsoft under its own datacentre processes and is evidenced through Microsoft's compliance offerings rather than through anything in this service. If the organisation needs to demonstrate this control, it must do so through provider assurance material and its own asset disposal procedures for hardware it owns, not through Azure Kubernetes Configuration configuration.",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure Kubernetes Configuration is a control-plane resource provider: it holds configuration and extension definitions and does not own, expose or dispose of any storage media. There is no media object in this service to sanitise or destroy, and no customer-visible decommissioning step at the media layer. Media destruction for the underlying platform is handled by Microsoft under its own datacentre processes and is not something this service's configuration can evidence. The control should be assessed against the physical media and end-user device estate, not against this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-information",
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-ism-australia",
           "rel": "reference",
-          "title": "Microsoft compliance offering: Australian ISM"
+          "title": "Azure and the ACSC ISM",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -608,17 +697,19 @@
       "control-id": "ism-1781",
       "uuid": "3beaab75-5607-4fb8-90fc-d4c0c2ae967e",
       "status": "partial",
-      "statement": "Traffic between the customer's management plane, Azure Resource Manager, and the Azure Kubernetes Configuration resource is carried over TLS, and the extension agent channel to the cluster is also TLS-protected, so configuration payloads are encrypted on the wire. The service does not offer a private-endpoint or private-link option for the configuration resource itself, so the management path traverses Microsoft's network rather than a customer-defined private path; network isolation for the cluster side is achieved through the AKS cluster's own private API server and outbound firewall rules, which are configured on AKS, not on this resource. Encryption of all data over network infrastructure is therefore supported for the service's own channels, but the customer cannot enforce a fully private path for the configuration resource and must rely on AKS-side controls for the cluster leg.",
+      "statement": "Management traffic to Azure Kubernetes Configuration travels over Azure's backbone and public ARM endpoints using TLS, and the service supports Azure Private Link so that clusters and clients can reach the resource provider over a private endpoint inside a virtual network rather than the public internet. Private endpoints, when used, keep the control-plane traffic on the Microsoft private network and allow network security groups and route controls to govern the path. What the service does not do is encrypt or tunnel the payloads it delivers into the cluster beyond the TLS channel to the cluster API server; the Git repository source it pulls from is configured by you, and if that source is an HTTP endpoint the service will use it as configured. There is also no customer-visible setting to require a minimum cryptographic strength for those outbound connections. So private connectivity and TLS are available, but end-to-end assurance over every network path depends on your repository and cluster configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes network requirements"
+          "title": "Private Link for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/security-controls",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes security controls"
+          "title": "GitOps with Flux v2 - source configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -629,17 +720,19 @@
       "control-id": "ism-1852",
       "uuid": "610ad812-3e5e-4ebc-9c20-7e8a36ccbb27",
       "status": "partial",
-      "statement": "Read-only access to Kubernetes Configuration resources is available through the Reader role and through purpose-built roles such as Kubernetes Configuration Reader and Kubernetes Extension Reader, assignable at management group, subscription, resource group or individual resource scope. Custom roles can be defined that allow only read actions on Microsoft.KubernetesConfiguration resources, so operators who need visibility of Flux compliance state or extension status do not need write access. The service supports this least-privilege pattern but does not apply it: default assignments are whatever the customer makes, and the built-in Reader role at subscription scope still exposes all resource metadata in that scope. Restricting unprivileged users' access to the underlying cluster workloads is a Kubernetes RBAC matter outside this service.",
+      "statement": "For unprivileged users the relevant capability is read-only visibility of configuration and extension resources, plus the ability to trigger or observe reconciliation without changing desired state. The Reader role at management group, subscription, resource group or resource scope provides this, and a custom role can be defined that allows only the read operations on Microsoft.KubernetesConfiguration resource types while excluding write and delete. Because the service exposes no finer-grained, per-object permission model of its own, any user who can write a Flux configuration can effectively change what is deployed into the cluster, so read access should be the default for non-operators. The service does not itself enforce separation between read and write users, does not provide field-level restrictions, and cannot limit what a user sees inside the cluster through the GitOps pipeline; that depends on correct role assignment and on AKS-level authorisation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles for containers"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -649,18 +742,14 @@
     {
       "control-id": "ism-2124",
       "uuid": "eeaddeaa-71cc-4d20-a828-14c646557616",
-      "status": "partial",
-      "statement": "Azure Kubernetes Configuration is a control-plane resource provider, not a remote management channel into the cluster. Provider access to the customer's systems is limited to the ARM control plane over Microsoft-operated endpoints; there is no inbound path from the provider into cluster workloads, and no provider-initiated interactive session. The organisation controls which source networks can reach the ARM endpoints through Azure Firewall, private endpoints and network security perimeter settings, and can restrict who may create or modify extension resources through Azure RBAC and conditional access. The service does not offer a configurable time window for provider access, and Microsoft's own privileged access to the platform is governed by Microsoft's personnel controls rather than by customer-approved windows, so the time-window element cannot be satisfied by this service alone.",
+      "status": "not-supported",
+      "statement": "Azure Kubernetes Configuration is a control-plane resource provider. It does not provide a remote management channel into the organisation's systems, and it offers no mechanism to constrain provider access by approved source network address or by approved time window. The service's own operations are performed by Microsoft personnel under Microsoft's privileged access model, which the customer cannot scope to specific addresses or hours. The only network controls the customer can apply are on the cluster side: private clusters, API server authorised IP ranges and private endpoints restrict who can reach the cluster, but these govern the customer's own access, not the service provider's. There is no documented option to require that any provider-side access occur only through organisation-approved tooling, from nominated addresses, or within nominated windows. The control as written cannot be satisfied by this service; it must be addressed contractually or through a different access mechanism.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes network requirements"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/security-controls",
-          "rel": "reference",
-          "title": "Security controls for Azure Arc-enabled Kubernetes"
+          "title": "GitOps with Flux v2 concepts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -671,17 +760,19 @@
       "control-id": "ism-2125",
       "uuid": "701d43f2-663f-4482-9061-6b1ffbc0dfb2",
       "status": "partial",
-      "statement": "Customer Lockout, when enabled on the subscription, requires explicit customer approval before a Microsoft engineer can access customer data through the resource provider, and each approved request is recorded in the Azure Activity Log under the customer's own tenant, which the provider cannot edit or delete. That gives an independent, tamper-resistant record of provider access to Kubernetes Configuration resources. However, the service does not log provider access to the underlying cluster nodes or to data the extensions process, and it does not perform the analysis: routing the Activity Log to a workspace the organisation controls, alerting on lockout approval and privileged-operation events, and reviewing them promptly are customer responsibilities. Without Customer Lockout enabled, provider access is not surfaced to the customer at all, so the control is not met by default.",
+      "statement": "Microsoft support access to Kubernetes Configuration resources is governed by customer lockout, which requires the customer to approve a just-in-time access request before a support engineer can view or change data, and every approval and access session is recorded in the Azure Activity Log under the customer's own subscription. Because those records sit in the customer's tenant and subscription, Microsoft cannot alter or delete them, and they can be exported to a customer-controlled workspace for analysis. What the service does not provide is the analysis: there is no built-in anomaly detection for support-access events, so timely review depends on the customer building alerts and a review process. Separately, the agents the service deploys into the cluster run with cluster-level permissions, and their activity is visible only in the cluster's audit logs, not in the Azure control-plane records.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/customer-lockout-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockout overview"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -692,17 +783,19 @@
       "control-id": "ism-2138",
       "uuid": "1ed824de-6526-4e03-aef8-c17ee210d2fd",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider, Microsoft.KubernetesConfiguration) does not create application registrations or OAuth permission grants in the customer tenant. Its own first-party service principal is Microsoft-managed and consented at subscription registration, so the customer cannot review or revoke its granted permissions. What the customer can review is the set of identities the service creates or relies on: the cluster's kubelet/managed identity used to pull the configuration, and any user-assigned managed identity attached to the extension for accessing Git repositories, Key Vault or storage. Entra ID sign-in and audit logs, plus the enterprise applications and app registrations blades, let an organisation inventory these every six months and remove unused extension resources and role assignments. The service provides no built-in periodic consent review or expiry reporting, so the six-monthly cadence and revocation decisions must be run as a customer process.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider, Microsoft.KubernetesConfiguration) does not create application registrations or OAuth permission grants in the customer tenant. Its own first-party service principal is Microsoft-managed and lives in Microsoft's tenant, so there is no customer-side consent record to review for the service itself. What does land in the tenant is the cluster extension's identity: when you create a Flux configuration or extension, the service creates a managed identity (or you supply one) and, for private Git repositories or Helm sources, stores credentials in a Kubernetes secret or Key Vault reference. Those are Azure RBAC role assignments and Kubernetes secrets, not OAuth consents, so a six-monthly consent review does not cover them. Reviewing them requires a separate inventory of managed identities, role assignments and extension secrets; the service provides no consolidated consent or permission report. Treat this as partial: the consent surface is small, but the review obligation is not discharged by the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc and AKS"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-authentication-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2",
           "rel": "reference",
-          "title": "Identity and authentication overview for cluster extensions"
+          "title": "Deploy configurations using GitOps with Flux v2",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -713,22 +806,19 @@
       "control-id": "ism-2143",
       "uuid": "bb7a0f20-210e-4baa-b992-8c0a8e31c052",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration does not issue or manage credentials for the workloads it configures. The credentials in play are the managed identities used by the configuration resources: a Flux configuration extension can be given a user-assigned managed identity to authenticate to the source repository or to Key Vault, and Fleet Manager uses identities for its hub and member clusters. These identities are distinct Azure resources and can be created per environment, so unique, non-shared credentials across dev, test, staging and production are achievable by provisioning a separate user-assigned identity in each environment's subscription or resource group and granting it only the access that environment needs. The service does not enforce this: it will happily accept the same identity reused across environments, and it does not rotate or scope secrets for application workloads. Credentials consumed by the applications themselves (database passwords, API keys) are outside this service and must be handled by workload identity, Key Vault and per-environment secret stores.",
+      "statement": "Kubernetes Configuration does not issue or hold workload credentials. Its own authentication is by managed identity: a cluster's extension or Flux configuration can use a system-assigned or user-assigned managed identity to reach sources such as a Git repository, Key Vault or storage account, and that identity is distinct per cluster and per resource. Where a user-assigned identity is shared across clusters in different environments, the credential is shared too, so separate identities per environment are a design choice the customer must make. The service also supports referencing secrets held in Key Vault rather than embedding them in configuration. Credentials used by the workloads themselves, and the service account tokens and image pull secrets inside the clusters, are outside this provider's control and must be managed in AKS and the workload manifests.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/cluster-connect",
+          "rel": "reference",
+          "title": "Cluster Connect and managed identity",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2",
           "rel": "reference",
-          "title": "Deploy configurations using GitOps with Flux v2 (managed identity for source access)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/concepts-security",
-          "rel": "reference",
-          "title": "Azure Kubernetes Fleet Manager security concepts"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
-          "rel": "reference",
-          "title": "Managed identities for Azure resources overview"
+          "title": "Deploy configurations using GitOps with Flux v2",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -739,17 +829,19 @@
       "control-id": "ism-2146",
       "uuid": "e515879e-6835-4771-b98f-27258dcaa11c",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration supports credential-free authentication for the extension: a user-assigned managed identity can be granted access to the Git repository, Key Vault or storage account, and the extension uses that identity rather than a stored secret. Where a repository requires a token or SSH key, the service stores it as a Kubernetes secret in the cluster, and the customer is responsible for rotating and deleting it; the service does not expire or auto-revoke these. Deleting the extension resource or its Flux configuration removes the associated secrets and role assignments, which is the documented way to retire credentials. The service does not itself detect when a credential is no longer required, so revocation on decommissioning is a customer process supported by the service's delete operations.",
+      "statement": "The service supports credential-free authentication to source repositories through workload identity federation: a Flux configuration can use a user-assigned managed identity federated to the cluster's OIDC issuer, so no static secret is stored. Where a source requires a token, the documented options are a Kubernetes secret holding the credential or a reference to an Azure Key Vault secret, and the service does not rotate, expire or revoke those credentials on your behalf. Deleting the Flux configuration or extension removes the associated secret from the cluster, which is the main revocation path the service offers, but there is no scheduled expiry, no revocation reporting and no enforcement that a static credential is removed once it is no longer needed. Organisations must track which configurations use static secrets and delete them explicitly. Partial: the credential-free path exists and is documented, but lifecycle enforcement of static credentials is a customer process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 - authentication options"
+          "title": "GitOps with Flux v2 concepts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2",
           "rel": "reference",
-          "title": "Deploy and manage GitOps configurations using a managed identity"
+          "title": "Deploy configurations using GitOps with Flux v2",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -760,17 +852,19 @@
       "control-id": "ism-2148",
       "uuid": "75b55c23-c6c7-44b7-824f-3b3c5627293f",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration does not issue its own sessions, refresh tokens or credentials; it relies entirely on Microsoft Entra ID. Revocation is therefore performed in Entra ID: revoking refresh tokens invalidates the user's sessions and forces reauthentication, and Conditional Access can require reauthentication or block sign-in when risk is detected, when a device falls out of compliance, or when credentials are reset. Password reset alone does not invalidate existing tokens, so an explicit revocation step is required. The service does not itself detect compromised credentials or high-risk sign-in, and it has no mechanism to revoke a token that has already been issued; it only honours the identity platform's decision on the next token validation. The control is met only if the organisation configures Entra ID revocation and risk-based Conditional Access and accepts the token-lifetime window before enforcement.",
+      "statement": "Azure Kubernetes Configuration does not manage user sessions or tokens itself; authentication is delegated to Microsoft Entra ID, so revocation is performed there. Entra ID supports revoking refresh tokens and sign-in sessions for a user, which stops new token issuance, and Conditional Access can block sign-in when a device is non-compliant or when risk is detected by Identity Protection. The gap is that already-issued access tokens remain valid until expiry, so revocation is not immediate for in-flight sessions. The service also has no mechanism of its own to invalidate a user's access to a stored Flux configuration or connected-cluster resource beyond removing their RBAC assignment. Cluster-facing credentials (kubeconfig) are managed by AKS or Arc, not by this service, and must be rotated separately. Meeting this control therefore relies on Entra ID configuration and customer process, with the service contributing only its reliance on Entra ID authentication.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Conditional Access overview"
+          "title": "Conditional Access overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -781,17 +875,19 @@
       "control-id": "ism-2151",
       "uuid": "c7613ec2-f3dd-43ea-8111-5de2477d614f",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the KubernetesConfiguration resource provider) stores extension and flux configuration objects as ARM resources; it has no backup store of its own, so immutability of backups is not something this service provides. Immutability must come from the destination you choose. Azure Backup recovery services vaults support immutable vault configuration, and Azure Storage supports time-based retention and legal hold policies on blob containers, both of which are enforced by the platform rather than by policy. Those mechanisms sit in other services, and the retention period and lock state must be set deliberately at vault or container level. Nothing in Kubernetes Configuration itself prevents a backup copy from being altered or removed.",
+      "statement": "Azure Kubernetes Configuration (the KubernetesConfiguration resource provider, which holds Flux configuration, extensions and connected-cluster resources) has no backup store of its own, so immutability has to come from where the configuration is kept. The practical route is to keep the desired state as Git-tracked manifests and, if a copy must be retained in Azure, in a storage account with versioning, blob immutability policies (time-based retention) and legal hold, or in an immutable Recovery Services vault. Those mechanisms do enforce write-once retention at the platform level. The gap is that the resource provider itself does not snapshot or retain deleted configuration objects, so immutability only protects copies you deliberately make elsewhere. Nothing in the service prevents a copy being taken to mutable storage, so the control depends on the customer choosing and enforcing an immutable target.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Lock your Azure resources to protect them from changes",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -802,22 +898,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "68984d15-7ba7-4744-9abf-41719320a7aa",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider, covering Flux configuration and extension resources) emits control-plane activity to the Azure Activity Log: resource create, update and delete operations, extension and Flux configuration installs and upgrades, and role assignment changes on the resource. Diagnostic settings on the resource can route that platform log category to a Log Analytics workspace, a storage account with immutability policies, or an event hub, which gives central collection and retention. What is missing is the workload side: the provider does not log the contents of the Git repository it reconciles, the manifests it applies to the cluster, or the resulting object changes inside the cluster. Those events live in the target cluster's own audit log and must be collected separately via the AKS diagnostic settings or the cluster's audit policy. Protection against modification of the collected logs depends on the destination chosen (immutable blob storage, workspace retention and purge protection), not on this service.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider, covering Flux cluster extensions and connected cluster configurations) emits control-plane activity to the Azure Activity Log: who created, updated or deleted a configuration or extension, and the outcome. Diagnostic settings on the resource can route those platform logs and metrics to a Log Analytics workspace, a storage account with immutability policies, or an event hub, which is the mechanism for central collection and retention. What is missing is depth: the service does not log the contents of the Git artefacts it applies, per-object reconciliation results, or drift detail as a first-class log category, so changes made inside the cluster by the applied manifests are only visible through the cluster's own audit logging (AKS audit logs via diagnostic settings) or Flux controller logs, not through this resource. Protection against modification of the collected logs depends on the destination chosen, not on this service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Kubernetes clusters"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
-          "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -828,37 +921,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "9d912428-5a22-4585-9554-c33f99a4b26e",
       "status": "partial",
-      "statement": "Microsoft Defender for Cloud can raise alerts on suspicious or anomalous activity affecting the Kubernetes Configuration resource and the clusters it configures, including alerts for exposed Kubernetes control planes and anomalous behaviour surfaced through the Defender for Containers and Defender for Resource Manager plans. Sentinel can ingest the Activity Log and Defender alerts through the Azure Monitor and Defender connectors and apply analytics rules and entity mapping to correlate configuration drift with other signals. Entra ID Protection contributes where the identity used by the extension or by operators shows risky sign-in or credential patterns. None of these tools analyse the Git commit stream or the reconciled cluster state for unexpected drift on the service's behalf; detecting that a Flux configuration has been pointed at a different repository or branch requires an alert rule the customer writes against Activity Log operations, and detecting drift inside the cluster requires the cluster's own tooling.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes extension and connected-cluster resource provider, formerly Azure Arc-enabled Kubernetes) is a control-plane resource type: it stores cluster connection metadata, extension definitions and configuration, and exposes operations such as connect, create/update/delete extension, and list cluster user credentials. Anomalous behaviour against it is visible through Azure Activity Log entries for these resource operations, which can be routed to a Log Analytics workspace and alerted on with activity log alert rules (for example, extension deletion, or credential listing by an unexpected principal). Microsoft Defender for Cloud can raise alerts on suspicious Kubernetes control-plane and workload activity in connected clusters, and Microsoft Sentinel can ingest the Activity Log and Defender alerts and run analytics rules. However, none of these are enabled or tuned by the service itself, and the service does not analyse its own events. Detection therefore depends on the customer enabling diagnostic settings, Defender plans and Sentinel rules, and on correlating with cluster-level telemetry. Entra ID Protection risk detections apply only to the identities used to authenticate to the resource, not to the resource's behaviour.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/overview",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-activity-log",
-          "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Azure Arc-enabled Kubernetes overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-containers-introduction",
           "rel": "reference",
-          "title": "Security alerts in Microsoft Defender for Cloud"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-azure-activity",
-          "rel": "reference",
-          "title": "Connect Azure Activity data to Microsoft Sentinel"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/overview-identity-protection",
-          "rel": "reference",
-          "title": "What is Microsoft Entra ID Protection"
+          "title": "Microsoft Defender for Containers",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -870,17 +951,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "91ee6e15-ffcc-45ce-b549-84685d8b91cf",
       "status": "partial",
-      "statement": "The service does not establish or maintain behavioural baselines of identity, credential or remote access activity. What it does provide is a stable, attributable record: every configuration create, update and delete is written to the Activity Log with the calling principal, correlation id and timestamp, and the resource supports Azure RBAC and managed identity so that the set of principals able to change cluster configuration is small and enumerable. Customers can export that record and derive their own baseline of who changes what, when, and from where. Microsoft Entra ID sign-in and audit logs, and Entra ID Protection risk detections, cover the identity side but are separate services and are not specific to this resource. There is no native baseline, no learned normal, and no anomaly scoring for configuration changes.",
+      "statement": "The service does not establish or maintain behavioural baselines of identity, credential access, privileged access or remote access activity. What it does provide is the raw material: Azure Activity Log records of control-plane operations on the connected-cluster and extension resources (who connected a cluster, who changed or removed an extension, who retrieved cluster credentials), and, where Defender for Containers is enabled, Kubernetes audit log and runtime telemetry from the connected cluster. Baselines must be built by the customer, for example by exporting Activity Log to Log Analytics and using scheduled queries, watchlists or Sentinel's anomaly and UEBA features to learn normal administrative patterns. Entra ID sign-in and audit logs for the identities that operate the resource can be baselined in the same way. There is no out-of-the-box baseline for this resource type, and no baseline is maintained by Microsoft on the customer's behalf.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
-          "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-schema",
           "rel": "reference",
-          "title": "Azure Activity Log event schema"
+          "title": "Azure Activity Log event schema",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-containers-introduction",
+          "rel": "reference",
+          "title": "Microsoft Defender for Containers",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/watchlists",
+          "rel": "reference",
+          "title": "Microsoft Sentinel watchlists",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -891,17 +980,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "256ca70f-e43f-4802-b5cd-538a915918f6",
       "status": "partial",
-      "statement": "Detection content for this resource is entirely customer-authored, so its effectiveness can be evaluated and refined, but the service supplies no detection-tuning tooling, no threat-intelligence feed and no coverage reporting of its own. Microsoft Sentinel provides the analytics rule lifecycle, incident review and threat-intelligence connectors that a refinement process would use, and Defender for Cloud provides posture recommendations that can be tracked over time; both operate on data exported from this resource rather than on the resource itself. Microsoft's own threat intelligence is available through Sentinel's connectors and Defender products, not through Azure Kubernetes Configuration. Any evaluation of whether detections on configuration changes actually work must be designed and run by the customer, for example through periodic review of alert fidelity and tabletop or red-team exercises against the GitOps pipeline.",
+      "statement": "Microsoft publishes and periodically updates the Defender for Containers alert catalogue and the Sentinel analytics rule templates, including container and Kubernetes detections, and Sentinel threat intelligence connectors can bring in current strategic and sector-specific intelligence. Those updates flow to the customer's environment when the relevant plans and content are enabled and kept current. The service itself, however, offers no mechanism to evaluate the effectiveness of detections for its own resource operations: there is no built-in coverage reporting, no detection-tuning workflow and no feedback loop specific to Azure Kubernetes Configuration. Effectiveness testing (for example, controlled simulation of extension deletion or credential retrieval and confirmation that an alert fires) and refinement of rules and thresholds are customer responsibilities, supported by Sentinel's rule management and health features and Defender for Cloud's security posture and alert views.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-regulatory-compliance-standards",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
           "rel": "reference",
-          "title": "Regulatory compliance in Microsoft Defender for Cloud"
+          "title": "Security alerts in Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-ti-integration",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
           "rel": "reference",
-          "title": "Threat intelligence integration in Microsoft Sentinel"
+          "title": "Detect threats with analytics rules in Microsoft Sentinel",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
+          "rel": "reference",
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -912,17 +1009,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "7e769584-4cbd-4724-95fe-3bc03d6bb6dd",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the resource that delivers GitOps configurations and Flux cluster extensions to AKS clusters) stores its configuration objects in a Microsoft-managed Azure resource store that is encrypted at rest with AES-256 using platform-managed keys; there is no documented customer-managed key or Managed HSM option for this resource type, so the customer cannot choose or rotate the key. In transit, all control-plane traffic to the Azure Resource Manager endpoint and to the cluster's extension agents uses TLS 1.2 or above, and the service does not offer a way to select cipher suites. ASD-approved algorithms are therefore in use, but the customer has no visibility of or control over the key management, and no configuration knob to enforce algorithm choice. Treat this as partial: the platform provides encryption, but the customer cannot demonstrate key custody or algorithm selection for this service.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes extension and Flux configuration resource provider) is a control-plane service: it stores extension and GitOps configuration metadata, not customer application data. Data at rest in the resource provider is encrypted by Azure platform-managed keys by default, and Microsoft documents that Azure services use FIPS 140-validated cryptographic modules. Customer-managed keys are not offered for this resource type, so there is no Key Vault or Managed HSM option to bring your own key. In transit, all traffic to the resource provider and to the connected cluster's API server uses TLS, and the service supports private connectivity via Azure Private Link. However, the service does not let you select or attest to the specific algorithms used for its internal channels, and the encryption of data inside the target cluster (secrets, volumes) is the responsibility of AKS and its own disk/etcd encryption settings, not of Kubernetes Configuration. Treat this as partial: platform encryption is present, but ASD-approved algorithm selection and key custody are not configurable here.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link",
           "rel": "reference",
-          "title": "Azure Arc-enabled Kubernetes overview"
+          "title": "Private Link for Azure Arc-enabled Kubernetes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-services-resource-providers",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/security-controls-policy",
           "rel": "reference",
-          "title": "Azure resource providers and types"
+          "title": "Azure Arc-enabled Kubernetes security controls",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -933,22 +1032,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "ee56c25c-df9c-434d-ad13-a5b3f64e0eb2",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider) is a control-plane service: it stores Flux configuration objects and pulls manifests from a customer-supplied Git repository, then hands them to the connected cluster's agent. The service itself exposes no data-plane network path you can segment with NSGs or route through Azure Firewall, and it does not offer private endpoints or Private Link for the configuration resource. What you can control is the egress path of the cluster-side agent: the AKS cluster can be made private, its outbound traffic forced through a user-defined route to Azure Firewall or an NVA, and the Git source restricted to an internal endpoint reachable only over that inspected path. Cross-domain movement of the manifests and any secrets referenced is therefore governed by the cluster's network design, not by the configuration service. The service's own management traffic to the Git repository and to the cluster is Microsoft-managed and cannot be inspected by the customer.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider) is a control-plane service: it stores Flux configuration objects and pulls manifests from a customer-supplied Git repository, Helm OCI registry or Azure Blob storage bucket, then pushes the resulting configuration into an AKS cluster. The only data flows it originates are outbound from the cluster's Flux agent to those sources. Those flows can be constrained with AKS cluster egress controls (NSGs on the node subnet, Azure Firewall or a NAT gateway with user-defined routes, and the AKS outbound type settings), and the extension can be scoped to a private cluster. However, the service itself exposes no per-connection inspection or verification of the content it fetches, and the GitOps configuration resource has no private endpoint of its own. Inspection and verification therefore depend on customer-built egress architecture around the cluster, not on the service. Note also that the extension's own management traffic to the Azure control plane is Microsoft-managed and cannot be routed through customer inspection.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/aks/limit-egress-traffic",
+          "href": "https://learn.microsoft.com/en-us/azure/aks/egress-outboundtype",
           "rel": "reference",
-          "title": "Control egress traffic for AKS cluster nodes"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/aks/private-clusters",
-          "rel": "reference",
-          "title": "Create a private AKS cluster"
+          "title": "AKS outbound network and egress control",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 in Azure Kubernetes Configuration"
+          "title": "GitOps with Flux v2 for Azure Arc-enabled Kubernetes and AKS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -959,12 +1055,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "edf17b9a-5221-4f06-90b8-9ebef6936aaf",
       "status": "partial",
-      "statement": "Kubernetes Configuration resources are declarative ARM objects, so the practical recovery path is redeployment from source control rather than a service-native backup. The service offers no backup, snapshot or point-in-time restore of extension or flux configuration. Recovery depends on your infrastructure-as-code pipeline holding the configuration definitions and being able to reapply them, plus Azure Backup for any cluster workloads or persistent data that the configuration supports. Restoration must be tested by your own process; the service provides no restore validation capability. Resource locks reduce the chance of accidental deletion but are not a backup and do not help if a resource is deleted after the lock is removed.",
+      "statement": "The service does not back itself up. What it does offer is full declarative recoverability: Flux configurations, extensions and connected-cluster resources are defined as ARM/Bicep/Terraform templates and Git manifests, so a deleted resource can be recreated by redeploying the template and re-syncing the Git source. Azure Resource Manager retains a deployment history, and resource locks (CanNotDelete) reduce the chance of accidental removal. Restoration is therefore proven by testing redeployment into a non-production subscription rather than by a restore operation. The gap is that there is no service-native backup, no point-in-time recovery and no restore-validation feature; any backup cadence, retention and restore testing must be built by the customer around exported templates and Git history, and the service cannot attest that a restore has been validated.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+          "rel": "reference",
+          "title": "Azure Resource Manager overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -975,22 +1078,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "75f79064-dbe4-4dbe-8519-e5ce06c479ad",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Microsoft.KubernetesConfiguration resource provider, covering Flux cluster extensions, source control configurations and extension instances) is governed entirely by Azure RBAC on the resource: built-in roles such as Kubernetes Configuration Operator, Kubernetes Extension Contributor and Reader, plus the Contributor/Owner roles, can be assigned at management group, subscription, resource group, cluster or individual configuration resource scope. Custom role definitions can be authored with specific actions (for example read-only on configurations, or write limited to extensions) and assigned with notActions and assignable scopes to narrow permissions. However, the service itself does not enforce least privilege: it exposes the permission surface, and the organisation must design role assignments, avoid broad Contributor at subscription scope, and review assignments. Nothing in the service prevents an over-broad assignment, and data-plane access to the cluster (Kubernetes RBAC) is a separate control plane that Azure RBAC does not constrain.",
+      "statement": "Azure Kubernetes Configuration (the Microsoft.KubernetesConfiguration resource provider, which delivers Flux-based GitOps configuration, extensions and cluster extensions) has no data plane of its own and no service-specific authorisation model. Access to its resources is governed entirely by Azure RBAC: built-in roles such as Kubernetes Configuration Operator and Kubernetes Configuration Extension Operator grant narrowly scoped write access to configuration and extension resources, while Owner, Contributor and Reader apply at management group, subscription, resource group or individual resource scope. Assignments can be narrowed to a single Flux configuration or extension resource, and custom role definitions can be built from the provider's own operations to exclude delete or write on unrelated resource types. This supports least privilege for the control plane, but the service cannot constrain what a principal does inside the cluster once configuration is applied, and it offers no mechanism of its own to enforce or attest that assignments are minimal. That residual depends on governance processes and on AKS-level RBAC.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/azure-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Azure RBAC on Azure Arc-enabled Kubernetes"
+          "title": "GitOps with Flux v2 for Azure Kubernetes Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers",
           "rel": "reference",
-          "title": "Azure built-in roles for containers"
+          "title": "Azure built-in roles for containers",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1001,17 +1107,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "b32086da-03ff-48e5-91cd-8af4fa0e022e",
       "status": "partial",
-      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider) is a control-plane service: it stores Flux configuration and applies it to clusters. Its own data plane is reached over the public ARM endpoint, and the only native network restriction is that the resource provider can be reached through Azure Private Link via a private endpoint on the Microsoft.KubernetesConfiguration resource type, with public network access disabled on the private-link-enabled resource. That gives a private, zone-contained path for configuration traffic. However, the service does not itself segment zones or mediate traffic between them; zone design, NSGs, Azure Firewall and route control are delivered by the customer's network architecture and by the target cluster's own networking (AKS private clusters, API server authorised IP ranges). Monitoring of allowed paths is likewise delegated to Azure Monitor, NSG flow logs and Firewall logs. Treat the service as one component of a segmented design, not a segmentation mechanism.",
+      "statement": "Azure Kubernetes Configuration (the Kubernetes Configuration / GitOps extension resource provider) is a control-plane service: it stores Flux configuration and Helm values and reconciles them into AKS clusters. It has no data-plane network of its own to zone, so segmentation is achieved through the clusters and networks it targets. AKS clusters can be created as private clusters with a private API server endpoint, and the cluster's outbound path can be constrained with user-defined routes, Azure Firewall or NAT gateway plus NSGs on node and pod subnets. The Kubernetes Configuration resource itself can be associated with a private AKS cluster and reached only through the cluster's private endpoint. However, the extension's own configuration objects are managed through the Azure Resource Manager control plane, which is internet-facing by default; the service does not offer a per-resource private endpoint or a public-network-access toggle. Zone-to-zone monitoring of allowed paths is delivered by NSG flow logs and Azure Firewall logging, not by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/network-requirements",
+          "href": "https://learn.microsoft.com/en-us/azure/aks/limit-egress-traffic",
           "rel": "reference",
-          "title": "Kubernetes Configuration network requirements"
+          "title": "Control egress traffic for AKS cluster nodes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link",
+          "href": "https://learn.microsoft.com/en-us/azure/aks/private-clusters",
           "rel": "reference",
-          "title": "Azure Private Link for Kubernetes Configuration"
+          "title": "Create a private Azure Kubernetes Service cluster",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
+          "rel": "reference",
+          "title": "GitOps with Flux v2 for Azure Kubernetes Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1021,7 +1135,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Kubernetes Configuration (the GitOps/Flux and extension-management layer for AKS and Arc-enabled clusters) is a control-plane service, so the applicable Australian obligations are mostly about who can push configuration to clusters, where that configuration and its credentials live, and how changes are logged. The ACSC ISM is the primary control set; the Privacy Act/APPs, SOCI Act, and the Security of Critical Infrastructure rules apply where the workload is regulated. Note that ISM control IDs are versioned and renumbered between releases, so confirm identifiers against the ISM release your organisation is assessed against. Also note the service itself does not satisfy any control; it only provides capabilities that a deployment may be configured to use.",
+      "summary": "Azure Kubernetes Configuration (the GitOps/Flux configuration extension for AKS and Arc-enabled clusters) is a management-plane service, so the controls that bite are mostly about who can push configuration into clusters, where that configuration comes from, and what the provider logs. In an Australian context the relevant frameworks are the ACSC ISM (change management, configuration management, supply chain, access control, event logging), the Privacy Act 1988/APPs where cluster config touches personal information, the SOCI Act and Security of Critical Infrastructure rules for relevant asset classes, APRA CPS 234 for financial entities, and the PSPF/ISM overlay for Commonwealth tenants. Note the service itself does not enforce ISM controls; it provides capabilities that a deployment may or may not use.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1036,12 +1150,12 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "Flux v2 GitOps for Azure Arc and AKS"
+          "title": "GitOps with Flux v2 on Azure Arc and AKS"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Kubernetes Configuration (the Microsoft.KubernetesConfiguration resource provider) is the control plane behind GitOps for Kubernetes: Flux configuration (cluster extensions), Helm chart and plain-manifest deployments from Git, and Azure Policy add-on configuration for clusters. It also underpins Arc-enabled Kubernetes cluster extensions and cluster connect. It is used with AKS, Azure Arc-enabled Kubernetes, Azure Repos/GitHub, Azure Policy, Azure Monitor/Container Insights, Key Vault and Microsoft Entra ID. Security relies on managed identity or workload identity for cluster-to-Azure auth, private Git endpoints and private link, restricting who can write Flux configs (a write is effectively code execution in the cluster), namespace-scoped service accounts, source integrity controls, and audit via Azure Activity Log and cluster audit logs. It does not itself enforce ISM controls; those depend on your configuration.",
+      "summary": "Azure Kubernetes Configuration (the Microsoft.KubernetesConfiguration resource provider) is the control-plane service behind GitOps for Kubernetes: Flux configuration, source control extensions, and cluster extensions. It lets an Azure resource point a cluster at a Git repository or Helm source and reconcile desired state continuously, and it installs and manages extension components on clusters. It is used with AKS, Arc-enabled Kubernetes, Azure Policy, Azure Monitor/Container Insights, Key Vault, and Defender for Cloud. Security relies on managed identity or workload identity rather than stored credentials, private endpoints and disabling public network access on the configuration resource, scoped RBAC, private Git/Helm sources, and restricting extension installs; the service itself does not enforce ISM controls, and several ISM expectations depend on cluster, Git and identity configuration outside it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
@@ -1049,34 +1163,29 @@
           "title": "GitOps with Flux v2 for Azure Arc and AKS"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/tutorial-use-gitops-flux2",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/extensions-release",
           "rel": "reference",
-          "title": "Deploy and manage Flux configurations"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-identity-and-access",
-          "rel": "reference",
-          "title": "Identity and access for Arc-enabled Kubernetes"
+          "title": "Cluster extensions for Azure Arc-enabled Kubernetes"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link",
           "rel": "reference",
-          "title": "Private link for Arc-enabled Kubernetes"
+          "title": "Private Link for Azure Arc-enabled Kubernetes"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/security-controls-policy",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/identity-options",
           "rel": "reference",
-          "title": "Regulatory compliance controls for Arc-enabled Kubernetes"
+          "title": "Identity options for Arc-enabled Kubernetes"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Kubernetes Configuration (the GitOps/Fleet extension and connected-cluster resource provider) is not covered by a standalone service-level agreement. Microsoft's published SLA list does not include it as a discrete service; availability commitments instead come from the underlying components you deploy — AKS itself, the Azure Arc-enabled Kubernetes agents, and any dependent services such as Azure Resource Manager, Key Vault or Storage. Those SLAs are uptime percentages for the control plane or API, not recovery guarantees. None of them state an RTO or RPO, and none commit to restoring your Git repository content, Flux configurations or cluster state. Configuration objects are declarative and re-applied from source, so recovery depends on your own repository durability and redeployment process. Treat SLAs as availability inputs only; RTO and RPO must be derived from your architecture and tested.",
+      "summary": "Azure Kubernetes Configuration (the service behind GitOps-based cluster configuration, including Flux configurations and extensions) is covered by the general Azure Service Level Agreement rather than a dedicated SLA. That commitment addresses monthly availability of the service endpoint, not your workloads. It says nothing about recovery time or recovery point objectives, and no RTO/RPO figures are published for this service. Because configuration objects and Flux state are stored by Microsoft, but your Git repository and cluster state are yours, disaster recovery depends on your own design: source-of-truth repositories, redeployable configuration, and tested rebuild procedures. Treat the SLA as one input to availability, not evidence of DR capability.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
-          "title": "Microsoft SLA for Online Services"
+          "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-services-resilience",
@@ -1086,12 +1195,12 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc and AKS"
+          "title": "GitOps with Flux v2 for Azure Kubernetes Configuration"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Kubernetes Configuration (the GitOps/Fleet configuration extension service) is a control-plane feature with no compute or storage of its own to deallocate, so there is no \"shut down\" or \"scale down\" lever. Cost is driven by the underlying AKS clusters, the Arc-enabled clusters it targets, and any Flux extension pods running on them. Cost control therefore means: deleting unused configuration resources (Flux configurations, extensions, fleet memberships), removing the extension from clusters that don't need GitOps, scaling or stopping the target clusters themselves (node pool autoscaling, cluster stop/start, spot or smaller SKUs), and using budgets and tagging for visibility. Security implications: stopping clusters interrupts policy and GitOps reconciliation, so drift and compliance gaps can accumulate; deleting configurations removes the audit trail of desired state; and aggressive autoscaling can reduce headroom for security agents. None of these options is a control in itself; they are cost measures that must be weighed against continuous monitoring and configuration management obligations.",
+      "summary": "Azure Kubernetes Configuration (the GitOps/Fleet configuration extension service) has no compute to deallocate or scale down: it is a control-plane feature whose cost is driven by the underlying AKS clusters, Arc-enabled clusters and any Flux extension pods running on them. Cost control therefore means deleting unused configuration resources (Flux configurations, extensions, fleet memberships), removing the Flux extension from clusters that do not need GitOps, and right-sizing or stopping the clusters themselves. Deleting configuration objects removes the audit trail of what was deployed and how, so export or retain that evidence first; removing the extension also removes the enforcement point that kept cluster state aligned to source control, so drift detection and admission controls should be reviewed before shutdown.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
@@ -1104,9 +1213,14 @@
           "title": "Cluster extensions release notes"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-kubernetes/auto/autoscaler-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2#multi-cluster",
           "rel": "reference",
-          "title": "AKS node autoscaling best practices"
+          "title": "Multi-cluster GitOps configuration"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/validation-program",
+          "rel": "reference",
+          "title": "Arc-enabled Kubernetes validation program"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/aks/start-stop-cluster",
@@ -1114,19 +1228,19 @@
           "title": "Stop and start an AKS cluster"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/pricing",
           "rel": "reference",
-          "title": "Create and manage budgets"
+          "title": "Azure Arc-enabled Kubernetes pricing"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Kubernetes Configuration (the GitOps/Fleet extension layer that delivers Flux configurations and cluster extensions to AKS) has little in the way of throughput tuning: it is a control-plane push service, not a data-path service. Practical levers are scoping (per-cluster vs Fleet-level configurations, fewer/larger configurations rather than many small ones), shortening Git sync intervals and reconciliation timeouts within Flux, sizing the Flux controllers' resource requests/limits, using private connectivity and co-located regions to cut latency, and reducing churn in watched paths. Each lever trades security posture: shorter intervals and broader scopes increase credential exposure and blast radius, and Flux kustomize/helm controllers with elevated permissions widen the attack surface. There is no documented provisioned-throughput or scaling knob, so performance is largely a function of your Git source, network path and cluster capacity.",
+      "summary": "Azure Kubernetes Configuration (the GitOps/Fleet extension layer that delivers Flux configurations and cluster extensions to AKS) exposes very few throughput knobs, because it is a control-plane push service rather than a data-path service. Practical tuning is indirect: reduce the number and size of configuration objects per cluster, scope assignments to fewer clusters or split them into smaller groups, shorten reconciliation intervals only where needed, keep Git repositories and Helm/OCI sources close to the cluster region, and use managed identity plus private endpoints so pulls do not traverse the public internet. Fleet-level batching and extension version pinning reduce churn. Security trade-offs matter: longer intervals and broader scopes widen drift windows, while private endpoints, least-privilege managed identities and source integrity controls (signed commits, restricted registries) should not be relaxed for speed. There is no documented provisioned-throughput or scaling setting for the service itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/conceptual-gitops-flux2",
           "rel": "reference",
-          "title": "GitOps with Flux v2 for Azure Arc and AKS"
+          "title": "GitOps with Flux v2 in Azure Kubernetes Configuration"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/overview",
@@ -1134,9 +1248,9 @@
           "title": "Azure Kubernetes Fleet Manager overview"
         },
         {
-          "href": "https://fluxcd.io/flux/components/fluxcd/",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/private-link",
           "rel": "reference",
-          "title": "Flux controller configuration and tuning"
+          "title": "Private Link for Azure Arc-enabled Kubernetes / cluster extensions"
         }
       ]
     }

@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T23:04:14Z",
+    "generated": "2026-12-09T13:36:23Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "13de79db-51c6-4bae-8c6d-a600ca684852",
       "status": "partial",
-      "statement": "Recovery Services does not decrypt or inspect TLS on behalf of the customer; it terminates TLS at the vault endpoint and the payload is not exposed for inspection. Inspection has to be performed by Azure Firewall with TLS inspection enabled (Premium SKU, a key vault-held CA certificate, and the vault FQDN in the application rules) or by a third-party NVA, positioned on the path from the client to the vault's private endpoint. That only works where traffic is routed through the firewall, which requires forced tunnelling of the backup subnet and, for private endpoint traffic, a hub-and-spoke or firewall-in-vnet design. Traffic that Microsoft manages between the vault and its storage, and cross-region replication, cannot be decrypted by the customer. Note also that TLS inspection of backup traffic can break certificate pinning or client-side validation in some agents, so it must be tested.",
+      "statement": "Azure Firewall Premium supports TLS inspection, and you can route backup client traffic (MARS agent, DPM/MABS, or scripted restores) through the firewall with a user-defined route and a forced-tunnel proxy configuration so that outbound TLS to the vault is decrypted and inspected. This is a customer-built path, not a vault feature: the vault's own service-to-service traffic and Private Endpoint traffic (which is already private and not routed through the firewall) are not subject to TLS inspection. Certificate pinning by some backup components can also break inspection. Treat this as partial — inspection is possible for the traffic you can steer, and impossible for the traffic you cannot.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix-mars-agent",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "MARS agent support matrix (proxy/network requirements)",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall Premium features (TLS inspection)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,31 @@
       "control-id": "ism-0348",
       "uuid": "279acfd7-ddc5-47b3-913b-05e739215b1f",
       "status": "partial",
-      "statement": "Azure Recovery Services exposes the mechanisms that a sanitisation process would rely on, but it does not itself constitute a documented sanitisation process or procedure. Soft delete retains deleted backup items for a configurable period (14 to 180 days for Recovery Services vaults) so that deletion is reversible and recoverable; purge protection, once enabled, prevents the soft-deleted state from being removed before that period expires, which means an operator cannot force immediate destruction. Immutability policies (time-based or legal hold) prevent modification or deletion of recovery points for a defined retention window. Customer-managed keys in Azure Key Vault allow cryptographic erasure: revoking or deleting the key renders encrypted backup data unreadable, and the vault's own key material can be removed. What the service does not supply is the written procedure, the approval workflow, or the evidence trail that ties a disposal action to a sanitisation standard. Those remain customer responsibilities, and the retention and purge-protection settings must be chosen deliberately because they constrain how quickly data can be destroyed.",
+      "statement": "Azure Recovery Services does not sanitise media itself; it exposes controls that let a customer drive and evidence disposal of backup data. Soft delete retains deleted backup items for a configurable period (14 to 180 days for Recovery Services vaults) so an accidental or malicious deletion can be reversed, and purge protection blocks permanent removal of soft-deleted items until the retention window expires. Immutability policies (vault-locked or unlocked) prevent alteration or deletion of recovery points for a defined period. Cryptographic erasure is available where customer-managed keys are used: disabling or deleting the key in Key Vault renders the encrypted backup data unreadable, and the key lifecycle events are recorded in Key Vault logs. Deletion and purge operations are surfaced through Azure Activity Log and, when diagnostic settings are configured to send vault logs to a Log Analytics workspace, through Backup Reports and resource-specific tables. What the service does not provide is a sanitisation procedure, a certificate of destruction, or any record of what happens to the underlying physical media in Microsoft datacentres. The organisation must write and maintain the procedure, define who may purge, and set the retention and immutability configuration that the procedure relies on.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-diagnostic-events",
+          "rel": "reference",
+          "title": "Diagnostic settings and resource-specific backup events",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud",
           "rel": "reference",
-          "title": "Soft delete and purge protection for Azure Backup"
+          "title": "Soft delete and purge protection for Recovery Services vaults",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/encryption-at-rest-with-cmk",
           "rel": "reference",
-          "title": "Encryption at rest with customer-managed keys"
+          "title": "Customer-managed keys for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,17 +81,19 @@
       "control-id": "ism-0400",
       "uuid": "f4626396-b8ac-4cb0-be78-fd2ee3abd386",
       "status": "partial",
-      "statement": "Recovery Services has no environment concept of its own: a vault is a resource in a subscription and resource group, and the service does not distinguish dev, test, staging or production. Segregation therefore rests on Azure's general constructs. Separate subscriptions give the strongest boundary, since Recovery Services vaults, backup policies, backup items and restore points are scoped to a subscription and cannot be shared across it; a vault in one subscription cannot back up or restore resources in another. Management groups only group subscriptions for policy and RBAC inheritance and hold no backup data. Resource groups separate vaults administratively but share the subscription's limits, quota and any subscription-scoped role assignments. Virtual networks matter only for private endpoints and network restrictions on vault access, not for data separation. Managed identities are per-vault and cannot be reused across vaults. Note that backup data for a workload is held in the vault that protects it, so a production VM backed up into a shared vault places production recovery points in that vault regardless of the VM's own environment.",
+      "statement": "Recovery Services itself has no environment concept: a vault is a container for backup and site-recovery data, and nothing in the service distinguishes a development vault from a production one. Segregation is therefore achieved through the Azure constructs around it. Separate subscriptions give the strongest boundary, since Recovery Services vaults, backup policies, backup items and their stored recovery points are scoped to a subscription and cannot be shared across it; management groups only group subscriptions for policy and access, and do not partition vault data. Resource groups separate vaults administratively but share the subscription's limits and any subscription-scoped role assignments. Virtual networks matter only for private endpoint access to vaults and for replicated site-recovery traffic, not for backup data isolation. Managed identities used by vaults (for example for customer-managed key access or cross-region restore) are per-vault and per-subscription. The service cannot enforce the boundary for you; it depends on how subscriptions, policies and RBAC are designed and operated.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-recovery-services-vault-overview",
           "rel": "reference",
-          "title": "Recovery Services vault overview"
+          "title": "Recovery Services vault overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +104,19 @@
       "control-id": "ism-0430",
       "uuid": "2e3cf2f7-1af9-4b7d-8c8f-d84c400a1768",
       "status": "partial",
-      "statement": "Recovery Services vaults are Azure resource-manager resources, so access is governed by Microsoft Entra ID and Azure RBAC rather than by vault-local accounts. Removing a person's legitimate need is handled by deleting their role assignments on the vault, resource group or subscription, or by removing them from an Entra group that carries the assignment; both take effect within minutes and are reversible by re-adding the assignment. Recovery Services Backup Contributor, Backup Operator and Backup Reader are the relevant built-in roles, and vault-level access policies can also be used to withdraw individual backup item permissions. The gap is that this is a customer process, not a service feature: the vault does not track entitlement expiry, does not expire assignments on its own, and does not report on stale access. Standing access therefore persists until someone acts, and the same-day requirement depends entirely on joiner-mover-leaver process and periodic access reviews being run against the subscription.",
+      "statement": "Recovery Services vaults do not have their own identity store; access is granted through Microsoft Entra ID role assignments (Backup Contributor, Backup Operator, Backup Reader, Recovery Services Contributor) and, for data-plane operations, vault-level RBAC plus optional multi-user authorisation and resource guard. Removing a person's legitimate access is done by deleting their Entra role assignments and, where configured, their vault access assignments, which takes effect within minutes. However, the service itself offers no scheduled or time-bound access expiry, no access review, and no way to suspend a single user's access to a vault without changing their Entra assignments. Enforcing same-day removal therefore depends on an external joiner/mover/leaver process and Entra access reviews, not on Recovery Services. Note also that a person holding subscription Owner or Contributor retains effective control of the vault regardless of vault-level assignments.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
           "rel": "reference",
-          "title": "Azure Backup security features"
+          "title": "Multi-user authorisation",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure Backup built-in roles and RBAC"
+          "title": "Azure Backup RBAC",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -112,17 +127,18 @@
       "control-id": "ism-0445",
       "uuid": "8c408559-0837-4851-b91c-7685c3542276",
       "status": "partial",
-      "statement": "Azure RBAC lets an organisation give a person a separate identity for privileged work: a distinct Entra ID account (or a separate privileged access workstation identity) can be granted Backup Contributor, Backup Operator or Backup Reader on the Recovery Services vault while their day-to-day account holds only Reader. Microsoft's documented guidance for privileged access is to keep separate admin accounts and to use Privileged Identity Management to make role assignments eligible and time-bound rather than permanent. What the service does not do is enforce the separation: nothing in Recovery Services prevents the same human from using one account for both routine and privileged work, and nothing stops an Owner at subscription scope from assigning vault roles to a non-dedicated account. The control is therefore supported by documented options and customer process, not satisfied by the service itself.",
+      "statement": "Azure Recovery Services does not itself define privileged accounts; it consumes Microsoft Entra ID identities and Azure RBAC role assignments. The service's built-in roles (Owner, Contributor, Reader, Backup Contributor, Backup Operator, Backup Reader, Monitoring Contributor, Monitoring Reader, Site Recovery Contributor, Site Recovery Operator, Site Recovery Reader, and the classic administrator roles) can be assigned to a dedicated privileged account, and Privileged Identity Management can make those assignments eligible and time-bound. What the service cannot do is enforce that the account used to administer a vault is dedicated to privileged duties: nothing in Recovery Services prevents a standing Owner or Contributor assignment from being exercised by an everyday account. That separation depends on Entra ID account design, PIM configuration and conditional access, which sit outside this service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC built-in roles for Azure Backup"
+          "title": "Azure RBAC built-in roles for Recovery Services",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -133,12 +149,13 @@
       "control-id": "ism-1030",
       "uuid": "2fb2636f-f1c5-4b00-9827-04c20c61cff3",
       "status": "not-applicable",
-      "statement": "Recovery Services is a backup and disaster recovery control-plane and data-plane service. It does not provide gateways or internet-facing network segments, and it does not offer a network intrusion detection or prevention system positioned inside an outer firewall. Vault traffic is Azure platform traffic over Microsoft's backbone; private endpoint support changes the network path but does not introduce an inspection point. Network-level intrusion detection for workloads that use Recovery Services must be provided by Azure Firewall, a network virtual appliance, or Azure Network Security Perimeter, none of which is part of this service. There is no Recovery Services capability that can be configured to satisfy this control.",
+      "statement": "Recovery Services is a backup and disaster recovery service: it manages vaults, backup policies, recovery points and replication. It does not provide a network gateway or a firewall ruleset, and it does not offer network intrusion detection or prevention. Traffic to a vault is Azure platform traffic (the backup extension or MARS agent talking to the service endpoint), and there is no customer-visible gateway inside which a NIDS/NIPS could be placed. The control's subject matter — inspecting traffic crossing a gateway against firewall rules — does not exist in this service. Network-level inspection would have to be addressed by separate Azure services such as Azure Firewall with IDPS, Network Watcher or a third-party NVA, and those are outside the scope of this assessment.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -149,12 +166,19 @@
       "control-id": "ism-1139",
       "uuid": "bbd01271-d5fb-4779-b0d8-3aa0c9a1c2c9",
       "status": "partial",
-      "statement": "Azure Backup and Recovery Services vault endpoints accept TLS 1.2 as the minimum, and Microsoft documents TLS 1.2 as the floor for Azure Backup service connections; TLS 1.0 and 1.1 are not supported for the service. However, the service does not expose a customer-settable minimum TLS version of 1.3, and TLS 1.3 is not documented as available for the Recovery Services data plane. Where the vault is fronted by a customer-managed endpoint (for example an Application Gateway or Front Door in front of a custom backup workflow) the TLS version can be pinned, but that is outside the vault itself. So the latest-version requirement is only partly satisfiable: the floor is enforced, the ceiling is not configurable.",
+      "statement": "Azure Backup endpoints for the Recovery Services vault (management, backup data and restore paths) are served over HTTPS and Microsoft documents TLS 1.2 as the minimum for Azure Backup and Azure Site Recovery traffic, with TLS 1.3 supported on the front-end endpoints. The service does not expose a customer-facing setting to force TLS 1.3 only for vault traffic; the minimum version is set by the platform and by the client. Where the customer's own clients, agents (MARS), or on-premises servers connect, the negotiated version depends on the operating system and .NET/SChannel configuration on those hosts, which the customer must harden. So the control is only partly satisfiable from the service side: the platform will not accept older protocols, but the customer cannot pin the connection to the newest version through a vault configuration setting.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/transport-layer-security",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/transport-layer-security-support",
           "rel": "reference",
-          "title": "Azure Backup TLS support"
+          "title": "TLS support for Azure Backup",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview - TLS",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -164,17 +188,14 @@
     {
       "control-id": "ism-1175",
       "uuid": "12a0a0eb-6593-4b93-a88c-fa0d9ff13f72",
-      "status": "partial",
-      "statement": "Recovery Services has no concept of a privileged user account accessing the internet, so it cannot itself prevent an administrator from browsing the web. It does contribute in two ways. First, disabling public network access on the vault and requiring a private endpoint means privileged operators cannot reach the vault's data plane from an internet-connected workstation; access must come from a controlled network path. Second, Azure Bastion lets administrators reach backup management hosts through the Azure portal without those hosts having public IPs or direct internet routes, and Azure Firewall with FQDN-based rules can deny or allow-list egress from the admin subnet. Enforcement of the no-internet rule for privileged identities is done by firewall policy, NSGs and Conditional Access, not by the vault. The service supports the outcome but does not enforce it.",
+      "status": "not-applicable",
+      "statement": "Recovery Services does not host user accounts, sessions or internet access paths for privileged users. Vault access is granted through Azure RBAC roles such as Backup Contributor, Backup Operator and Backup Reader, and those identities are Entra ID principals whose internet, email and web access is governed by Entra ID, Conditional Access, and the network controls on the administrator's own workstation or virtual desktop — not by the vault. The vault's network settings (private endpoints, disabled public network access, allowed subnets) do constrain where management traffic can come from, which indirectly limits a privileged user's reach to the vault, but that is not the same as preventing a privileged account from reaching the internet generally. That control must be met in Entra ID and on the administrative endpoint, so it is not applicable to this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/fqdn-filtering-network-rules",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure Firewall FQDN filtering"
+          "title": "Azure RBAC roles for Recovery Services",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -185,17 +206,17 @@
       "control-id": "ism-1263",
       "uuid": "9728f816-b481-453c-9f75-47cdf50c098f",
       "status": "partial",
-      "statement": "Recovery Services has no concept of a per-application administrative account; it exposes vault-scoped roles (Backup Contributor, Backup Operator, Backup Reader) and subscription-scoped roles (Owner, Contributor, Reader) that can be assigned to any Entra ID principal. An organisation can create a distinct account per application team and grant it Backup Operator on only that team's vault, which is the documented way to scope backup administration. However, the service does not require unique accounts per application, does not detect a shared account used across several vaults, and subscription-level Contributor or Owner grants administration of every vault in the subscription regardless of application. The separation is achievable through assignment design and identity governance, not enforced by the platform.",
+      "statement": "Recovery Services has no concept of a per-application administrative account. Administrative authority over a vault, backup policies, protected items and restore operations is expressed entirely as Azure RBAC assignments to Entra ID principals, and the service-specific roles (Backup Contributor, Backup Operator, Backup Reader, Site Recovery Contributor/Operator/Reader) can be scoped to a single vault or resource group so that a distinct account administers only that application's backups. The service does not create, name or enforce uniqueness of those accounts, and it cannot stop the same principal being reused across several vaults or applications. Achieving unique per-application privileged accounts is a customer identity-governance task; Recovery Services only provides the scoping granularity that makes it possible.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC built-in roles for Azure Backup"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault#minimum-role-requirements-for-backup-center",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -206,12 +227,19 @@
       "control-id": "ism-1369",
       "uuid": "2dd6b0d3-8105-4a34-bfde-1a3bda592340",
       "status": "partial",
-      "statement": "TLS connections to Azure Backup endpoints negotiate AES-GCM cipher suites as part of the platform's TLS 1.2 implementation, and Microsoft's TLS configuration for Azure services prefers AEAD suites. The service does not, however, provide a customer-facing control to restrict the negotiated cipher suite list for Recovery Services vault traffic, and there is no documented per-vault cipher suite policy. Cipher suite selection is therefore inherited from the platform and cannot be evidenced or constrained by the customer for the vault data plane. If the organisation needs to enforce AES-GCM only, that must be done at a customer-controlled ingress point, which does not cover the direct backup agent and extension paths.",
+      "statement": "The TLS cipher suites offered by Azure Backup front-end endpoints are determined by the Azure platform's TLS policy, which prefers AEAD suites including AES-GCM (for example TLS_AES_256_GCM_SHA384 and ECDHE_RSA_AES_256_GCM_SHA384) and disables non-AEAD and CBC-based suites on current endpoints. There is no vault-level or Recovery Services setting that lets a customer select or restrict the cipher suite list, and no documented per-service cipher suite policy for Azure Backup. The customer therefore relies on the platform default and cannot enforce AES-GCM through configuration. For self-hosted components (MARS agent, DPM/MABS servers, Site Recovery providers) the suite list is governed by the host's Schannel configuration, which the customer can and should restrict to AES-GCM suites via Group Policy or registry.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/transport-layer-security",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/transport-layer-security-support",
           "rel": "reference",
-          "title": "Azure Backup TLS support"
+          "title": "TLS support for Azure Backup",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview - cipher suites",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -222,16 +250,19 @@
       "control-id": "ism-1385",
       "uuid": "29d8dcdd-f1b2-493d-bd8a-9afdd621a9be",
       "status": "partial",
-      "statement": "Recovery Services does not host administrative infrastructure, so segregation of admin hosts is not something the vault enforces. What it can do is refuse administrative and data access from anywhere except a private path: with public network access disabled and a private endpoint in place, management of the vault (policy changes, backup and restore operations, MARS agent traffic) must originate from inside the virtual network. Azure Bastion then provides browser or native-client RDP/SSH to the jump hosts that run backup administration, without exposing those hosts to the internet, and NSGs on the Bastion and workload subnets keep that admin zone separate from production subnets. The remaining work is organisational: dedicated admin subnets, no public IPs on admin hosts, and just-in-time access. The service supports the segregation but does not implement or verify it.",
+      "statement": "Recovery Services itself has no administrative plane you log into with a bastion; vault administration happens through the Azure control plane (portal, CLI, PowerShell, ARM), which is reached over the internet unless you use a private endpoint for the vault and restrict access. The relevant native options are: private endpoints for the vault so management traffic can traverse your private network, disabling public network access on the vault where the feature supports it, and restricting the vault's firewall and virtual network settings to approved subnets. Segregation of the administrative path itself — jump hosts in a dedicated management subnet, Azure Bastion for browser-based RDP/SSH so administrators never expose management ports to the internet, and NSGs and Azure Firewall rules limiting the management subnet to only the endpoints it needs — is delivered by those other Azure services, not by Recovery Services. The design and enforcement of that segregated management zone is a customer responsibility, so this is partial.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concepts",
+          "rel": "reference",
+          "title": "Private endpoint concepts for Azure Backup",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -242,11 +273,13 @@
       "control-id": "ism-1416",
       "uuid": "9149692a-0cb8-49e9-a51e-d5ac9e45f078",
       "status": "not-applicable",
-      "statement": "This control concerns a host-based software firewall on workstations and servers restricting which applications and services may communicate. Recovery Services is a managed Azure service: there is no operating system, no host firewall and no application allow-list surface for the customer to configure on the vault. The equivalent network restriction for the vault is expressed at the network layer (private endpoints, public network access settings, NSGs, Azure Firewall), which is assessed under the segmentation control. If the organisation runs backup servers or MARS agent hosts, the host firewall on those machines is a customer responsibility outside this service.",
+      "statement": "Recovery Services is a managed Azure service; you do not get an operating system, workstation or server on which to install or configure a host-based software firewall. The vault has no guest OS and no host firewall setting. The nearest equivalent controls are network security groups applied to the subnets and network interfaces that host private endpoints, Azure Firewall for centralised egress and ingress filtering, and the vault's own network settings (private endpoint only, public network access disabled, allowed virtual networks and IP rules). Those are network-layer controls on customer-owned resources, not a software firewall on the service. If the requirement is really about the servers being backed up, that obligation sits with those VMs and their guest firewalls, not with Recovery Services.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concepts",
+          "rel": "reference",
+          "title": "Private endpoint concepts for Azure Backup",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -257,17 +290,25 @@
       "control-id": "ism-1431",
       "uuid": "e927c5e2-dc23-4f47-bf3d-8bdefd5ecbd3",
       "status": "partial",
-      "statement": "Azure Backup and Site Recovery are control-plane driven: the customer's backup and replication traffic goes to the regional Recovery Services vault endpoint, and the underlying storage and recovery fabric is Microsoft-managed, so there is no customer-facing backend service to throttle with API Management or autoscale limits. Microsoft publishes DDoS protection for Azure's own infrastructure and offers Azure DDoS Protection (Network/IP and IP Protection tiers) with adaptive tuning, attack analytics and alerts, plus Azure Front Door for HTTP workloads, but the vault data plane is not fronted by Front Door and DDoS Protection is a customer-enabled add-on rather than something the service applies on the customer's behalf. Capacity, cost apportionment, notification thresholds, service-shutdown thresholds, pre-approved actions and upstream filtering arrangements are contractual and operational matters to be agreed with Microsoft (account team, support plan, incident response engagement) rather than service features; the service itself supplies only the monitoring and alerting primitives that feed those discussions.",
+      "statement": "Azure Recovery Services is a control-plane and data-plane service (Recovery Services vaults, Backup, Site Recovery) whose endpoints sit behind Microsoft's own edge infrastructure; Microsoft documents that Azure's platform-level DDoS mitigation is applied to Azure services by default, and Azure DDoS Protection (Network/IP and the newer DDoS IP Protection SKU) can be enabled on customer VNets and public IPs to protect the network paths into private endpoints and any customer-hosted components. However, the ISM requirement is a discussion obligation covering capacity, cost exposure, monitoring thresholds, service-shutdown thresholds, pre-approved actions and upstream blocking arrangements. Microsoft publishes general DDoS response guidance and SLA/credit terms, but there is no service-specific documented capacity figure, cost model for attack-induced consumption, or pre-agreed shutdown threshold for Recovery Services. Those points must be agreed with Microsoft (account team / support plan) and recorded in the organisation's own documentation. Recovery Services itself offers no customer-tunable rate limiting on vault operations; throttling of downstream workloads is a customer design decision (see ism-1436 statement).",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-monitoring-built-in-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Monitor Azure Backup with Azure Monitor"
+          "title": "Azure Monitor alerts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-recovery-services-vault",
+          "rel": "reference",
+          "title": "Reliability of Recovery Services vaults",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -278,17 +319,25 @@
       "control-id": "ism-1436",
       "uuid": "fdb1a343-7b28-43f8-adc0-c7893d555c92",
       "status": "partial",
-      "statement": "Recovery Services vaults are a distinct resource type with their own control plane, private endpoints and network access rules, so backup and replication traffic can be kept off shared public paths and separated from internet-facing workloads. Vault-level settings such as private endpoints, firewall and virtual network rules, and disabling public network access let the vault be isolated from services more likely to be targeted. However, the service does not itself segregate or partition customer vaults from other Azure services at the network layer, and DDoS Protection Standard is applied at the virtual network level, so effective segregation depends on the customer placing vault private endpoints in dedicated, DDoS-protected virtual networks and restricting inbound access. Microsoft's shared responsibility model leaves that design work, and the choice of which services share a network, with the customer.",
+      "statement": "Recovery Services vaults are logically isolated per subscription/resource group and access is controlled by Azure RBAC, private endpoints, firewall rules and network security perimeter, so backup and Site Recovery traffic can be separated from internet-facing workloads at the network and identity layer. Azure DDoS Protection is applied per virtual network, so placing vault private endpoints and replication traffic in a dedicated, protected VNet segregates them from VNets hosting more exposed services. What the service does not provide is any built-in mechanism to segregate its own endpoints from other Azure services at the platform edge, nor any native rate limiting or concurrency cap on backup/replication jobs that would stop a compromised or misconfigured source workload from saturating vault throughput. Segregation of the customer-side components (backup servers, MARS/MABS hosts, SQL/VM workloads, Site Recovery source VMs) and throttling of job concurrency must be designed and enforced by the customer.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-vault-network-security",
-          "rel": "reference",
-          "title": "Network security for Recovery Services vaults"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix",
+          "rel": "reference",
+          "title": "Azure Backup support matrix",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -299,22 +348,25 @@
       "control-id": "ism-1508",
       "uuid": "aa454ed5-6114-4651-bda7-5578e31014a4",
       "status": "partial",
-      "statement": "For privileged access to Recovery Services, the strongest documented option is PIM: eligible rather than permanent role assignments, with activation requiring justification, ticket reference, manager or approver sign-off, MFA, and a maximum activation duration, plus access reviews and alerts on out-of-band assignment. Azure Backup also separates duties through distinct roles, so vault deletion, policy modification, backup triggering and restore can be granted to different people; soft delete and immutable vault features reduce the blast radius of a misused privileged role. Custom roles can be trimmed to the exact Microsoft.DataProtection and Microsoft.RecoveryServices operations required. The gap is that PIM governs Azure RBAC role activation only. It does not govern the backup management certificate or vault credential download, nor data-plane restore of disk, file or database content, which is authorised by the RBAC role but not time-boxed by PIM itself; those need separate process controls and monitoring.",
+      "statement": "Privileged access to Recovery Services can be constrained in several documented ways: assign privileged roles at the narrowest scope (individual vault or resource group rather than subscription or management group), use custom roles that exclude destructive actions such as deleting vaults or removing backup data, and place privileged assignments behind Microsoft Entra Privileged Identity Management so they are eligible rather than permanent, time-bound, approval-gated and MFA-enforced at activation. PIM also produces activation audit history and can require justification. Recovery Services additionally supports resource locks and soft delete/immutable vault settings that limit the blast radius of a privileged mistake. What the platform cannot do is determine the minimum set for a given person's duties, or prevent a subscription Owner from re-granting themselves access; Owner and User Access Administrator remain able to escalate. Continuous enforcement therefore relies on customer governance: eligible-only assignment policy, access reviews, and alerting on privileged role activation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Azure Backup security features"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC roles for Azure Backup"
+          "title": "Azure Backup roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -325,22 +377,25 @@
       "control-id": "ism-1509",
       "uuid": "3dee0f66-2e8d-403f-b46e-45c7c922e81d",
       "status": "partial",
-      "statement": "Recovery Services vaults emit privileged operations through Azure Activity Log (control-plane actions such as changing backup policy, deleting backup data, modifying vault configuration, disabling soft delete or immutability) and through vault diagnostic settings, which can stream Backup Reports data and job/alert records to a Log Analytics workspace, storage account or event hub. Entra ID sign-in and audit logs capture PIM activations, role assignments and emergency account use, and can be routed to the same workspace. However, the service does not itself provide a centralised privileged-access log: the organisation must configure diagnostic settings per vault, route Entra ID logs separately, and ensure the destination is protected. Vault-level diagnostic settings are not enabled by default, and Activity Log retention in the platform is short, so central logging depends on customer configuration and on a workspace with appropriate retention and access controls.",
+      "statement": "Privileged activity against Recovery Services is recorded in two places. Azure Activity Log captures control-plane operations on vaults, backup policies, protected items and role assignments, and can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings. Entra ID sign-in and audit logs capture PIM activations, role assignments and break-glass account use, and can be exported to the same workspace. Backup-specific operations and job history are visible in the vault's own reporting and Backup Reports. The gap is that centralisation is not automatic: diagnostic settings, log export and retention are customer configuration, and the default Activity Log retention is short. Nothing in the service forces privileged events into a single organisation-controlled sink, so the control is only met once the customer builds and maintains that pipeline.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-diagnostic-events",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-configure-reports",
           "rel": "reference",
-          "title": "Diagnostic settings for Recovery Services vaults"
+          "title": "Configure Azure Backup reports",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-diagnostic-settings",
           "rel": "reference",
-          "title": "Microsoft Entra audit logs"
+          "title": "Entra ID diagnostic settings for audit and sign-in logs",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -350,18 +405,20 @@
     {
       "control-id": "ism-1511",
       "uuid": "16a899f2-b22e-4142-a2df-a4eea9a1eddc",
-      "status": "partial",
-      "statement": "Azure Backup lets retention be set per workload and per policy, with daily, weekly, monthly and yearly retention points, so retention periods can be aligned to the business criticality of each data set. Backup policies can be assigned per resource, and Backup Center gives a single view across vaults and subscriptions for reporting on coverage and compliance. Immutable vault and locked immutability enforce the retention floor once configured. What the service does not do is decide the retention period for you or verify that the configured period matches your business continuity requirements; that mapping from business criticality to policy settings is a customer responsibility, as is monitoring that every in-scope resource is actually covered by a policy. The service supports the requirement but does not satisfy it on its own.",
+      "status": "implemented",
+      "statement": "Azure Backup policies let the organisation set backup frequency and retention independently for daily, weekly, monthly and yearly recovery points, so retention can be aligned to the business criticality of each workload. Different policies can be assigned to different workloads, and long-term retention up to 99 years is supported for some workload types. Vault redundancy options (LRS, ZRS, GRS, GZRS) and cross-region restore support business continuity requirements, and soft delete with a configurable retention period protects against accidental or malicious loss of recovery points. The service provides the configuration surface; the organisation must map workloads to criticality tiers and set policy values accordingly. The service does not itself determine business criticality or continuity requirements.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-architecture",
           "rel": "reference",
-          "title": "Azure Backup architecture and retention"
+          "title": "Azure Backup architecture and retention",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-monitor-operate",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud",
           "rel": "reference",
-          "title": "Monitor backups with Backup Center"
+          "title": "Soft delete for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -372,17 +429,25 @@
       "control-id": "ism-1574",
       "uuid": "e9023265-dc28-44f6-825a-fa9960f7c9b2",
       "status": "partial",
-      "statement": "Recovery Services supports the technical side of portability but not the contractual documentation the control asks for. Backups can be restored to alternate locations, exported or recovered to on-premises or another region, and vault data can be moved between subscriptions and regions using vault move and resource move operations, subject to prerequisites such as no active backup jobs and no dependencies on the source subscription. Recovery points can be copied to a secondary region with geo-redundant or cross-region restore options, and data can be recovered without the original vault in some scenarios. However, the service provides no contractual artefact, exit plan or data-return commitment; those must be negotiated with Microsoft and recorded in the agreement. The control is therefore only partly addressable through the service: the capability exists, the documented contractual arrangement does not come from the service itself.",
+      "statement": "Azure Recovery Services supports the technical side of portable data: backups can be restored to alternate locations, exported via restore to storage or disk, and vault data can be moved between subscriptions or regions using vault move and cross-region restore, and Backup Center gives a single view for migration and decommissioning. Recovery points can be retained in a vault after the source resource is deleted, which supports service decommissioning without immediate data loss. However, the control is about what is written into contractual arrangements with the provider, and no Azure service capability can satisfy that. Microsoft's published terms, the Product Terms, the Data Protection Addendum and the Microsoft Trust Center documentation describe data portability and retention on exit, but whether those terms are incorporated into the organisation's agreement, and whether they meet the required standard, is a procurement and legal question. The service can be configured to make data retrievable; the contract must be reviewed and amended by the organisation.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vm-data",
-          "rel": "reference",
-          "title": "Restore options for Azure Backup"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-move-recovery-services-vault",
           "rel": "reference",
-          "title": "Move a Recovery Services vault across subscriptions and regions"
+          "title": "Move a Recovery Services vault across subscriptions",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-overview",
+          "rel": "reference",
+          "title": "Azure Backup Center overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Microsoft-Product-Terms",
+          "rel": "reference",
+          "title": "Microsoft Product Terms",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -393,17 +458,13 @@
       "control-id": "ism-1579",
       "uuid": "c3aa2aff-b72e-418f-9a36-76ed5eee36fa",
       "status": "not-applicable",
-      "statement": "Recovery Services is a backup and disaster-recovery data plane, not an elastic compute or application service. It does not expose autoscale rules, scale sets, or dynamic capacity adjustment in response to demand spikes; backup jobs are scheduled and throttled by policy, and throughput is governed by vault and subscription limits rather than demand-driven scaling. There is therefore no provider scaling capability in this service to discuss and verify as part of capacity planning. Capacity planning for the protected workloads themselves belongs to the services hosting those workloads (for example Virtual Machine Scale Sets, App Service autoscale, or AKS cluster autoscaler), and the provider's documented quotas for backup (vaults per subscription, items per vault, concurrent jobs) are the relevant limits to plan against here. Testing of scaling behaviour should be directed at the workload service, not at Recovery Services.",
+      "statement": "Recovery Services vaults are a managed backup and site-recovery control plane; they do not host the online service whose demand is being scaled. There is no autoscale rule set, no instance count and no capacity unit that a customer can scale in response to demand spikes, so the provider's dynamic scaling behaviour is not a property of this service. Capacity planning for Recovery Services concerns storage consumed by recovery points and protected-instance counts, which grow with the estate rather than with user demand. The scaling discussion belongs to the compute, app and data services that front the online service; Recovery Services only needs to be sized so that backup and restore throughput keeps pace with the protected estate.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-backup-limits",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-backup-faq",
           "rel": "reference",
-          "title": "Azure Backup service limits"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix",
-          "rel": "reference",
-          "title": "Azure Backup support matrix"
+          "title": "Azure Backup FAQ - limits and scale",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -414,22 +475,19 @@
       "control-id": "ism-1580",
       "uuid": "f7c573de-527d-4358-a1ab-d2bd40a6f614",
       "status": "partial",
-      "statement": "Azure Backup stores recovery points in Recovery Services vaults, and vault redundancy is a storage-tier choice rather than an availability-zone failover of a running service. Zone-redundant storage (ZRS) replicates backup data across three availability zones in the vault's region, and geo-redundant options replicate to a paired region; both are set at vault creation and cannot be changed afterwards for existing vaults in all cases. What the service does not do is automatically transition a workload between zones: the vault is a data store, and the failover of the protected resource is the responsibility of the resource itself (for example zone-redundant VMs, SQL, or AKS). Restore operations can be directed to a surviving zone, but that is a customer-initiated action, not automatic transition. Testing: create a vault with ZRS, confirm the redundancy setting in vault properties, and run restore tests to an alternate zone; validate paired-region restore for geo-redundant vaults via Cross Region Restore, which must be enabled explicitly.",
+      "statement": "Azure Backup stores recovery points in Recovery Services vaults, and vault redundancy is a per-vault setting chosen at creation: locally redundant (three copies within one datacentre), zone-redundant (copies spread across availability zones in the primary region), and geo-redundant or geo-zone-redundant (asynchronous copies to a paired region). Zone-redundant vaults give resilience to a single zone failure, but the transition is not an automatic failover of a running workload: restore is a customer-initiated operation, and the backup service itself is a managed platform component whose zone handling is not customer-configurable beyond the redundancy option. Redundancy cannot be changed after vault creation for some transitions, so the choice must be made up front. For workloads needing automatic zone transition, the compute and data tiers must be architected separately; Recovery Services only protects the data. Testing: verify vault redundancy in configuration, then run restore tests into a different zone and, for geo-redundant vaults, a secondary-region restore drill.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/azure-backup-recovery-services-vault-architecture",
           "rel": "reference",
-          "title": "Restore VMs in Azure"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms#cross-region-restore",
-          "rel": "reference",
-          "title": "Cross Region Restore"
+          "title": "Recovery Services vault architecture and redundancy",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-create-recovery-services-vault",
           "rel": "reference",
-          "title": "Create and configure a Recovery Services vault"
+          "title": "Create and configure a Recovery Services vault",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -440,22 +498,19 @@
       "control-id": "ism-1581",
       "uuid": "e8a217f6-deab-452f-9e75-1be11f102e73",
       "status": "partial",
-      "statement": "Recovery Services exposes availability and capacity signals through Azure Monitor: Backup vault and Recovery Services vault metrics include backup health, storage consumed, and job success/failure counts, and activity logs record configuration changes. Alert rules can be created on these metrics and on job failures, and Backup reports (built on Azure Monitor Logs and workbooks) give near-real-time and historical views of protected item health and storage consumption. What is not native is a continuous real-time capacity monitor with automatic alerting out of the box: metric alerts must be authored by the customer, diagnostic settings must be configured to route vault data to a Log Analytics workspace, and metric granularity is typically one minute or coarser, so this is near-real-time rather than continuous. Testing: deliberately fail a backup job or approach a storage quota, confirm the alert fires and the notification reaches the nominated recipients, and verify report freshness against the diagnostic settings.",
+      "statement": "Recovery Services exposes backup and site-recovery health through Azure Monitor: built-in metrics and activity log signals for vaults, job success and failure events, and Backup Reports / Backup Center dashboards that surface protected items, job status and storage consumption. Alert rules can be created on these signals (for example failed backup jobs, or approaching the soft-delete or storage limits) and routed to an action group. However, the service does not itself provide continuous real-time capacity monitoring of the online service being protected, and near-real-time alerting depends on the customer configuring diagnostic settings, alert rules and a destination. Backup job telemetry is also inherently periodic rather than continuous. Testing: deliberately fail a backup job or approach a threshold in a non-production vault and confirm the alert fires and reaches the action group within the expected latency.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-monitor-alert-backup",
-          "rel": "reference",
-          "title": "Create metric alerts for Azure Backup"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-monitoring-built-in-monitor",
           "rel": "reference",
-          "title": "Monitor Azure Backup"
+          "title": "Monitor Azure Backup with Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/configure-reports",
           "rel": "reference",
-          "title": "Configure Azure Backup reports"
+          "title": "Configure Azure Backup reports",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -466,17 +521,19 @@
       "control-id": "ism-1586",
       "uuid": "1b0cce7e-017a-415e-8ace-c1e0cfb47df2",
       "status": "partial",
-      "statement": "Recovery Services vaults emit diagnostic settings that can be sent to a Log Analytics workspace, a storage account, or an event hub. Available categories include backup/restore job reports, vault-level operational logs, and, for Site Recovery, job and replication health events. These record that a backup or restore occurred, by whom, for which item, and how much data moved, which supports reconstructing data movement in and out of the vault. They are not a complete record of every data import or export: the logs are job-level metadata, not per-object transfer records, and they do not cover Microsoft-managed replication between vault and storage. Continuous export of job data and Azure Monitor alerts on unusual restore volumes are needed to make the record usable, and retention must be configured to meet the organisation's log retention requirement.",
+      "statement": "Recovery Services provides diagnostic settings that stream vault-level logs to a Log Analytics workspace, storage account, or event hub: Backup Reports data (job history, protected items, policy, storage consumption) and, for vaults, Azure Backup diagnostic events. Restore operations are recorded as jobs, so restores (data exports from the vault) are auditable, and Azure Firewall and NSG flow logs record the network-level transfer. What is missing natively is a content-level record of what data left: there is no per-object export log equivalent to a file-share or blob access log for backup items, and Backup Reports must be configured and queried by the customer. So logging exists and can be aggregated, but completeness of 'all imports and exports' depends on customer configuration and on network logs for the data-plane detail.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-diagnostic-events",
           "rel": "reference",
-          "title": "Diagnostic settings for Recovery Services vaults"
+          "title": "Azure Backup diagnostic events",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-monitoring-built-in-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-reports-diagnostics",
           "rel": "reference",
-          "title": "Monitor Azure Backup"
+          "title": "Configure diagnostics for Backup Reports",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -487,22 +544,19 @@
       "control-id": "ism-1591",
       "uuid": "862760f8-e432-42a2-be20-f6ac31dcba3f",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest lever is to remove the suspect principal's Azure RBAC assignments on the vault, resource group or subscription, and to revoke their Entra sign-in sessions so existing tokens stop working. Conditional Access can also be used to block that user or group from the Azure management plane immediately. For the emergency case where the whole service must be cut off while an incident is investigated, the documented options are: set the vault's public network access to Deny (or disable the Azure Backup service endpoint) so only private endpoints reach it; disable or delete the vault's managed identity or the customer-managed key so backup operations fail closed; and apply a deny-assignment Azure Policy at a management group to block new or modified vault configurations. Limits: public network access settings do not stop control-plane calls from Azure Resource Manager, so an attacker with RBAC can still delete or modify the vault; deny policies block configuration changes but not data-plane restore or delete operations already permitted; and none of these levers is a single switch that suspends all access to the service for all principals. Re-enablement is quick in each case but must be done deliberately and audited.",
+      "statement": "When malicious activity is detected, the practical levers are Entra ID: revoke the user's refresh tokens and sign-in sessions, disable the account, and remove role assignments. Recovery Services adds two useful brakes on destructive actions: multi-user authorisation, which requires a second approver before a critical operation such as stopping protection with data deletion or changing a security PIN, and resource guard, which blocks disabling soft delete or performing deletion outside the vault's subscription. Neither of these suspends a user's access; they only gate specific operations. There is no vault-level 'suspend this principal' switch, and a compromised subscription-level Contributor can still act on the vault. Rapid containment therefore relies on Entra ID and on Conditional Access, with Recovery Services providing the operation-level guardrails.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud",
           "rel": "reference",
-          "title": "Azure Backup security features (soft delete, MARS)"
+          "title": "Soft delete and resource guard",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
           "rel": "reference",
-          "title": "Azure Backup private endpoints and public network access"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effects",
-          "rel": "reference",
-          "title": "Azure Policy effects including Deny"
+          "title": "Multi-user authorisation concept",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -513,22 +567,31 @@
       "control-id": "ism-1610",
       "uuid": "114f8c59-3270-44be-b82b-4e7bd0ddf81d",
       "status": "partial",
-      "statement": "Azure Recovery Services (Recovery Services vaults, Backup vaults, Site Recovery) has no emergency-access mechanism of its own. Break-glass access is delivered by the surrounding platform: Entra ID emergency accounts excluded from Conditional Access, PIM eligible assignments with emergency activation and approval bypass, and Azure Lighthouse or delegated-resource-management exclusions for provider access. Recovery Services contributes the recovery-side half of the story: vault soft delete, immutable vaults, multi-user authorisation and customer-managed keys with key vault access can be used to prove that a break-glass path actually restores data, and Backup centre reports and vault diagnostics show whether the emergency identity could reach the vault. Documenting the procedure, testing it at initial implementation and re-testing after infrastructure change are customer activities; Microsoft documents the building blocks but does not test your emergency path. Note also that customer lockout applies to Microsoft support access, not to your own break-glass accounts, so it is not a substitute for a tested emergency access method.",
+      "statement": "Azure Recovery Services (Recovery Services vaults, Backup vaults, Site Recovery) has no emergency-access mechanism of its own; break-glass access is to the Azure control plane and data plane around it. The documented options are: Entra ID break-glass accounts excluded from Conditional Access and from PIM, with long, vaulted credentials and cloud-only or federated-with-fallback design; PIM emergency activation, where an eligible assignment is activated with a short duration, justification and ticket reference, and optionally bypasses approval; and customer lockout, where a customer-enabled setting on the subscription denies Microsoft support engineers standing access to customer data unless the customer grants a time-bound approval. Each option is documented and can be exercised, but the ISM requirement to document and test the method at initial implementation and after fundamental infrastructure change is a customer governance obligation. Microsoft does not test your break-glass path for you, and vault recovery (soft delete, multi-user authorisation, resource guard) must be included in that test.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Customer lockout for Azure support access",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
           "rel": "reference",
-          "title": "Security features for Azure Backup"
+          "title": "Azure Backup security features (soft delete, MUA, Resource Guard)",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-overview",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Azure Backup Center overview"
+          "title": "Configure PIM eligible assignments and activation settings",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -539,17 +602,19 @@
       "control-id": "ism-1649",
       "uuid": "e8917b4d-d5e2-46dc-9d4f-8d68bc0b20d6",
       "status": "partial",
-      "statement": "PIM provides just-in-time administration for Recovery Services by making Azure RBAC roles eligible rather than permanently active. Documented settings include maximum activation duration, requiring MFA at activation, requiring justification or a ticket number, requiring approver consent, restricting activation to a defined time window, and limiting who can approve. Combined with PIM for Groups and access reviews, this removes standing privileged access to vaults and backup policies. The gap is scope: PIM time-boxes the Azure control-plane role, not the underlying backup operation. Once a role is active, the holder can perform any permitted action for the whole activation window, and PIM does not gate individual restore operations, backup deletion, or use of the vault management certificate. There is also no native just-in-time mechanism for the backup data plane itself, so a genuinely per-operation JIT model for restores requires workflow tooling or automation outside PIM.",
+      "statement": "Just-in-time administration for Recovery Services is delivered by Microsoft Entra Privileged Identity Management, not by the backup service itself. PIM can make Azure RBAC role assignments eligible rather than active, with a maximum activation duration, justification, approver workflow, MFA on activation, and ticket information requirements; the resulting assignment then applies to vault management and backup operations for the activation window. PIM also supports approval-free activation for lower-risk roles and access reviews to recertify eligibility. Two limits matter: PIM governs control-plane role activation only, so it does not gate in-guest or data-plane actions performed through other channels, and it does not apply to permanent assignments made outside PIM, which must be converted to eligible or time-bound. Recovery Services has no native JIT mechanism of its own, and PIM requires Entra ID P2 licensing for the administrators in scope.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "What is Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings",
           "rel": "reference",
-          "title": "Configure PIM role settings"
+          "title": "Configure PIM role settings",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -560,12 +625,12 @@
       "control-id": "ism-1689",
       "uuid": "9a96bb94-465a-4b53-a574-3516da83b4e8",
       "status": "not-applicable",
-      "statement": "Recovery Services is a managed Azure control-plane and data-plane service. Customers do not log on to an operating environment to administer it: vault administration happens through the Azure portal, CLI, PowerShell or REST API authenticated against Microsoft Entra ID, and the backup infrastructure itself runs on Microsoft-managed hosts that customers cannot access. There are no customer-visible privileged accounts that could be used to sign in to an unprivileged operating environment, and no local administrator accounts on the service. The control's subject matter, a privileged account being barred from logging on to a lower-trust operating environment, does not exist here. The equivalent concern for this service is conditional access and sign-in restrictions on the Entra ID accounts holding vault roles, which is an Entra ID control rather than a Recovery Services capability.",
+      "statement": "This control concerns operating environments and the accounts that log on to them. Azure Recovery Services is a managed platform service: there is no operating environment exposed to the customer, no local administrator account, and no interactive logon path into the service. Vault administration happens through the Azure control plane (portal, CLI, PowerShell, ARM/REST) authenticated by Entra ID, and backup data movement is handled by the Azure Backup service and the customer's own extension or agent on the protected machine. The only operating environments in scope are the customer's protected servers and the machines from which administrators run control-plane tooling, and those are governed by the customer's own endpoint and identity controls, not by Recovery Services.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-architecture",
           "rel": "reference",
-          "title": "Security features to help protect hybrid backups"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -576,17 +641,19 @@
       "control-id": "ism-1707",
       "uuid": "2cfa70c4-4ee2-495c-ad15-a3ec22c4754f",
       "status": "partial",
-      "statement": "Azure Backup separates backup management from backup data access through the Backup vault and Recovery Services vault role model. The Backup Contributor role can create policies and trigger backups but cannot delete recovery points once immutability is enabled; the Backup Operator role is limited to backup and restore operations; and the data-plane operations that would remove recovery points require the vault's immutability setting to be off. Resource locks (CanNotDelete) on the vault and its resource group add a second barrier against deletion of the vault itself. The gap is that subscription Owners and User Access Administrators can still change role assignments, and an Owner can remove a resource lock. Preventing privileged accounts from modifying backups therefore depends on keeping Owner and User Access Administrator assignments out of the backup scope, which is an identity governance arrangement rather than a service guarantee. Immutable vault locking is the strongest native control here because it survives role changes.",
+      "statement": "Azure Backup separates backup administration from general privileged roles through the Backup Contributor, Backup Operator and Backup Reader roles, and vault-level resource locks restrict deletion. However, the platform does not by default prevent a subscription Owner or User Access Administrator from changing role assignments, removing locks, or deleting the vault. The documented way to close this gap is to enable and lock vault immutability, which blocks deletion of recovery points even by owners, and to use resource locks plus Privileged Identity Management and deny assignments to constrain role changes. Multi-user authorisation adds a second approver for critical operations on the vault. These measures must be configured deliberately; out of the box, a sufficiently privileged account can still affect backups, so this is only partly satisfied by native defaults.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
-          "rel": "reference",
-          "title": "Lock resources to prevent changes"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure Backup built-in roles"
+          "title": "Azure Backup built-in roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
+          "rel": "reference",
+          "title": "Multi-user authorization for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -596,13 +663,20 @@
     {
       "control-id": "ism-1735",
       "uuid": "7f9c0946-9e96-48e6-bfa5-b8dfe7c6899f",
-      "status": "not-supported",
-      "statement": "Recovery Services is a logical backup and replication service; it holds no physical media that the customer can destroy, and Microsoft does not offer a customer-initiated destruction or certified shredding option for the underlying storage. Media lifecycle at the physical layer is handled by Microsoft under its own datacentre decommissioning processes, which the customer cannot direct or evidence through this service. Cryptographic erasure via customer-managed key deletion is the closest available lever, but it is not destruction of media and does not satisfy a requirement to physically destroy unsanitisable media. Where an organisation's own on-premises or removable media is registered with the service, destruction of that media is entirely outside the service's scope. This control must be met through the organisation's asset disposal process and Microsoft's published datacentre controls, not through Recovery Services configuration.",
+      "status": "partial",
+      "statement": "Where backup data cannot be sanitised in place, the practical route in Azure Recovery Services is destruction of the data by cryptographic means: with customer-managed keys, revoking or deleting the key in Key Vault makes the encrypted backup data unrecoverable, and the key deletion is logged. For data encrypted with platform-managed keys, the customer has no equivalent lever and must rely on Microsoft's media handling, which is outside the customer's visibility. Permanent deletion of backup items is possible only after soft delete retention has elapsed or purge protection has been removed, so the destruction step is deliberately gated. The service does not destroy physical media on the customer's behalf in a way the customer can evidence, and it issues no destruction record. The organisation must document that cryptographic erasure is its chosen destruction method for cloud backup data, record the key deletion as the destruction event, and separately address any on-premises or removable media in its own custody.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud",
+          "rel": "reference",
+          "title": "Soft delete and purge protection",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/encryption-at-rest-with-cmk",
           "rel": "reference",
-          "title": "Encryption at rest with customer-managed keys"
+          "title": "Customer-managed keys for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -613,17 +687,19 @@
       "control-id": "ism-1781",
       "uuid": "c738083a-0e3b-4e75-bf7d-63829042be1c",
       "status": "partial",
-      "statement": "Backup and restore traffic between the MARS agent, Azure Backup Server, DPM, the VM extension and the Recovery Services vault is encrypted in transit using TLS, and Azure Backup supports private endpoints so that this traffic traverses the Microsoft private backbone instead of the public internet. Network security groups and Azure Firewall can restrict outbound access to the required Azure Backup service tags, and the vault can be configured to deny public network access. The limitation is that the encryption is applied by the service and the customer cannot select the algorithm or verify it end to end; also, some legacy agent scenarios still require public endpoint access unless private endpoints are fully deployed. Encryption of traffic is therefore supported but not customer-configurable in the way the control implies.",
+      "statement": "Azure Backup supports private endpoints for Recovery Services vaults, which places backup and restore traffic on the Microsoft private backbone and removes the need for public endpoint exposure; combined with Azure Private Link DNS and network security groups on the client subnets, this lets an organisation keep backup data off untrusted networks. Traffic on those paths is TLS-protected. However, the service does not encrypt all control-plane and data-plane traffic with a customer-selectable ASD-approved algorithm, and some paths (for example agent registration and certificate exchange, or cross-region restore) traverse Microsoft-managed networks where the customer cannot inspect or configure the cryptography. The customer must also ensure the on-premises or IaaS client side uses TLS and that public network access to the vault is disabled where private endpoints are used.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
           "rel": "reference",
-          "title": "Azure Backup support matrix"
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Configure private endpoints for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -634,17 +710,19 @@
       "control-id": "ism-1852",
       "uuid": "df98b753-4922-4881-b3fa-61e1505ca15b",
       "status": "partial",
-      "statement": "Unprivileged Recovery Services access is well served by the Backup Reader role, which permits viewing vaults, policies, jobs and recovery points without the ability to change configuration, start backups or perform restores. Scoping that role to a resource group or single vault keeps read visibility to the relevant estate, and custom roles can narrow it further to specific resource types or remove access to job details. Azure Policy and resource locks can prevent unprivileged users from altering vault settings. The limitation is that Azure RBAC is allow-by-default at the control plane: any user with a broader inherited role at subscription or management group level, or with the Reader role at tenant root, will see all vaults regardless of the narrower assignment, so effective unprivileged access must be assessed from the union of all assignments. There is no per-object or per-backup-item authorisation inside a vault, so a reader sees every protected item in scope.",
+      "statement": "For non-privileged users, Recovery Services supports read-only and narrowly scoped access: the Backup Reader role grants visibility of vaults, policies and job status without the ability to change protection or run restores, and custom roles can be built that expose only specific read operations or restrict restore to particular backup items. Assignments can be made at resource group or vault scope so a user sees only the vaults relevant to their function, and Azure Lighthouse or separate subscriptions can further partition estates. The gap is that Azure RBAC is additive and inherited: a user with a broader role elsewhere in the hierarchy receives the union of permissions, and the platform does not itself assess whether a granted read role matches a person's duties. Restricting a user to a subset of backup items within a single vault is also coarse, since item-level scoping is limited. Achieving minimum unprivileged access therefore depends on customer-side role design, scope selection and periodic review rather than on a service control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC roles for Azure Backup"
+          "title": "Azure Backup built-in roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Azure RBAC overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -654,18 +732,20 @@
     {
       "control-id": "ism-2124",
       "uuid": "f41c5e4c-70a0-491c-8455-f6239e2e561c",
-      "status": "partial",
-      "statement": "Microsoft's own administrative access to the Recovery Services control plane is not something the customer can constrain to approved source addresses or time windows; Microsoft personnel access is governed by the provider's locked-screen and just-in-time processes, customer approval workflows and audit logging, not by customer-defined network or time restrictions. What the customer can restrict is access to the vault by its own administrators and by the service: private endpoints and firewall rules on the vault, disabling public network access, and network security controls on the backup traffic paths. Those controls govern the organisation's own users and the data plane, not the provider's remote management channel, so the control is only partly addressable from within the service.",
+      "status": "not-supported",
+      "statement": "Recovery Services is a data protection service, not a remote administration channel into customer systems, and it offers no mechanism to constrain Microsoft personnel access by source address, approved tooling or time window. Microsoft's own privileged access to the platform is governed by the provider's internal personnel security and Lockbox / Customer Lockbox processes, which the customer can influence only through Customer Lockbox approval workflows for data-access requests, not by network or time restrictions. Equally, the service does not provide a way for the customer to restrict a third-party service provider's access to Recovery Services resources to particular management tools, source networks or hours: access is granted through Azure RBAC role assignments and, optionally, private endpoints and firewall rules on the vault, which restrict network paths to the vault but are not an approved-tool or time-window control. Any such restriction on a service provider would have to be built outside the service, for example with conditional access and PIM on the provider's guest accounts.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-configure",
           "rel": "reference",
-          "title": "Secure vaults with private endpoints"
+          "title": "Configure private endpoints for Recovery Services vaults",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -676,22 +756,19 @@
       "control-id": "ism-2125",
       "uuid": "59ddceca-b026-4c59-8808-e017941f343c",
       "status": "partial",
-      "statement": "Two distinct provider-access paths exist. Microsoft support/engineering access to your subscription is governed by Customer Lockout: when enabled, Microsoft must request access, the request is surfaced to the customer for approval, and access is time-bound and audited; the approval and access events appear in the Activity Log and can be routed to your own workspace. That gives the organisation an independent record it controls. The second path is third-party service providers you grant access to via Azure Lighthouse, delegated resource management or guest accounts; those actions land in Activity Log and Entra audit logs under the provider's identity, which you can export to your own Log Analytics workspace or storage account with immutable retention. The gap is that Microsoft's own internal telemetry is not something the customer can independently verify, and timely analysis requires customer-built alerting (for example Sentinel analytics rules on Lockbox and privileged role events). Neither logging nor analysis is automatic.",
+      "statement": "Customer lockout is the mechanism that addresses provider access: when enabled, Microsoft support engineers cannot access customer data in the subscription without a customer-approved, time-limited request, and each request is recorded in the Azure Activity Log as a customer lockout event with the requesting engineer, justification and approval outcome. Because that record lands in the customer's own subscription log, the provider cannot alter or delete it, and it can be exported to a customer-controlled workspace or immutable storage for analysis. Two limits apply. Customer lockout covers support-initiated data access, not every provider-side operational action, and it must be turned on per subscription. Timely analysis is not provided by the service; it requires customer alerting on the lockout event and on privileged operations, so detection remains a customer-built process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Design a Log Analytics workspace architecture"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/lighthouse/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Azure Lighthouse overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
-          "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer lockout for Azure support access",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -702,17 +779,19 @@
       "control-id": "ism-2138",
       "uuid": "efff1ec3-743f-463b-8697-0f508970942f",
       "status": "partial",
-      "statement": "Azure Recovery Services (Recovery Services vaults, Backup, Site Recovery, Azure Backup Server/MARS) does not create application registrations or OAuth consents in the customer tenant. The service-to-service relationship is a first-party Microsoft resource provider, authorised through Azure RBAC role assignments rather than delegated Graph permissions. The standing grants that do exist are the built-in roles customers assign (Backup Contributor, Backup Operator, Backup Reader, Site Recovery Contributor/Operator/Reader) plus the vault's system-assigned managed identity, which is created on enablement and receives roles such as Virtual Machine Contributor or Storage Account Contributor on protected resources. Reviewing those assignments and removing unused ones is a customer governance process; Azure Policy, Access Reviews for role assignments and activity logs can support it, but nothing in the service schedules or enforces a six-monthly consent review. Treat as partial: the review obligation and revocation decisions remain with the organisation.",
+      "statement": "Azure Recovery Services (Recovery Services vaults, Backup, Site Recovery, Azure Backup Server/MARS) does not create application registrations or OAuth consents in the customer tenant as part of normal operation. The service-to-service relationship is brokered by resource providers registered in the subscription, and the first-party Microsoft service principals involved (for example the Azure Backup and Site Recovery resource providers) are consented at subscription registration time by whoever registers the provider. Where a customer enables features that do require a tenant object, such as Azure Backup for SQL/SAP HANA on Azure VMs using a backup policy with enhanced policy or cross-region restore, or Site Recovery replication, the service creates or uses managed identities or service principals in the customer's tenant, and those objects and their role assignments are visible in Entra ID and the subscription. Microsoft does not provide a consent-review or unused-application reporting capability inside Recovery Services; the review must be performed by the customer using Entra ID enterprise application, consent and role-assignment reporting. The service therefore supports the control only in that its objects are discoverable and auditable, not that it performs the review.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-userestapi-managehips",
-          "rel": "reference",
-          "title": "Manage managed identities for Recovery Services vaults"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure Backup built-in roles"
+          "title": "Azure Backup role-based access control",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-role-based-access-control",
+          "rel": "reference",
+          "title": "Site Recovery RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -723,17 +802,19 @@
       "control-id": "ism-2143",
       "uuid": "723fd84a-0ab2-410a-9b92-3b24dd9090bb",
       "status": "partial",
-      "statement": "Recovery Services vaults authenticate to protected resources and to storage using system-assigned or user-assigned managed identities, so no static secret is stored in the vault and each vault's identity is distinct. However, the service does not enforce uniqueness: a user-assigned managed identity can be attached to vaults in several subscriptions, including across environments, and the same identity can be granted rights over resources in multiple environments. System-assigned identities are created per vault and are destroyed with it, which is the safer default for environment separation. Credential uniqueness across environments is therefore a configuration discipline supported by the platform, not a guarantee. Backup operators and other roles are assigned through Azure RBAC at subscription, resource group or vault scope; broad assignments at subscription or management group scope will span environments. Encryption of backup data uses keys in Key Vault, and a shared customer-managed key or key vault across environments would also cross the boundary.",
+      "statement": "Recovery Services vaults do not hold application credentials, so the control applies to the identities used to operate them. Vaults can use system-assigned or user-assigned managed identities for encryption key access, cross-region restore and similar operations; a system-assigned identity is unique to its vault and cannot be reused elsewhere, which supports uniqueness. User-assigned identities, however, can be attached to multiple vaults and across subscriptions, so uniqueness across environments depends on how they are created and assigned. Access to vaults by operators and backup workloads is through Microsoft Entra ID principals and RBAC, and the same principal can be granted roles on vaults in several environments unless separate identities are mandated. The service provides no mechanism that prevents credential reuse across environments; that must be enforced by identity design and policy.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-managed-identity-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-userassignedidentity",
           "rel": "reference",
-          "title": "Managed identities for Azure Backup"
+          "title": "User-assigned managed identities for Azure Backup",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/encryption-at-rest-with-cmk",
           "rel": "reference",
-          "title": "Encryption of backup data using customer-managed keys"
+          "title": "Encryption at rest using customer-managed keys",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -744,17 +825,19 @@
       "control-id": "ism-2146",
       "uuid": "c54107c0-7abd-49ee-b2af-f2d3041de886",
       "status": "partial",
-      "statement": "Recovery Services itself holds no customer-issued static credentials: the vault's managed identity uses a certificate-backed service principal whose credential is rotated by the platform, and there is no client secret for the customer to manage. The gap is elsewhere. The MARS agent and DPM/MABS register with the vault using a vault credential file that contains a passphrase, and that passphrase is a long-lived static secret that must be regenerated and the agent re-registered when it is no longer needed or is suspected compromised. Storage account keys used for some backup configurations are also static. The service documents passphrase regeneration and agent deregistration, but does not expire or revoke these credentials automatically, so revocation on cessation of use is a customer-run procedure.",
+      "statement": "Recovery Services vaults do not hold customer-managed static credentials for the service itself; authentication to the vault is via Entra ID tokens and the data plane uses the vault's own Microsoft-managed certificates. However, several documented configurations do involve long-lived secrets that the customer must manage and revoke: the MARS agent and DPM/Azure Backup Server register with the vault using a vault credential file containing a passphrase, which remains valid until the agent is deregistered or the vault credential is regenerated; SQL and SAP HANA backup workloads use a registration key and, for some scenarios, a certificate; and Site Recovery uses a configuration server passphrase. Microsoft documents deregistration and credential regeneration as the revocation path, but does not expire these credentials automatically or alert on unused registrations. Where the customer instead uses managed identities for backup of Azure VMs and disks, no static credential exists. Revocation is therefore a customer process supported by documented service operations, not an enforced service behaviour.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-manage-mars",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mars-troubleshoot",
           "rel": "reference",
-          "title": "Manage and monitor MARS agent backups"
+          "title": "Troubleshoot MARS agent",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-sql-database",
           "rel": "reference",
-          "title": "Azure Backup security features"
+          "title": "Back up SQL Server to Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -765,17 +848,19 @@
       "control-id": "ism-2148",
       "uuid": "ec42aecd-6b9a-440e-b85b-1e64348197b9",
       "status": "partial",
-      "statement": "Recovery Services has no authentication artefacts of its own: sign-in to the vault is Entra ID, so revocation is Entra's job. Resetting a password or re-enrolling MFA does not by itself invalidate existing refresh tokens; an administrator must explicitly revoke the user's sessions in Entra ID, after which the user must authenticate again. Conditional Access can enforce sign-in frequency and revoke sessions on risk, and continuous access evaluation shortens the window in which a stolen token remains usable. Within the vault, rotating or regenerating the storage account keys used by the backup service, and rotating the customer-managed key or the vault's managed identity credentials, invalidates artefacts the backup infrastructure itself holds. Limits: the vault cannot revoke a user's Entra session, cannot detect high-risk sign-in, and cannot enforce device compliance; those depend on Entra ID P1/P2 licensing, Conditional Access policy design and Intune enrolment. Backup operator sessions to the MARS agent or to the vault's management plane are not separately revocable from the vault.",
+      "statement": "Recovery Services has no authentication artefacts of its own to revoke: sign-in is brokered by Microsoft Entra ID, so revocation of refresh tokens and active sessions is performed in Entra ID (revoke sessions, disable account, Conditional Access with sign-in frequency and risk-based policies). Recovery Services does not issue its own tokens, so it cannot independently revoke a session, and it does not evaluate device compliance or sign-in risk itself. What the service does provide is a second, independent authorisation factor for high-impact operations: multi-user authorisation requires an approver from a separate security group before critical backup operations proceed, and a security PIN protects changes to soft-delete settings. These reduce the blast radius of a compromised credential but do not revoke it. The revocation requirement is met only through Entra ID configuration, not by the vault.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
           "rel": "reference",
-          "title": "Continuous access evaluation"
+          "title": "Multi-user authorisation concept",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -786,17 +871,19 @@
       "control-id": "ism-2151",
       "uuid": "74c7db93-5be9-49ea-b285-e332b0afc987",
       "status": "implemented",
-      "statement": "Recovery Services vaults support immutable backup storage through two documented mechanisms. Immutable vault is a vault-level setting that, once enabled, blocks any operation that would remove or alter recovery points before their expiry; it can be locked so the setting itself cannot be turned off. Separately, a vault can be configured with a retention policy that applies a time-based immutability window to recovery points, and immutability can be scoped to a policy or to the whole vault. Both are enforced by the service rather than by policy or convention, so a privileged operator cannot shorten retention or purge data early once the lock is in place. Note that the lock is irreversible: once locked, the vault cannot be unlocked, so the decision must be made deliberately. Immutability applies to backup data held in the vault; it does not extend to the source resources.",
+      "statement": "Recovery Services vaults support immutable backup storage through two documented mechanisms. Immutability can be enabled on the vault with a configurable retention window, and once locked the setting cannot be reversed or shortened by anyone, including subscription owners and Microsoft support. Separately, immutable blob storage with a time-based or legal-hold policy can protect the underlying storage account holding backup data, with versioning and blob soft delete required for the time-based policy. Both are technically enforced by the platform rather than by policy or process. The organisation must choose the retention duration and lock the policy; the service then blocks modification or deletion of recovery points for that period. Note that locking is irreversible, so the retention period should be set deliberately.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-how-to",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Configure and lock an immutable vault"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -807,17 +894,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "0fa367e0-9b45-4422-a805-c5ecda943143",
       "status": "partial",
-      "statement": "Recovery Services vaults emit control-plane and data-plane activity through Azure Activity Log and vault diagnostic settings, which can stream to a Log Analytics workspace, storage account, Event Hub or partner solution for central collection. Recovery Services also offers immutable vaults and soft delete, and Azure Backup reports and Backup centre give a consolidated operational view. However, the service does not itself guarantee centralisation or tamper-proof retention of those logs: log protection depends on the destination (immutable storage, workspace retention and purge protection, RBAC on the workspace) and on customer configuration. Vault immutability protects backup data, not the audit trail. So the service supplies the log sources and the export plumbing, but the collection, protection and retention obligations are met only through additional services and customer process.",
+      "statement": "Recovery Services vaults emit control-plane and data-plane activity through Azure Activity Log and vault diagnostic settings, which can stream Backup/Recovery Services events (job completion, policy changes, key operations, restore requests) to a Log Analytics workspace, storage account, Event Hubs or partner solution. Once in a workspace, retention is set by the workspace's data retention and immutable storage settings, and access is governed by Azure RBAC and resource locks. What the service itself does not do is guarantee central collection or tamper-proof retention: the vault has no built-in immutable audit store, so protection against modification or deletion depends on the destination you choose (for example immutable blob storage with legal hold or time-based retention, or a workspace with locked retention) and on the customer configuring diagnostic settings on every vault. Vault soft delete and immutable vaults protect backup data, not the log stream. Coverage is therefore real but conditional on customer configuration outside the vault.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-diagnostic-events",
           "rel": "reference",
-          "title": "Diagnostic settings for Recovery Services vaults"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
-          "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Use diagnostics settings for Recovery Services vaults",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -828,22 +917,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "c06078a2-c9e1-4fbf-8e6c-83ec0918353e",
       "status": "partial",
-      "statement": "Recovery Services emits control-plane and data-plane telemetry for vaults, backup policies, backup and restore jobs, and (for Recovery Services vaults) site recovery replication, into the Azure Activity Log and resource logs. Microsoft Defender for Cloud's Defender for Storage/Resource Manager and the backup-specific protections in Defender for Cloud raise alerts on suspicious backup activity such as deletion of backup data, disabling of soft delete or MARS agent anomalies. Microsoft Sentinel can ingest these via the Azure Activity, AzureDiagnostics and Defender for Cloud connectors and apply analytics rules. Activity log alert rules give near-real-time notification on specific operations. None of these analyse events by themselves: detection logic, triage, correlation and response are customer-built or customer-configured, and Sentinel analytics rules must be authored or tuned. The service provides the telemetry and the alerting substrate, not an out-of-the-box analysis capability for Recovery Services.",
+      "statement": "Azure Recovery Services (Recovery Services vaults, Backup vaults, Azure Backup and Azure Site Recovery) does not itself analyse behaviour for cyber security events. It emits diagnostic and activity data that detection services consume: vault diagnostic settings can stream Backup/Recovery Services job, policy and security events to a Log Analytics workspace, an event hub or storage; the Azure Activity log records control-plane operations such as vault creation, policy changes, soft-delete changes, backup item deletion and key operations. Microsoft Defender for Cloud's Defender for Storage/Resource Manager and the backup-specific protections in Defender for Cloud raise alerts on suspicious backup activity (for example mass deletion of recovery points, disabling soft delete, or anomalous restore patterns). Microsoft Sentinel analytics rules can correlate these logs, and Activity log alert rules can fire on specific operations. None of these are on by default and none perform analysis inside the service, so the control is met only through a customer-configured combination of export, alerting and triage.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-diagnostic-events",
+          "rel": "reference",
+          "title": "Azure Backup diagnostic events",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-monitoring-built-in-monitor",
           "rel": "reference",
-          "title": "Monitor Azure Backup"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
-          "rel": "reference",
-          "title": "Azure Backup security features"
+          "title": "Azure Backup monitoring and alerting",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-azure-backup",
           "rel": "reference",
-          "title": "Defender for Cloud alerts for Azure Backup"
+          "title": "Defender for Cloud alerts for Azure Backup",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -855,17 +947,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "e6f58e5b-ffdc-4e55-a2d7-43020a573628",
       "status": "partial",
-      "statement": "Recovery Services does not establish baselines of identity, credential, privileged access or remote access activity. It contributes raw signals that a customer can baseline elsewhere: Activity Log records of vault RBAC role assignments, backup policy changes, key/permission changes, and job operations; Entra ID sign-in and audit logs for the identities that operate vaults; and job history showing which principal ran which backup or restore. Entra ID Protection risk detections cover the identities, not the vault. Establishing and maintaining the baseline, including normal job timing, expected operators and typical restore volumes, is a customer analytics exercise in Sentinel or Log Analytics. The service supplies the data and retention options but no baseline model of its own.",
+      "statement": "Recovery Services does not build behavioural baselines of identity, credential or remote access activity. What it does provide is a stable, queryable record of privileged operations against recovery infrastructure: the Activity log captures who changed backup policies, deleted backup items, stopped protection with retain or delete data, modified soft-delete or immutability settings, and changed vault access controls, and vault diagnostics can forward these to Log Analytics. Microsoft Sentinel can then apply user and entity behaviour analytics (UEBA) and anomaly rules over that data, and Entra ID Protection risk detections cover the sign-in and credential side of the same actors. Establishing and maintaining the baseline is therefore a customer exercise in Sentinel/Log Analytics or a SIEM; the service supplies the telemetry but no baseline model of its own. Note that data-plane backup operations performed by the backup extension on protected VMs are not all surfaced as distinct Activity log entries, which limits how complete a baseline can be.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-monitoring-built-in-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-schema",
           "rel": "reference",
-          "title": "Monitor Azure Backup"
+          "title": "Azure Activity log schema",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-troubleshoot-slow-backup-performance-issue",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/identify-threats-with-entity-behavior-analytics",
           "rel": "reference",
-          "title": "Azure Backup diagnostics and logs"
+          "title": "Microsoft Sentinel UEBA",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "rel": "reference",
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -876,17 +976,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "c65425ae-efa6-4a82-8c90-8f4d5071a4a1",
       "status": "partial",
-      "statement": "Microsoft maintains and updates the Defender for Cloud alert set and Sentinel's out-of-the-box analytics rules and threat intelligence connectors, and Microsoft's security research feeds those detections. That is provider-side refinement the customer inherits. However, evaluating detection effectiveness for Recovery Services in a given environment, testing whether alerts fire, measuring false positive and false negative rates, and refining customer-authored rules against sector threat intelligence are customer responsibilities. Sentinel provides the workbench (analytics rule tuning, watchlists, threat intelligence upload and the Microsoft Defender Threat Intelligence and TAXII connectors) but no automated effectiveness evaluation for backup-specific detections. Coverage of backup and recovery abuse scenarios in the built-in rule set is limited, so customers should expect to author and maintain their own detections.",
+      "statement": "Recovery Services offers no detection-tuning capability of its own; effectiveness evaluation depends on the consuming services. Microsoft Defender for Cloud continuously updates its backup-related detections and publishes them as part of its security analytics, and Microsoft Sentinel provides analytics rule health, incident metrics and the SentinelSolutionHealth/ASIM-based content plus threat intelligence connectors so rules can be measured and refined against current intelligence. Defender for Cloud's regulatory compliance and secure score views give a coarse measure of coverage but not detection efficacy. There is no documented mechanism in Recovery Services to test whether a given backup anomaly would be detected, so validation requires customer-run exercises (for example deliberately disabling soft delete in a test vault and confirming an alert fires). Treat this as a customer process supported by vendor-maintained detection content, not a service feature.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-azure-backup",
           "rel": "reference",
-          "title": "Defender for Cloud alerts for Azure Backup"
+          "title": "Defender for Cloud alerts for Azure Backup",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/monitor-analytics-rule-integrity",
           "rel": "reference",
-          "title": "Import threat intelligence into Microsoft Sentinel"
+          "title": "Monitor analytics rule integrity in Sentinel",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-solution-threat-intelligence",
+          "rel": "reference",
+          "title": "Sentinel threat intelligence integration",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -897,17 +1005,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "f03ccee2-50a3-4b4d-85a3-89804718d9a3",
       "status": "partial",
-      "statement": "Azure Backup data in Recovery Services vaults is encrypted at rest by the platform using AES-256, with the option to supply a customer-managed key in Azure Key Vault (or Managed HSM-backed key) for the vault's encryption key, and Backup supports infrastructure encryption for a second layer. In transit, backup traffic to the vault and restore traffic use TLS, and Azure Backup supports private endpoints so traffic stays on the Microsoft backbone rather than the public internet. The gap is that the service does not let you choose or restrict the cryptographic algorithms used for vault storage encryption, and the customer cannot verify the cipher suite negotiated for every backup data path; ASD-approved algorithm selection is therefore inherited from the platform rather than configured. Authentication of backup data integrity is handled by the service, not exposed as a customer control.",
+      "statement": "Azure Backup data in a Recovery Services vault is encrypted at rest by the service using AES-256, with the option to supply a customer-managed key held in Azure Key Vault (including HSM-backed keys) for the vault's backup data, and Backup storage redundancy and infrastructure encryption options are documented. In transit, backup traffic to the vault and restore traffic use TLS, and Azure Backup supports private endpoints so traffic stays on the Microsoft backbone rather than the public internet. The gap is that the service does not let the customer choose or restrict the cryptographic algorithms or key lengths used for the platform-managed encryption, and the customer cannot independently verify the cipher suite negotiated for every backup data path. ASD-approved algorithm selection is therefore inherited from the platform rather than configured, and the customer must document that inheritance and assess it against ASD guidance.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/encryption-at-rest-with-cmk",
           "rel": "reference",
-          "title": "Encryption at rest with customer-managed keys"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints-overview",
-          "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Encryption at rest with customer-managed keys",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -918,17 +1028,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "4d780c8e-8ddc-44f1-9ff0-87cae7cdf7ef",
       "status": "partial",
-      "statement": "Recovery Services vaults (and the Backup/ASR/Site Recovery data plane) can be bound to a virtual network using private endpoints, with public network access disabled and the vault firewall set to deny by default, so backup and restore traffic stays inside the organisation's network boundary. Network security groups and Azure Firewall can then filter and inspect that traffic on the customer side. What the service itself does not do is inspect or verify the content of the data crossing the boundary: backup payloads are opaque to the vault, and there is no native content verification or policy enforcement on the data plane. Inspection and verification therefore depend on customer-side controls (firewall, TLS inspection, monitoring) rather than on Recovery Services. Cross-region restore and vault replication traffic is Microsoft-managed and not customer-inspectable.",
+      "statement": "Recovery Services vaults (and Backup vaults) support Private Endpoints, which place the vault's backup and restore traffic on a private IP inside your VNet and remove the public data-plane path when public network access is disabled. Network security groups and Azure Firewall can then govern and log that traffic between segments. However, the vault is a managed PaaS data plane: you cannot insert an inspection appliance inline into the provider's own replication and storage traffic, and the Azure Backup agent/MARS and some restore paths still use the public endpoint unless you front them with a private endpoint or proxy. So the control is only partly met natively — segmentation and inspection of client-to-vault traffic is achievable, inspection of provider-internal traffic is not.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concepts",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
           "rel": "reference",
-          "title": "Secure your Recovery Services vault with private endpoints"
+          "title": "Azure Backup private endpoints",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints-overview",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Private endpoints overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -938,18 +1050,20 @@
     {
       "control-id": "ism-principle-pro-10",
       "uuid": "684327de-79ab-4ebd-bd8a-b6dcd82d09d8",
-      "status": "partial",
-      "statement": "Azure Backup provides the scheduling, retention and monitoring machinery for regular backups of Azure VMs, SQL and SAP HANA in VMs, Azure Files, blobs, disks, PostgreSQL and AKS, with policy-driven frequency and retention. Restore validation is supported but not automatic: the service offers test restore of disks and files, cross-region restore, and Backup Center reporting on job success and backup health, and Azure Backup now includes restore testing capability for some workloads. However, the service does not itself prove that a restore will work for your workloads; designing and running restore exercises, recording outcomes and evidencing them is a customer process. Backup health alerts and job success are indicators of backup completion, not of recoverability. Treat this as partial: the tooling exists, the proof obligation does not sit with the service.",
+      "status": "implemented",
+      "statement": "Azure Backup provides scheduled, policy-driven protection for virtual machines, SQL and SAP HANA in Azure VMs, Azure Files, blobs, disks and on-premises workloads via the MARS agent and DPM/MABS. Backup policies define frequency and retention; recovery points are stored in Recovery Services or Backup vaults with optional geo-redundancy and cross-region restore. Restoration can be validated natively: instant restore and file-level recovery for VMs, item-level restore for files and databases, and restore testing into an alternate location. Azure Backup reports and the Backup centre give job status and restore history. The service supplies the mechanism; the organisation must define policies per workload, schedule and record restore tests, and monitor job outcomes. Nothing in the service automatically proves restorability, so validation remains a customer process supported by these tools.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-restore-testing",
-          "rel": "reference",
-          "title": "Restore testing for Azure Backup"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-overview",
           "rel": "reference",
-          "title": "Backup Center overview"
+          "title": "Backup center overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-overview",
+          "rel": "reference",
+          "title": "Azure Backup overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -960,22 +1074,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "b7029fc9-5b59-4b47-900a-70ff58103782",
       "status": "partial",
-      "statement": "Azure RBAC is the authorisation plane for Recovery Services vaults, backup policies, protected items and recovery points, and it supports least privilege through built-in job-function roles (Backup Contributor, Backup Operator, Backup Reader, Recovery Services Contributor, Monitoring Reader) rather than broad Owner or Contributor. Assignments can be scoped to a management group, subscription, resource group or the individual vault, so a team can be confined to the vaults it operates. Custom role definitions let you compose only the specific data actions needed, and deny assignments can block privileged operations even where a role would otherwise allow them. Privileged Identity Management adds time-bound, approval-gated, MFA-required activation of these roles. What the service cannot do is decide what minimum access means for your duties: role selection, scope boundaries and separation of backup administration from restore authority are customer design decisions, and effective access must be reviewed continuously because inherited assignments at higher scopes silently widen vault access.",
+      "statement": "Azure RBAC is the authorisation layer for Recovery Services vaults, backup policies, backup items and the related operations, and it supports least privilege through built-in role definitions, custom role definitions with explicit Actions/NotActions and DataActions/NotDataActions, and assignment at management group, subscription, resource group or individual vault scope. Azure Backup ships purpose-built roles (Backup Contributor, Backup Operator, Backup Reader, and the vault-level data roles) that separate configuring protection from running backup and restore jobs, so duties can be split rather than granting Owner or Contributor. Azure Policy can deny assignment of broad roles and enforce role-assignment constraints. The service itself does not decide what a person's duties are: the organisation must define role-to-duty mapping, review assignments, and remove standing Owner/Contributor grants. Scope inheritance also means a subscription-level assignment silently covers every vault beneath it, so least privilege depends on customer discipline in choosing scope and on periodic access review, which Azure does not perform automatically for RBAC.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC roles for Azure Backup"
+          "title": "Azure Backup built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Azure RBAC scope",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -986,17 +1103,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "fc6ed934-a2fa-4bb3-892f-b9c13351ad3d",
       "status": "partial",
-      "statement": "Recovery Services vaults are a control-plane and data-plane service, not a network segment you can place hosts into. What the service does offer is the ability to remove the public data-plane path: setting the vault's public network access to deny (or the firewall/private endpoint settings on the vault) forces backup and restore traffic through an Azure Private Endpoint in a nominated subnet, with private DNS zones resolving the vault's names to private addresses. That gives you a controlled, monitored inbound path from a defined zone, and NSGs on the endpoint subnet plus Azure Firewall for outbound egress let you restrict and log the flows. The gap is that zone design, subnet segmentation, NSG rules and firewall policy are all customer-built in the virtual network, not capabilities of the vault itself, and the vault's control plane (management operations) still traverses Azure public endpoints unless you also restrict it. Treat this as partial: the service supplies the private-path mechanism, the segmentation is yours to design and monitor.",
+      "statement": "Recovery Services vaults are a control-plane and data-plane service whose data plane (backup and restore traffic, replication) is reached over the internet by default. Azure Private Link for Azure Backup and Azure Site Recovery lets you create private endpoints in a chosen subnet so backup and restore traffic to the vault, and replication traffic for Site Recovery, resolve to private IP addresses inside your virtual network; the vault's public endpoint can then be restricted. Combined with NSGs on the endpoint subnet, Azure Firewall for egress filtering, and separate subnets per workload tier, this gives you the building blocks for zone segmentation and controlled paths. What the service does not do is define zones, decide business criticality, or monitor inter-zone flows for you: the zoning model, subnet design, NSG and firewall rule sets, and flow logging and review are customer responsibilities. Treat this as partial — the service supports the control, it does not satisfy it on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints-overview",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup - concepts"
+          "title": "Private endpoints for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-how-to-enable-replication-private-endpoints",
           "rel": "reference",
-          "title": "Use Private Endpoints for Azure Backup"
+          "title": "Private endpoints for Azure Site Recovery",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1006,7 +1125,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Recovery Services (Recovery Services vaults, Azure Backup, Azure Site Recovery) is assessed against Australian controls spanning ACSC ISM (backup, cryptography, access control, monitoring, media handling, outsourcing), Privacy Act/APPs and the Notifiable Data Breaches scheme, APRA CPS 234 for financial entities, and the SOCI Act for critical infrastructure. Each control maps to service capabilities such as vault soft delete, immutability, customer-managed keys, private endpoints, RBAC, and diagnostic logging, but configuration and evidence remain the organisation's responsibility.",
+      "summary": "Azure Recovery Services (Recovery Services vaults, Azure Backup, Azure Site Recovery) is assessed against Australian controls as follows. ACSC ISM: backup and restoration arrangements, protection of backup data at rest and in transit, cryptographic key management, event logging and monitoring, and access control all apply to vault configuration and the workloads it protects. APRA CPS 234: information asset backup, resilience and third-party arrangements apply where the organisation is an APRA-regulated entity. Privacy Act 1988 / APPs: APP 11 (security of personal information) and APP 8 (cross-border disclosure) apply where backups contain personal information. ASD Essential Eight: regular backups and restoration testing. Note that ISM compliance is a deployment outcome, not a service property.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1014,7 +1133,7 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature-cloud",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
           "rel": "reference",
           "title": "Azure Backup security features"
         },
@@ -1022,21 +1141,6 @@
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
           "title": "Immutable vault for Azure Backup"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
-          "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-architecture",
-          "rel": "reference",
-          "title": "Azure Site Recovery architecture"
-        },
-        {
-          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
-          "rel": "reference",
-          "title": "OAIC Australian Privacy Principles"
         },
         {
           "href": "https://www.apra.gov.au/prudential-standard-cps-234-information-security",
@@ -1044,34 +1148,24 @@
           "title": "APRA CPS 234"
         },
         {
-          "href": "https://www.cisc.gov.au/legislation-regulation/soci-act-2018",
+          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
-          "title": "SOCI Act 2018"
+          "title": "OAIC Australian Privacy Principles"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Recovery Services is the platform behind Azure Backup and Azure Site Recovery: it provides the Recovery Services vault (and Backup vault) that stores backup data and replication metadata, plus policy, retention, and restore orchestration. Key features include policy-driven scheduled backups, long-term retention, soft delete and immutable/always-on retention, multi-user authorisation (Resource Guard), customer-managed keys and infrastructure encryption, private endpoints, geo-redundant storage, and cross-region restore. It is typically used with Azure VMs, SQL/SAP HANA in Azure, Azure Files, Blobs, disks, on-premises servers via MARS/MABS/DPM, and Azure Site Recovery for DR. Security relies on Entra ID RBAC and PIM, MFA, Conditional Access, separation of duties, Resource Guard, private endpoints with firewall/NSG restrictions, CMK in Key Vault, monitoring via Log Analytics and Defender for Cloud, and alerting on deletion or policy changes. Note that vault configuration alone does not prove ISM compliance; controls such as backup testing, retention periods, and monitoring must be verified in the live environment.",
+      "summary": "Azure Recovery Services is the platform behind Azure Backup and Azure Site Recovery: it provides the Recovery Services vault, a managed store for backup data and replication metadata, plus policy-driven scheduling, retention, restore points and failover. Key features include soft delete, immutable (WORM) vaults, multi-user authorisation for critical operations, customer-managed keys and infrastructure encryption, private endpoints, and cross-region restore. It is typically used with Virtual Machines, Azure Files, SQL Server and SAP HANA in Azure, Azure Arc-enabled servers, and Log Analytics/Monitor for alerting. Hardening relies on RBAC separation of duties, MFA and Conditional Access, disabling public access, private endpoints, resource locks, and monitoring for deletion or policy tampering.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-recovery-services-vault-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-overview",
           "rel": "reference",
-          "title": "Recovery Services vault overview"
+          "title": "Azure Backup overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-security-feature",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/secure-recovery-services-vault",
           "rel": "reference",
-          "title": "Azure Backup security features"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
-          "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
-          "rel": "reference",
-          "title": "Multi-user authorisation (Resource Guard)"
+          "title": "Secure a Recovery Services vault"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
@@ -1079,9 +1173,9 @@
           "title": "Immutable vault for Azure Backup"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/encryption-at-rest-with-cmk",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
           "rel": "reference",
-          "title": "Encryption at rest with customer-managed keys"
+          "title": "Private endpoints for Azure Backup"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-overview",
@@ -1091,37 +1185,37 @@
       ]
     },
     "service_levels": {
-      "summary": "Azure Recovery Services (the vault platform behind Azure Backup and Azure Site Recovery) is covered by the Microsoft Online Services SLA framework rather than a single bespoke SLA. Azure Backup carries a monthly availability commitment for backup and restore operations, and Azure Site Recovery carries commitments for replication health and for recovery operations such as test failover and planned/unplanned failover. These are financial-remedy commitments about service availability, not guarantees of your own RTO or RPO. RTO and RPO are properties you design: RPO depends on backup schedule, retention and replication frequency; RTO depends on restore throughput, vault redundancy (LRS/GRS/GZRS), cross-region restore and your runbooks. The SLA does not warrant that a restore completes within a target time, and it does not cover data loss caused by misconfiguration, deletion, or ransomware where immutability and soft delete were not enabled. Treat the SLA as one input to availability design, and derive RTO/RPO from tested restores and documented failover exercises.",
+      "summary": "Azure Recovery Services is covered by the Azure SLA framework rather than a single SLA: Backup (for IaaS VMs and for SQL/SAP HANA in Azure VMs) and Site Recovery each carry their own service-level commitments, with separate terms for the vault's management/control-plane availability versus the data-plane operations that matter for recovery. These commitments are financial remedies for service availability, not guarantees of your RTO or RPO. Microsoft does not commit to a recovery time or recovery point objective for your workloads; RTO and RPO are outcomes you design and test, using features such as backup policy frequency, soft delete and geo-redundant or zone-redundant vault storage, and Site Recovery replication frequency, recovery plans and test failover. Treat the SLA as one input to your availability and DR design, and evidence RTO/RPO through your own testing.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
-          "title": "Microsoft SLA for Online Services"
+          "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-sla",
           "rel": "reference",
-          "title": "Azure Backup SLA"
+          "title": "SLA for Azure Backup"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-sla",
           "rel": "reference",
-          "title": "Azure Site Recovery SLA"
+          "title": "SLA for Azure Site Recovery"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-architecture",
           "rel": "reference",
-          "title": "Azure Backup architecture and redundancy"
+          "title": "Azure Backup architecture and redundancy options"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-architecture",
           "rel": "reference",
-          "title": "Azure Site Recovery architecture"
+          "title": "Azure Site Recovery Azure-to-Azure architecture"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Recovery Services cost is driven by protected-instance fees, storage consumed by recovery points, and (for Azure Backup) snapshot/ vault tiering plus data transfer. There is no \"deallocate\" concept: a Recovery Services vault is a management and storage construct, not a running compute resource, so it cannot be paused or scaled down. Cost levers are: stop protection and delete backup data (irreversible, destroys recovery capability); reduce retention and use shorter-term snapshot tiers with lifecycle rules; exclude non-critical disks/files/folders from policy; use sub-policies and selective disk backup; right-size via Azure Backup Reports and Cost Management; and for Site Recovery, remove replication for decommissioned VMs. Security implications centre on losing recovery points needed for ISM backup retention and incident response, weakening immutability, and audit gaps if protection is silently removed.",
+      "summary": "Azure Recovery Services cost is driven by protected-instance fees, backup storage consumed, and (for Site Recovery) the running replication infrastructure. There is no \"deallocate\" concept: a Recovery Services vault is a control-plane object with no compute to stop, and deleting it destroys recovery points, so it is not a cost lever. Real levers are: right-sizing backup policy frequency and retention; using the storage redundancy tier (LRS/ZRS/GRS/RA-GRS) and, where offered, the archive tier for long-term retention; excluding unneeded disks/files/folders from policy; removing stale protected items and soft-deleted data; and for ASR, shutting down or resizing the cache/staging storage accounts and target VMs. Security implications: lowering redundancy reduces resilience and may conflict with ISM availability and offsite-copy expectations; archive tier slows restore and affects RTO; deleting vaults or disabling soft delete weakens immutability and ransomware protection; reduced retention may breach ISM event-log and data-retention requirements. Cost changes should be risk-assessed and documented, not applied silently.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
@@ -1129,49 +1223,54 @@
           "title": "Azure VM backup overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-manage-costs",
-          "rel": "reference",
-          "title": "Manage Azure Backup costs"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-overview",
-          "rel": "reference",
-          "title": "Azure Backup Center"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
           "title": "Immutable vault for Azure Backup"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-move-recovery-services-vault",
           "rel": "reference",
-          "title": "Azure Site Recovery overview"
-        }
-      ]
-    },
-    "performance": {
-      "summary": "Azure Recovery Services performance is tuned mainly through the backup/restore path rather than a single throughput dial. Key levers: choose the right vault tier (Standard vs. Enhanced for Azure VM backup, which enables higher disk counts, larger disks, hourly/zone-redundant backup and faster restores); use Enhanced policy with multiple daily backups and instant restore snapshots; enable Instant Restore retention to restore from local snapshots rather than the vault; scale out with Azure Backup Server/MARS agents and multiple vaults or subscriptions to parallelise jobs; use private endpoints and ExpressRoute/VPN with sufficient bandwidth for data transfer; for Site Recovery, select appropriate cache storage account type and size, enable Accelerated Networking on the process server, and scale out process servers; for file share backup, use snapshots and consider Azure File Sync. Security implications: Enhanced policy and instant restore snapshots increase the number of stored recovery points and snapshot retention, widening the data-at-rest footprint and requiring the same encryption, RBAC and immutability controls; private endpoints improve confidentiality but add DNS and firewall complexity; multi-vault or multi-subscription scale-out fragments policy and monitoring, so centralised Azure Policy, Defender for Cloud and diagnostic settings are needed; larger cache accounts and process servers increase attack surface and must be hardened and network-restricted. Soft delete, MARS passphrase and customer-managed keys should be retained regardless of tuning. Note that throughput is also bounded by source disk/network limits and by the provider's documented per-vault and per-item limits, which cannot be exceeded by configuration.",
-      "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-enhanced-policy",
-          "rel": "reference",
-          "title": "Enhanced policy for Azure VM backup"
+          "title": "Move a Recovery Services vault"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-private-endpoints-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-archive-tier",
           "rel": "reference",
-          "title": "Private endpoints for Azure Backup"
+          "title": "Archive tier for Azure Backup"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-tutorial-enable-replication",
           "rel": "reference",
-          "title": "Azure Site Recovery replication and cache account"
+          "title": "Azure Site Recovery replication"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Recovery Services performance is tuned mainly through the backup/storage layer rather than a single throughput dial. Key levers: choose the right vault tier (Standard vs. the newer enhanced policy for Azure VM backups, which supports multiple daily backups and longer retention), enable Azure Backup Instant Restore to keep snapshots locally for fast recovery, use Azure VM backup extension settings and exclude unnecessary disks/files, scale out with multiple vaults or subscriptions to spread load, use Azure Files backup with share snapshots, and for large data use Azure Data Box or offline seeding to avoid network bottlenecks. Site Recovery throughput is governed by the Mobility service, process server sizing, cache storage account throughput, and ExpressRoute/VPN bandwidth. Security implications: Instant Restore snapshots live in your resource group and must be RBAC-protected and encrypted; enhanced policy and multi-user authorisation (Resource Guard) should be enabled to prevent destructive actions; cache and vault storage should use customer-managed keys and private endpoints; offline seeding media must be encrypted and chain-of-custody controlled. Note that no configuration alone demonstrates ISM compliance — these are capabilities the service can support, not evidence of a live compliant deployment.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
+          "rel": "reference",
+          "title": "Azure VM backup overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-enhanced-policy-configure",
           "rel": "reference",
-          "title": "Azure Backup support matrix and limits"
+          "title": "Enhanced backup policy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-instant-restore-capability",
+          "rel": "reference",
+          "title": "Instant Restore"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-tutorial-enable-replication",
+          "rel": "reference",
+          "title": "Azure Site Recovery replication"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
+          "rel": "reference",
+          "title": "Multi-user authorisation"
         }
       ]
     }

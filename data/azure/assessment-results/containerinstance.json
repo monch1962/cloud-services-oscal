@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:27:18Z",
+    "generated": "2026-12-09T11:33:20Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "93f05376-63bd-4f29-8564-12ef87d7b8a6",
       "status": "partial",
-      "statement": "ACI does not terminate or inspect TLS for traffic leaving a container group; it is a compute host for customer containers and offers no gateway or proxy function. Inspection must be arranged by the customer: Azure Firewall Premium provides TLS inspection, where the firewall presents a certificate to the container, decrypts, applies application rules and re-encrypts to the destination. This requires the container image to trust the customer's issuing CA, which for many third-party images means building a derived image with the CA certificate installed, and it requires the container's egress to be routed through the firewall via a delegated VNet and user-defined route. Traffic that bypasses the route, or that uses certificate pinning, is not inspected. ACI itself provides no mechanism to enforce that all TLS egress is decrypted.",
+      "statement": "ACI itself performs no TLS interception and has no gateway or proxy feature that decrypts traffic. Inspection must be imposed by routing container group egress through Azure Firewall, which supports TLS inspection by presenting a certificate to the workload and re-originating the connection to the destination, with the firewall's certificate trusted inside the container image. This is a documented Azure Firewall capability, not an ACI one, and it only applies to traffic that the customer's routes actually steer through the firewall. Traffic from a container group with a public IP and no user-defined route bypasses the firewall entirely. Container images pulled from a registry, and any traffic the platform handles on the customer's behalf, are outside that path. Enabling TLS inspection also requires certificate lifecycle management by the customer.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
+          "title": "Deploy container instances into an Azure virtual network",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall Premium features (TLS inspection)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -43,18 +45,26 @@
     {
       "control-id": "ism-0348",
       "uuid": "611863bb-cd09-4503-bbdf-60746c0c8466",
-      "status": "not-supported",
-      "statement": "Azure Container Instances is a serverless container runtime: the customer does not get a filesystem, disk, or media object to sanitise, and the service exposes no sanitisation procedure, no soft delete, no purge protection, no immutability policy and no customer-managed key deletion of its own. Container group state is ephemeral and destroyed when the group is deleted, but that is a lifecycle behaviour, not a documented sanitisation process, and the customer cannot invoke or evidence it. The only deletion-related telemetry is the platform activity log, which records the delete operation on the container group resource and can be routed to a Log Analytics workspace via a diagnostic setting; that records that a resource was removed, not that data on underlying media was sanitised. Any sanitisation process for this service therefore has to be written by the customer around the resource lifecycle, and the underlying host media is managed by Microsoft. Soft delete, purge protection, key deletion and immutability policies belong to services ACI depends on (Key Vault, Storage, Container Registry), not to ACI.",
+      "status": "partial",
+      "statement": "Azure Container Instances is a serverless container runtime: the customer does not manage or sanitise the underlying host media, and Microsoft's media sanitisation processes for the physical fleet are covered by its own certified processes rather than by anything the customer configures. What the customer can control is the data-bearing artefacts they create: container group definitions and images, mounted Azure Files shares, and any logs or metrics sent to Log Analytics. Deletion of a container group is recorded in the Azure Activity Log as a delete operation, and diagnostic settings can route container group logs and events to a Log Analytics workspace, an event hub or a storage account for retention. Azure Files shares support soft delete and can be deleted with a retention window, and storage account deletion events are logged. There is no container-instance-level sanitisation procedure, no purge or cryptographic-erasure control on the container group itself, and no native mechanism that records the destruction of data held inside a running container's ephemeral storage. The organisation must build the procedure and the log review process around these platform signals.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure activity log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
           "rel": "reference",
-          "title": "Azure Container Instances overview"
+          "title": "Monitor Azure Container Instances",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-enable-soft-delete",
+          "rel": "reference",
+          "title": "Enable soft delete on Azure Files",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -65,27 +75,31 @@
       "control-id": "ism-0400",
       "uuid": "00eb159a-3543-40d4-b1b3-38f4bbd24f63",
       "status": "partial",
-      "statement": "Azure Container Instances has no environment concept of its own: a container group is just a resource in a resource group, and nothing in the service distinguishes dev, test, staging or production. Segregation therefore comes entirely from the surrounding Azure platform, and ACI supports each layer. Separate subscriptions give the strongest boundary, with separate policy, RBAC, quota and cost scope; management groups let you apply differing policy and access at scale above subscriptions; resource groups give RBAC and lifecycle separation but share the subscription's limits and any subscription-scoped role assignments. Separate virtual networks with their own address space, and network security groups or private endpoints, keep container traffic apart, though ACI container groups in a VNet need delegated subnets and cannot be moved between VNets after deployment. Separate user-assigned managed identities keep each environment's access to Key Vault, storage and registries distinct. The limits: all of this is configuration you must build and enforce, ACI itself enforces nothing, and a container group cannot be relocated between resource groups, subscriptions or VNets, so environments must be deployed into the right scope from the start.",
+      "statement": "Azure Container Instances has no environment concept of its own: a container group is just a resource in a resource group, and the platform does not distinguish dev, test, staging or production. Segregation therefore comes from the surrounding Azure constructs. Separate subscriptions give the strongest boundary, with independent resource providers, quotas, RBAC assignments, policy and cost separation; management groups let you apply policy and access at scale but do not themselves isolate data. Resource groups separate lifecycle and RBAC but share the subscription's limits and any subscription-scoped role. Virtual network isolation is meaningful for ACI: container groups deployed into a subnet can be kept in separate VNets or subnets with NSGs, and private-only groups have no public IP, but groups using the public IP address type cannot be placed in a VNet at all, so network separation is not available for them. Managed identities are per container group and can be scoped to one environment's resources, but identity separation is an access control, not a data boundary. Nothing in ACI enforces that a production container group cannot reference a dev storage account or registry; that must be prevented by policy and RBAC design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
           "rel": "reference",
-          "title": "Azure Container Instances container groups"
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-managed-identity",
           "rel": "reference",
-          "title": "Use a managed identity with Azure Container Instances"
+          "title": "Use a managed identity with Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
+          "title": "Virtual network scenarios and considerations for Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
           "rel": "reference",
-          "title": "Azure management groups overview"
+          "title": "Azure management groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,27 +110,19 @@
       "control-id": "ism-0430",
       "uuid": "33ea2576-2bd6-4701-870b-2342db8fe2c5",
       "status": "partial",
-      "statement": "Azure Container Instances has no service-level switch that suspends a user's access to the service itself. What can be done is at the identity and network layers. Entra ID account disablement, or removal from the roles that grant container group management (Contributor, Container Instance Contributor, Owner), takes effect on the next token acquisition, but an already-issued ARM access token remains valid until it expires, so removal is not instantaneous. Deleting or stopping the container group removes the workload but not the user's ability to create a new one. Denying actions through Azure Policy is a guardrail, not an access revocation: policy evaluation is not a substitute for role removal and deny effects can be scoped around by anyone holding policy-assignment rights. Disabling public network access on the container group, or restricting it to a delegated subnet, cuts off the workload's exposure but does not remove a user's control-plane access. The same-day requirement is therefore met only by combining Entra ID role removal with token lifetime and Conditional Access settings, and by a customer-run joiner/mover/leaver process.",
+      "statement": "Azure Container Instances has no service-level switch that suspends a user's access to the service itself. What can be done is at the identity and network layers. Entra ID account disablement, or removal from a role assignment scoped to the container group or resource group, takes effect on the next token acquisition, but an already-issued ARM access token remains valid until it expires (typically up to an hour), so removal is not instantaneous. Deleting or regenerating container registry credentials and container group environment secrets stops new pulls and restarts but does not stop control-plane actions. Disabling public network access on the container group, or restricting it to a private endpoint, cuts data-plane reachability but leaves ARM management available to anyone with a role assignment. Azure Policy deny assignments can block new deployments but do not remove existing access. None of these is a single documented 'disable access to the service' control, so the outcome depends on combining identity, network and policy measures.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-using-azure-container-registry",
-          "rel": "reference",
-          "title": "Azure Container Instances with Azure Container Registry"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
+          "title": "Virtual network and private endpoint options for container groups",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effect-deny",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
           "rel": "reference",
-          "title": "Azure Policy deny effect"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/built-in-roles",
-          "rel": "reference",
-          "title": "Microsoft Entra built-in roles"
+          "title": "Azure Policy deny assignments",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -127,17 +133,19 @@
       "control-id": "ism-0445",
       "uuid": "c36f4aab-fb4e-4073-8e8f-338cef243a5e",
       "status": "partial",
-      "statement": "Azure RBAC on Azure Container Instances is built on Microsoft Entra ID identities, so a person can hold a separate privileged account (a distinct user principal) that is granted Owner or Contributor on the container group's scope while their day-to-day account holds only Reader. Azure Policy and PIM can further constrain when that role assignment is active. However, ACI itself does not enforce that a privileged identity is dedicated to privileged duties: nothing in the service prevents the same account being used for ordinary work, and the container group has no notion of which human identity is 'privileged'. The separation is a directory and process control, not a property of the service. Note also that ACI has no local administrative account for the container group itself, so the only privileged identities are Entra principals holding Azure roles.",
+      "statement": "Azure Container Instances has no service-specific roles of its own; administration is governed by the generic Azure RBAC roles Owner, Contributor, Reader and the narrower Container Instances Contributor role, all assignable at subscription, resource group or individual container group scope. Azure RBAC and Microsoft Entra ID can support dedicated privileged identities: a separate account can be given Contributor or Container Instances Contributor on a resource group while the person's day-to-day account holds only Reader, and Privileged Identity Management can make the elevated assignment time-bound and approval-gated. However, nothing in ACI or Azure RBAC forces a person to hold two accounts or prevents a privileged assignment being granted to an ordinary account. The separation is a directory governance decision the organisation must design and enforce; the platform only provides the mechanisms. Note also that Contributor at subscription scope can grant itself further access, so scope choice matters as much as role choice.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Container Instances and Azure RBAC"
+          "title": "Azure Container Instances and Azure RBAC",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -148,17 +156,19 @@
       "control-id": "ism-1030",
       "uuid": "915b62cd-bee5-417a-b075-6219a787c939",
       "status": "not-supported",
-      "statement": "Azure Container Instances does not provide a network intrusion detection or prevention system, and Microsoft does not offer a native NIDS/NIPS that inspects ACI traffic immediately inside the outer firewall. ACI container groups can be placed in a virtual network with network security groups, and NSG flow logs can be enabled to record traffic, but flow logs are metadata only and do not perform signature or anomaly-based intrusion detection or generate alerts for traffic contravening firewall rules. Azure Firewall with IDPS is available as a separate service and can be deployed in a hub virtual network in front of ACI, but that is a customer-architected compensating measure rather than a capability of ACI, and it inspects traffic at the firewall rather than immediately inside it. There is no ACI-native mechanism to satisfy this control.",
+      "statement": "Azure Container Instances does not provide a network intrusion detection or prevention system positioned inside the outer firewall. ACI container groups are attached to a delegated subnet in a customer VNet (or to a private network via VNet injection), and traffic can be filtered with network security groups and forced through an Azure Firewall or third-party NVA using user-defined routes. Those are firewall and routing controls, not a NIDS/NIPS. Azure Firewall Premium offers IDPS, but it is a separate service that must be deployed and routed to; ACI itself generates no network-traffic alerts and has no inline inspection capability. There is no ACI-native mechanism to log or alert on traffic that contravenes firewall rules, so this control cannot be met by the service alone and requires a compensating network security appliance in the traffic path.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
           "rel": "reference",
-          "title": "Virtual network scenarios for Azure Container Instances"
+          "title": "Virtual network scenarios for ACI",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium IDPS"
+          "title": "Azure Firewall Premium features (IDPS)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -169,11 +179,13 @@
       "control-id": "ism-1139",
       "uuid": "54c6b741-330b-497e-9487-e6d41d2b4534",
       "status": "not-supported",
-      "statement": "Azure Container Instances exposes container ports directly and does not provide a configurable minimum TLS version for inbound connections to a container group. There is no ACI property equivalent to a minimumTlsVersion setting; whatever TLS version is negotiated is decided by the TLS server running inside the container image. ACI's own control-plane and management endpoints are Microsoft-managed and not customer-configurable. To enforce a latest-version TLS floor for a workload, the organisation must terminate TLS in a fronting service that does expose such a setting (Application Gateway, Azure Front Door, or API Management) or configure the application server in the image itself. ACI alone cannot satisfy this control.",
+      "statement": "Azure Container Instances does not expose a setting to select or enforce a minimum TLS version for its public ingress endpoint. The platform terminates TLS for container groups exposed with an IP address and DNS name label, but the TLS version negotiated is determined by the platform and is not customer-configurable. There is no documented option to require TLS 1.2 or 1.3 only, and no way to reject older protocol versions at the ACI ingress. Customers who need to enforce a minimum TLS version must front the container group with a service that does support this, such as Azure Application Gateway or Azure Front Door, or terminate TLS inside the container using a reverse proxy they control. ACI itself cannot satisfy this control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -184,17 +196,19 @@
       "control-id": "ism-1175",
       "uuid": "30ad8f28-ca4c-4068-a493-b15e989d3b8a",
       "status": "partial",
-      "statement": "ACI does not provide user accounts of its own; privileged access is through Entra ID identities holding roles such as Contributor or Owner on the container group, and those identities can be constrained by conditional access policies that block sign-in from non-approved networks or require compliant devices. That constrains the identity's access to the Azure control plane but does not stop the same identity from using the internet, email or web services elsewhere. Egress from the container group itself can be restricted with NSG outbound rules on the delegated subnet and by routing through Azure Firewall, which limits what the workload can reach. Preventing a privileged human account from browsing the internet is a function of the endpoint and identity controls (conditional access, Defender for Cloud Apps, endpoint firewall), not of ACI, so the service contributes only the workload-side egress restriction.",
+      "statement": "ACI itself has no concept of a privileged user account inside the workload beyond the container's own process identity, and it does not restrict what a container can reach on the internet. Egress restriction is achievable only by placing the container group in a VNet subnet with a user-defined route sending 0.0.0.0/0 to Azure Firewall or a network virtual appliance, then allowing only approved destinations. Without that, a VNet-delegated container group can reach the internet by default, and a non-VNet container group always can. There is no native egress deny, no built-in proxy and no per-identity egress policy in ACI. The control is therefore met only through the surrounding network design, and the effectiveness depends entirely on route and firewall rule maintenance.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
+          "title": "Deploy container instances into an Azure virtual network",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-firewall-deploy-portal",
           "rel": "reference",
-          "title": "Microsoft Entra conditional access overview"
+          "title": "Deploy and configure Azure Firewall",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -204,18 +218,14 @@
     {
       "control-id": "ism-1263",
       "uuid": "c0a11b28-6805-4659-95d3-872c127ed843",
-      "status": "partial",
-      "statement": "ACI defines no service-specific built-in roles of its own; administration is via the generic Owner, Contributor and Reader roles plus the shared Container Registry roles where images are pulled from ACR. There is no per-container-group administrative role, so unique privileged accounts for administering an individual container group would have to be created as separate Entra identities and granted Contributor scoped to that specific container group resource, rather than relying on a role the service provides. That pattern is supported by Azure RBAC resource scoping, but the service does not create, name or enforce per-application administrative accounts, and nothing stops an operator reusing one privileged identity across many container groups. Treat this as achievable by design convention only.",
+      "status": "not-applicable",
+      "statement": "This control concerns unique privileged accounts for administering individual server applications. Azure Container Instances is a serverless container execution service: the customer does not administer a server application instance, an operating system or a host. Container groups are created, started, stopped and deleted through the Azure control plane, and any process inside a container runs under the identity baked into the image or supplied at deployment. There is no per-application administrative account for ACI to issue or enforce. Administrative separation is expressed instead through Azure RBAC assignments scoped to individual container groups or resource groups, which is a control-plane construct rather than an application-level privileged account. The subject matter of the control therefore does not exist in this service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Container Instances and Azure RBAC"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
-          "rel": "reference",
-          "title": "Azure RBAC scope overview"
+          "title": "Azure Container Instances and Azure RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -226,11 +236,13 @@
       "control-id": "ism-1369",
       "uuid": "055a26c2-967f-41a7-b713-a8544a396517",
       "status": "not-supported",
-      "statement": "Azure Container Instances has no cipher suite configuration surface. It does not terminate customer TLS traffic on a configurable listener, so there is no ACI setting to restrict negotiated ciphers to AES-GCM or to any other suite. Cipher selection for traffic reaching a container group is made by the TLS implementation inside the container image, or by a fronting service if one is deployed. The platform's internal and management-plane connections are Microsoft-controlled and not exposed for customer configuration. Organisations needing a documented AES-GCM-only posture must implement it in the application or in a fronting gateway, and cannot rely on ACI to enforce it.",
+      "statement": "Azure Container Instances does not provide any customer-facing configuration for TLS cipher suites. The cipher suites used on the ACI ingress endpoint are chosen by the Azure platform and cannot be restricted to AES-GCM or any other specific suite. There is no documented policy, portal setting, CLI parameter or ARM property that allows a customer to constrain the cipher suites offered by the ACI-managed TLS endpoint. Where a customer terminates TLS inside the container using their own reverse proxy or web server, cipher suite selection becomes a function of that software and is outside ACI's control. ACI itself cannot support this control; a fronting service such as Application Gateway or Front Door, which does allow cipher suite policy, would be required.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -241,17 +253,19 @@
       "control-id": "ism-1385",
       "uuid": "fb1d76ce-0b82-4dd0-80cd-9d228ff5392e",
       "status": "partial",
-      "statement": "ACI has no dedicated administrative plane inside the container group: there is no RDP or SSH listener by default, and administration is performed through the Azure control plane (ARM, portal, CLI) and, if enabled, container exec. Container exec can be turned off by not granting the relevant role and by using Azure RBAC and Entra ID conditional access to restrict who can reach the control plane; Azure Bastion is not applicable to ACI because there is no virtual machine to connect to. Segregation of the administrative path from the internet is achieved by restricting the control plane with Entra ID sign-in restrictions, private access to the Azure Resource Manager endpoints via private endpoints for Azure Resource Manager, and by placing any management jump host in a separate management subnet. ACI itself does not provide a management network zone, so the segregation is inherited from the surrounding subscription and network design rather than enforced by the service.",
+      "statement": "ACI has no administrative plane inside the container: there is no host OS to log on to and no RDP or SSH listener unless the image itself runs one. Management is through the Azure Resource Manager control plane, which is protected by Entra ID, RBAC, conditional access and, optionally, a private endpoint for the ACI API. Container access for troubleshooting is normally done with az container exec, which traverses the ARM control plane rather than the network, so it does not require an inbound path. The gap is that ACI offers no jump-host or bastion capability of its own; if you need interactive shell access to a container over the network, or you run a bastion host as a container, segregation must come from Azure Bastion, a dedicated management subnet and NSG rules you design. ACI also cannot enforce that administrative traffic uses a separate path.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/private-endpoints-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-bastion/bastion-overview",
           "rel": "reference",
-          "title": "Use private endpoints for Azure Resource Manager"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-exec",
           "rel": "reference",
-          "title": "Execute a command in a running container instance"
+          "title": "Execute a command in a running container instance",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -262,17 +276,13 @@
       "control-id": "ism-1416",
       "uuid": "f1785888-bdf1-4454-a2e9-df2eb195b5b1",
       "status": "not-supported",
-      "statement": "ACI does not run a host-based software firewall on the container instance, and there is no agent or extension model to install one. The container group's network boundary is enforced by the platform and by network security groups attached to the delegated subnet, which are network-level packet filters rather than a firewall on the workload. Azure Firewall can be used in a hub VNet to inspect traffic leaving the container subnet, but that is a separate service and does not satisfy a requirement for a firewall on the server itself. If the control is read as requiring a host firewall on the container host, ACI cannot support it; the compensating measure is NSG rules on the delegated subnet plus forced tunnelling to Azure Firewall for egress inspection.",
+      "statement": "ACI does not provide a host-level software firewall. Container groups run on managed infrastructure with no exposed guest firewall, no Windows Defender Firewall or iptables policy that the platform manages for you, and no way to attach a per-container packet filter. Any firewall inside the container image is yours to build and maintain, and it is not a platform control. The nearest platform mechanisms are network security groups on the delegated subnet, which filter at the subnet boundary rather than on the workload, and Azure Firewall for egress. Neither is a software firewall on the server in the sense the control describes. If the requirement is a host-based filter on the container host, ACI cannot meet it; you would need to move to a service where you control the node, such as AKS with node-level policy, or accept subnet-level filtering as a compensating measure.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
-          "rel": "reference",
-          "title": "Azure Firewall overview"
+          "title": "ACI virtual network concepts",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -283,27 +293,25 @@
       "control-id": "ism-1431",
       "uuid": "9b260ba2-48ef-4b73-b510-59d44d1f56c4",
       "status": "partial",
-      "statement": "Azure Container Instances is a serverless container runtime with no inbound load balancer or public IP of its own that the customer controls; exposure comes from the container group's assigned IP/FQDN or from whatever fronts it. Microsoft publishes platform-level DDoS protection for Azure infrastructure and documents Azure DDoS Protection (Network Protection) as an optional, separately priced product, plus Azure Front Door and Application Gateway WAF for HTTP-layer filtering and rate limiting. Throttling of downstream dependencies is not native to ACI: you must front the workload with API Management (rate-limit and quota policies), Front Door rules, or cap concurrency and replica counts in the container group's restart and resource limits. Capacity, cost exposure, notification thresholds, service-shutdown thresholds, pre-agreed actions and upstream traffic-blocking arrangements are contractual and operational matters that must be negotiated with Microsoft and recorded in the shared responsibility agreement; the service documentation alone does not establish them.",
+      "statement": "Azure Container Instances is a serverless container runtime with no inbound load balancer, WAF or DDoS scrubbing of its own; a container group is reachable only via its public IP/FQDN or a private IP in a delegated subnet. Azure's platform-level DDoS protection applies to the virtual network and public IP infrastructure, and Azure DDoS Network Protection or IP Protection can be enabled at the VNet/public IP level, but ACI does not expose per-instance DDoS configuration. Capacity is bounded by the CPU/memory and restart policy you set, and there is no autoscaling in ACI, so throttling of downstream services must be built into the container (client-side limits, queues, retry/backoff) or fronted by API Management rate limits, Front Door, or an Application Gateway with WAF. Cost exposure from a flood is largely the per-second compute billing of long-running groups plus egress and any downstream consumption; Microsoft's shared responsibility and DDoS response support are documented, but the specific discussions on notification thresholds, service shutdown thresholds, pre-approved actions and upstream blocking arrangements are contractual matters to raise with Microsoft, not service features.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-sample-flexible-throttling",
           "rel": "reference",
-          "title": "API Management rate-limit and quota policies"
+          "title": "API Management rate limiting and quotas",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
           "rel": "reference",
-          "title": "Azure Container Instances container groups"
+          "title": "What is Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
-          "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -314,17 +322,19 @@
       "control-id": "ism-1436",
       "uuid": "4ab50fbc-c634-4c9c-b2c1-d817bb65b0a8",
       "status": "partial",
-      "statement": "ACI container groups are deployed into a customer-chosen virtual network subnet (or a delegated subnet) or given a public IP, and network security groups, private endpoints and separate subnets can be used to keep a critical container workload apart from internet-facing, higher-risk services. However, ACI provides no built-in traffic scrubbing, dedicated capacity reservation or isolation boundary of its own; segregation depends on the customer designing separate virtual networks, subnets, NSG rules and separate fronting services (Front Door, Application Gateway, API Management) per workload, and on placing the critical service behind private endpoints only. The service supports the design but does not enforce or guarantee it.",
+      "statement": "ACI supports network-level separation: container groups can be deployed into a delegated subnet of a virtual network, given a private IP only, and isolated with NSGs, Azure Firewall or a hub-and-spoke topology so that internet-facing, high-profile workloads sit in a different VNet or subnet from critical internal services. Container groups can also be placed behind Front Door, Application Gateway or API Management so that only the fronting service is publicly exposed. However, ACI provides no dedicated capacity reservation or tenant-level isolation guarantee beyond the underlying Azure infrastructure, and there is no built-in mechanism that automatically segregates a critical service from a more exposed one; the segregation is achieved by the network and fronting design you implement, and must be verified in the deployed environment.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
           "rel": "reference",
-          "title": "Virtual network scenarios for Azure Container Instances"
+          "title": "Virtual network scenarios for Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -335,17 +345,19 @@
       "control-id": "ism-1508",
       "uuid": "b184050f-43a3-42f2-ab82-530f8aa50798",
       "status": "partial",
-      "statement": "Privileged access to ACI container groups can be constrained with Azure RBAC: assign the Container Instance Contributor role only at the specific resource group or container group scope rather than at subscription level, and use custom roles that exclude privileged actions such as Microsoft.ContainerInstance/containerGroups/delete or the exec and attach operations. Privileged Identity Management can make these assignments eligible rather than permanent, requiring activation with justification, approval, MFA and a bounded duration, and access reviews can re-certify them. Azure Policy deny effects and deny assignments can prevent standing Owner or Contributor assignments from being created on ACI scopes. The gap is that ACI has no separate in-container privileged account model, and anyone holding the exec permission obtains a shell in the running container with the container's own privileges; that cannot be scoped by RBAC beyond allowing or denying the exec action itself.",
+      "statement": "Privileged access to container groups is limited through Azure RBAC combined with Privileged Identity Management. Container Instance Contributor and Owner at subscription or resource group scope are the privileged assignments; PIM can make them eligible rather than permanent, require approval, MFA, and a justification and ticket reference at activation, and cap activation duration and total active hours. Access reviews on those assignments and PIM alerts on out-of-band assignment creation give ongoing assurance. Scoping assignments to the resource group or single container group rather than the subscription reduces blast radius, and custom roles can drop actions such as delete or the ability to change the container image. Two limits matter: PIM eligibility applies to Entra ID role and Azure resource role assignments, not to the container's own runtime, and anyone holding Owner or User Access Administrator can grant themselves access, so those roles need the tightest PIM configuration. Nothing is enforced until the customer configures eligibility, approval and review settings.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Understand scope for Azure RBAC",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -355,18 +367,20 @@
     {
       "control-id": "ism-1509",
       "uuid": "cd298c1c-e40f-4549-9e50-1d0e9a2f1ea5",
-      "status": "partial",
-      "statement": "Privileged actions against a container group are Azure Resource Manager operations, and ARM writes an administrative event to the subscription's Activity Log for each one: creating, deleting, restarting or updating a container group, changing its tags, or altering role assignments on its scope. Those events can be routed with a diagnostic setting to a Log Analytics workspace, a storage account or an event hub, and Entra ID sign-in and audit logs for the privileged identities can be sent to the same workspace. The gap is that the Activity Log is a control-plane record only. ACI offers no data-plane audit trail: nothing records what a process inside a running container did, and container logs and events are application output, not privileged-access records. Central logging is therefore achievable for the control plane, but the customer must configure the diagnostic settings and the workspace, and must accept that in-container privileged activity is invisible to the platform.",
+      "status": "implemented",
+      "statement": "Every privileged action against a container group — create, update, delete, restart, and role assignment changes at the scope above it — is an Azure Resource Manager operation recorded in the subscription's Azure Activity Log, which captures the caller identity, operation, target resource, result and source IP. Activity Log entries can be routed to a Log Analytics workspace, a storage account, or an event hub via a diagnostic setting, and Entra ID sign-in and audit logs for the privileged identities can be sent to the same workspace. PIM activation events are also recorded in Entra ID audit logs. Centralisation is therefore a matter of configuring the diagnostic settings and workspace retention; the service itself does not push logs anywhere until that is done. Container-level stdout/stderr is separate and is not a privileged access record.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Monitor container instances with Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -376,18 +390,20 @@
     {
       "control-id": "ism-1511",
       "uuid": "e3838215-11b1-4104-a9f6-8c20df4670b3",
-      "status": "partial",
-      "statement": "ACI has no retention or scheduling concept of its own; retention is set on the backing stores. Azure Backup policies for Azure Files shares or disks attached to container groups define schedule and retention by daily, weekly, monthly and yearly rules, and multiple policies can be applied to match differing criticality. Blob immutability policies set the retention duration for configuration exports and image artefacts. Resource locks (CanNotDelete) on the container group, its resource group and dependent resources reduce accidental deletion but do not retain anything. The gap is that the container group definition and its runtime configuration are only retained to the extent the organisation keeps them in source control or an immutable store; ACI provides no versioning or retention of its own configuration.",
+      "status": "not-supported",
+      "statement": "Azure Container Instances does not perform backups of data, applications or settings, so it cannot retain anything in line with business criticality or continuity requirements. The service holds a container group definition (image reference, CPU and memory, environment variables, volume mounts, restart policy) but does not version, export or retain it. Retention and scheduling must be designed outside ACI: configuration definitions kept in source control and deployed through infrastructure as code, images retained in Azure Container Registry with retention and immutable tags, and mounted Azure Files shares protected by Azure Backup with a policy whose schedule and retention are set to the organisation's continuity requirements. None of that is a capability of ACI, and the service provides no compensating native mechanism.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
-          "rel": "reference",
-          "title": "Lock your Azure resources to protect them"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-files",
           "rel": "reference",
-          "title": "Back up Azure Files"
+          "title": "Back up Azure Files",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "rel": "reference",
+          "title": "What is Azure Container Instances?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -397,18 +413,20 @@
     {
       "control-id": "ism-1574",
       "uuid": "a91b4e15-412a-444f-a979-b114fbca7210",
-      "status": "not-supported",
-      "statement": "ACI has no portable data storage of its own to back up, migrate or export. Container group definitions can be exported as ARM templates or YAML, but that captures configuration only, not the data the workload processed, and any persistent data lives in attached Azure Files shares or other external stores whose portability is a property of those services. ACI offers no native backup, no snapshot, no export of container state, and no decommissioning data-extraction mechanism. Nothing in the ACI service documentation provides contractual language covering portable storage, backup, migration or decommissioning without data loss; that must be negotiated in the Microsoft agreement or the relevant online services terms, and for the data-bearing dependencies (Storage, Key Vault, Container Registry) the portability commitments come from those services. ACI configuration alone cannot satisfy this control, and the assessment should record the gap and point to the contract and to the backing data services.",
+      "status": "partial",
+      "statement": "Azure Container Instances itself stores no persistent customer data, so the portability question attaches to the artefacts around it: container images in Azure Container Registry or another registry, mounted Azure Files or other storage, and logs in Log Analytics. Images can be pulled out with standard OCI tooling, storage can be copied out with AzCopy or the data plane APIs, and Log Analytics data can be exported through the query and export APIs or continuous export, so migration and decommissioning without data loss are technically achievable. However, none of this is a contractual guarantee provided by the service: the ISM requirement is that portability and backup arrangements are documented in the contract with the provider, and that is a matter for the organisation's agreement with Microsoft and any reseller, not a setting in the container instance. The service offers no native backup or export feature of its own, and container group definitions must be re-created from templates or exported JSON. Treat this as a documentation and contracting task supported by, but not satisfied by, the platform.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/export-data-workspace",
           "rel": "reference",
-          "title": "Azure Container Instances overview"
+          "title": "Export data from a Log Analytics workspace",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-volume-azure-files",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-export-templates",
           "rel": "reference",
-          "title": "Mount an Azure file share in Azure Container Instances"
+          "title": "Export container group templates",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -419,17 +437,19 @@
       "control-id": "ism-1579",
       "uuid": "4e06e89b-f632-4e23-93b9-108268d939b9",
       "status": "partial",
-      "statement": "ACI itself has no autoscale rules: a container group has a fixed CPU and memory reservation and a fixed restart policy, and there is no native horizontal scaling of replicas. Elastic behaviour must come from an orchestrator in front of or instead of ACI — for example Azure Container Apps or AKS with the horizontal pod autoscaler and cluster autoscaler, or a customer-built loop that creates and deletes container groups from Azure Monitor metrics. The provider's documented dynamic scaling therefore exists in adjacent services, not in ACI, and the discussion and verification of provider scaling capability for capacity planning must be done against those services. Testing: run a load test against the front end while watching Azure Monitor metrics for CPU, memory and request rate, and confirm the scaling mechanism adds and removes capacity at the thresholds agreed in planning; record the observed scale-out latency and the ceiling imposed by regional vCPU quota for ACI.",
+      "statement": "ACI has no autoscale rules of its own. A container group runs at a fixed CPU and memory reservation and a fixed replica count; there is no metric-driven horizontal scaling, no scale-to-zero, and no scheduled scaling. The documented way to scale is external: use Azure Monitor metrics for the group (CPU and memory usage) as the trigger for an Azure Monitor autoscale rule on a host platform, or drive scaling from an orchestrator such as AKS virtual nodes or Container Apps, or from Logic Apps/Automation runbooks that create and delete container groups. Capacity is also constrained by regional vCPU quotas per subscription, so genuine demand spikes can be refused rather than absorbed unless quota headroom is pre-arranged. The provider's dynamic scaling capability therefore exists at the platform level, not in ACI, and must be discussed and verified as a customer-built mechanism.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-apps/scale-app",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
           "rel": "reference",
-          "title": "Scaling in Azure Container Apps"
+          "title": "Overview of autoscale in Microsoft Azure",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-gpu",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-quotas",
           "rel": "reference",
-          "title": "ACI container group resource requirements"
+          "title": "Quotas and limits for Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -440,17 +460,19 @@
       "control-id": "ism-1580",
       "uuid": "ec9be2b6-6cda-48f2-88e9-1928c9f4551c",
       "status": "partial",
-      "statement": "Azure Container Instances can be placed in a specific availability zone, and container groups can be spread across zones by deploying separate groups into different zones behind a load balancer or traffic manager. However, ACI has no native zone-redundant container group: a single container group is pinned to one zone (or to no zone, in which case placement is not guaranteed and zone failure can take it down). Automatic transition between zones is therefore not a property of the service; it must be built by the customer through multiple zonal deployments plus health-probed front-door routing, and the customer must accept that in-flight state is lost on failover. ACI also has no regional pairs or geo-replication of container groups. Testing: deploy identical groups into two or three zones, front them with a load balancer or Application Gateway with health probes, then simulate zone loss (scale to zero or delete one zonal group, or use Azure Chaos Studio fault injection) and confirm traffic shifts and recovery time meets the requirement.",
+      "statement": "Azure Container Instances offers no availability-zone placement option and no zone-redundant or geo-redundant replica feature. A container group is deployed into a single region and, in most regions, a single underlying fault domain; there is no documented setting that spreads replicas across zones or that fails a group over automatically between zones or paired regions. High availability has to be built by the customer: deploy independent container groups into multiple zones or regions behind a load balancer or Traffic Manager/Front Door, with health probes and a client-side or gateway failover path, and accept that each individual group is a single point of failure. Container groups also cannot be restarted or rescheduled automatically after host failure in the way an orchestrator does. For workloads needing automatic zone transition, AKS with zone-spread node pools or zone-redundant App Service is the appropriate service; ACI alone cannot satisfy this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-availability-zones",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-quotas",
           "rel": "reference",
-          "title": "Availability zones in Azure Container Instances"
+          "title": "Quotas and limits for Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-region-availability",
           "rel": "reference",
-          "title": "ACI resource availability by region"
+          "title": "Resource availability for Azure Container Instances by region",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -460,18 +482,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "cd31d71e-3bb6-4fc8-ad4a-076e76e2a26a",
-      "status": "partial",
-      "statement": "ACI emits platform metrics to Azure Monitor, including CPU usage, memory usage, network bytes in and out, and container group state events, and these can drive metric alerts and action groups. That gives continuous monitoring of the running containers' resource consumption and of container lifecycle events. What ACI does not provide natively is capacity headroom monitoring — there is no metric for remaining regional vCPU or memory quota, so approaching-quota conditions must be tracked separately through the subscription usage and quota APIs, and availability must be inferred from health probes or synthetic transactions rather than from a service-level availability metric. Testing: create metric alerts on CPU and memory thresholds and on container group restart or termination events, then deliberately drive a container to its limits and confirm alerts fire and route to the action group; separately poll the usage API and alert on quota consumption approaching the limit.",
+      "status": "implemented",
+      "statement": "ACI emits platform metrics to Azure Monitor with no agent required: CPU usage, memory usage, network bytes in and out, and container group state and restart events. These can be charted in metrics explorer, retained in Log Analytics through diagnostic settings, and used in Azure Monitor alert rules on thresholds or on the absence of data, with action groups for notification and automation. Resource health and activity log alerts cover platform-side availability events. This gives continuous near-real-time visibility of the capacity and availability of each container group. What it does not give is an aggregate service-level view across many groups or an automatic capacity forecast; those require customer-built workbooks, queries or dashboards. The monitoring mechanism itself is native and documented.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor metric alerts"
+          "title": "Overview of alerts in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
           "rel": "reference",
-          "title": "Monitor Azure Container Instances"
+          "title": "Monitor Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -482,17 +506,19 @@
       "control-id": "ism-1586",
       "uuid": "0617a28a-0c8a-4927-a3a0-c126cff4e71f",
       "status": "partial",
-      "statement": "ACI can emit container logs and events to Log Analytics through diagnostic settings, and Azure Firewall and network security group flow logs record allowed and denied connections, including destination addresses and, for application rules, FQDNs. Azure Storage diagnostic logs record access to storage accounts that containers read from or write to. Together these give a record of network-level imports and exports. What ACI cannot do is log the content or volume of data transferred by an application inside a container; that requires the application itself to log, or inspection at a proxy. Container logs are also only retained while the container group exists, so long-term retention depends on exporting to a Log Analytics workspace or storage account. There is no native data transfer log for the container group as a unit.",
+      "statement": "ACI can emit platform diagnostic logs for container group events and container console output to a Log Analytics workspace or storage account through diagnostic settings, and container stdout/stderr can be captured. These record what the workload chooses to write, not a record of data imports and exports. ACI has no native data transfer log: there is no flow log of container group egress, no record of bytes or destinations, and no audit of file transfers. Network security group flow logs and Azure Firewall logs, where egress is routed through them, provide the closest record of outbound connections, and storage account logging covers data written to or read from mounted Azure Files shares. Assembling a transfer record therefore requires the customer to combine these sources and to instrument the application itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-log-analytics",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Retrieve container logs and events from Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
           "rel": "reference",
-          "title": "Monitor container instances with Azure Monitor"
+          "title": "Monitor container instances with Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -503,22 +529,19 @@
       "control-id": "ism-1591",
       "uuid": "0acf9ff9-7100-4e9b-a524-08e95e646576",
       "status": "partial",
-      "statement": "For a suspected malicious insider or compromised account, the fastest levers are Entra ID: disable the account, revoke its refresh tokens, and remove its Azure RBAC role assignments on the container groups or their resource groups. Revoking refresh tokens stops new token issuance but does not invalidate an access token already in the client's hands, which stays usable for its remaining lifetime (typically up to about an hour for ARM). Conditional Access can block sign-in from the account immediately and is the closest thing to a same-day cut-off. On the data plane, rotating the Azure Container Registry admin credential or deleting registry tokens and scope maps stops image pulls by affected principals, and deleting the container group's managed identity federated credential stops it obtaining new tokens. There is no ACI-specific kill switch, no per-user session list to terminate, and no way to invalidate an in-flight ARM token. Rapid containment depends on the customer's incident runbook and on having break-glass access preserved.",
+      "statement": "For a suspected malicious user, the fastest documented levers are Entra ID account disablement and revocation of refresh tokens, plus removal of the Azure RBAC role assignment that grants control over the container group. Revoking refresh tokens stops new token issuance but does not invalidate an access token already in the user's hands, which stays usable against the ARM control plane until it expires. Container group secrets and registry credentials can be rotated to cut off the workload's own outbound access, and public network access can be disabled or a private endpoint enforced to remove data-plane reachability. Azure Policy deny assignments can prevent further deployment changes. There is no container-instance-specific kill switch that terminates a user's access to the service in one action, and stopping or deleting the container group affects the workload rather than the user's access, so containment relies on identity and network controls applied promptly.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-registry/container-registry-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Authenticate with Azure Container Registry"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
-          "rel": "reference",
-          "title": "Conditional Access overview"
+          "title": "Virtual network and private endpoint options for container groups",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -529,17 +552,19 @@
       "control-id": "ism-1610",
       "uuid": "1393a44b-aeed-4c20-a9ae-c069797b0747",
       "status": "partial",
-      "statement": "Azure Container Instances has no emergency-access mechanism of its own. Break-glass access to a container group is achieved through the Azure control plane: a dedicated Entra ID account with standing Owner or Contributor rights at the resource group or subscription scope, excluded from Conditional Access and PIM, holding a long, vaulted credential. Microsoft documents this pattern for Azure generally, and PIM supports emergency-access accounts that bypass approval and activation workflows. What the service cannot do is document or test the procedure for you: the runbook, the periodic exercise of using the account to restart or redeploy a container group, and the review after infrastructure change are customer processes. Note also that ACI has no interactive shell or remote login, so emergency access means control-plane operations and image redeployment, not console access to a running container. Treat the control as met only once the customer has written and rehearsed that procedure.",
+      "statement": "Azure Container Instances has no emergency-access mechanism of its own. Break-glass access to a container group is achieved through the Azure control plane: a dedicated Entra ID account with standing Owner or Contributor rights at the resource group or subscription scope, excluded from conditional access policies that could lock it out, with credentials held offline. Microsoft documents this pattern for Azure generally, and Privileged Identity Management can be configured so an emergency account is permanently eligible rather than permanently active, with activation logged. What the service cannot do is document or test the procedure for you: the runbook, the periodic exercise of activating the account and deploying or restarting a container group, and the re-test after infrastructure change are customer processes. Note also that ACI container groups are largely immutable — emergency access is mostly used to stop, delete or redeploy a group, not to log into a running container, since interactive exec is not a supported management path.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
           "rel": "reference",
-          "title": "What is Azure Container Instances?"
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -550,17 +575,19 @@
       "control-id": "ism-1649",
       "uuid": "baa03b9a-cddb-45b9-bf53-8a82e703c11d",
       "status": "partial",
-      "statement": "Just-in-time administration for ACI is achievable through Microsoft Entra Privileged Identity Management: make Container Instance Contributor, Contributor or a custom ACI administrator role eligible rather than active, require justification, approval and MFA at activation, set a short maximum activation duration, and pair it with access reviews and alerts on out-of-band assignment. Because ACI has no standing interactive administrative session of its own, the JIT boundary is the Azure control-plane role activation, and the exec or attach action into a running container is then available only for the activation window. PIM does not, however, mediate the container's own runtime: there is no session broker, no per-command approval and no time-boxed shell inside the container, so a user who activates the role can hold an exec session for as long as the container runs. Full JIT administration of the workload itself is not supported by ACI.",
+      "statement": "Just-in-time administration for container groups is delivered by PIM making Azure resource role assignments eligible and time-bound, with activation requiring MFA, justification, approval and a maximum duration, plus notifications when privileged roles are activated. This covers administrative actions on the container group through the control plane. It does not provide just-in-time access into a running container: Container Instances has no interactive shell or exec capability in the service itself, so there is no session-level JIT mechanism to enable, and any in-container administrative path would have to be built into the image and gated separately. PIM also does not apply to actions taken by the container's managed identity or by service principals, which are permanently authorised unless you rotate credentials or use workload identity federation. The control is therefore met for human administrative access to the Azure resource only, and only once eligibility, approval and duration settings are configured by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-managed-identity",
           "rel": "reference",
-          "title": "Steps to assign an Azure role"
+          "title": "Managed identities in Container Instances",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-activate",
           "rel": "reference",
-          "title": "What is Privileged Identity Management"
+          "title": "Activate PIM role assignments",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -571,12 +598,13 @@
       "control-id": "ism-1689",
       "uuid": "d7b89c5d-48ba-4cb1-9ccf-f5720b3f7fe6",
       "status": "not-applicable",
-      "statement": "This control concerns logging on to unprivileged operating environments with a privileged account. Azure Container Instances is a serverless container execution service: the customer does not operate, log on to, or administer an underlying operating environment. There is no host OS, no interactive logon path and no local administrator account exposed to the customer, so the scenario of a privileged account being used to log on to an unprivileged environment does not arise within ACI. The only customer-facing privileged access is control-plane role assignment in Entra ID, which is not an operating environment logon. Container-level access, where a customer execs into a running container, is governed by the Azure control plane and by the image's own user configuration, not by an OS logon model the service manages.",
+      "statement": "This control restricts where privileged accounts may log on, and presupposes operating environments with interactive logon that an administrator could reach. Azure Container Instances exposes no operating environment to the customer: there is no host, no remote shell and no interactive logon path into a container group. Containers are managed only through the Azure control plane and the ARM API, authenticated by Microsoft Entra ID tokens, so a privileged Azure account cannot be used to log on to an unprivileged operating environment within ACI because no such environment is presented. The nearest equivalent concern, restricting which networks and identities may reach the control plane, is addressed by Entra ID Conditional Access and by disabling local or key-based administrative paths, not by this control's logon restriction.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
           "rel": "reference",
-          "title": "What is Azure Container Instances?"
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -587,17 +615,19 @@
       "control-id": "ism-1707",
       "uuid": "e598cf82-556b-41d1-81dc-9983b8184ea1",
       "status": "partial",
-      "statement": "Where backups are held in Azure Backup vaults, the immutable vault setting can be locked so that even accounts with sufficient RBAC rights cannot shorten retention or delete recovery points, and the backup administrator role can be separated from other privileged roles through custom RBAC and Privileged Identity Management. For blob-held artefacts, time-based retention with a locked policy and legal holds resist deletion by any principal, including subscription owners. ACI has no backup-specific role of its own, so separation depends entirely on the RBAC design applied to the vault, storage account and resource group. The gap is that a subscription Owner or User Access Administrator can still alter role assignments and lock configuration unless the immutable vault lock is enabled and governance is enforced outside ACI.",
+      "statement": "ACI has no backup administrator role and no backup objects to protect, so the separation the control describes cannot be expressed within the service. What ACI does offer is Azure RBAC on the container group resource, which can restrict who may delete or modify it, and resource locks (CanNotDelete or ReadOnly) which block deletion even for privileged roles, though locks can be removed by anyone holding the Microsoft.Authorization/locks write permission. Where backups are held in Azure Backup, the Backup vault's immutable vault setting and the Recovery Services vault security settings can be locked so that even privileged users cannot remove them, and backup operations can be delegated to a dedicated backup administrator role. Meeting the control requires that separation to be built in those separate services; ACI contributes only resource-level access control and locks.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Lock your Azure resources to protect them from changes",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure Backup RBAC roles"
+          "title": "Azure RBAC roles for Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -607,18 +637,14 @@
     {
       "control-id": "ism-1735",
       "uuid": "99aeefaa-057a-4e0e-8689-71ec641d1511",
-      "status": "not-supported",
-      "statement": "ACI gives the customer no visibility of, or control over, the physical media that hosted a container group, so there is no customer-side mechanism to destroy media that could not be sanitised. Deleting a container group removes the resource and its ephemeral container storage, but the customer cannot confirm what happened to the underlying host storage and cannot direct its destruction. There is no ACI feature for media destruction, no certificate of destruction, and no purge or secure-erase option on the container group itself. Cryptographic erasure is not available at the ACI layer either: ACI does not support customer-managed keys for encrypting container group data, so a customer cannot delete a key to render ACI data unrecoverable. Key deletion in Key Vault only affects secrets the container reads at runtime, not the container group's own storage. Media destruction for this service sits with Microsoft's datacentre processes and must be addressed through contractual and assurance channels rather than ACI configuration.",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure Container Instances exposes no media to the customer: there is no disk, no volume and no removable storage that the customer owns, provisions or disposes of. Container group ephemeral storage is reclaimed by the platform when the group is deleted or stopped, and the customer has no visibility of or control over the physical devices behind it. Microsoft is responsible for end-of-life destruction of the hardware in its fleet. Because the customer never holds media in this service, there is nothing for them to destroy, and no container instance configuration setting bears on the control. Any customer-owned media used alongside the service, such as exported log archives or backup copies, falls outside this service and must be handled under the organisation's own media destruction process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
           "rel": "reference",
-          "title": "Azure Container Instances overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/data-encryption-at-rest",
-          "rel": "reference",
-          "title": "Azure data encryption at rest"
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -629,16 +655,19 @@
       "control-id": "ism-1781",
       "uuid": "3c161876-4ecc-41b0-a05f-e6de1021e6b6",
       "status": "partial",
-      "statement": "Azure Container Instances can be deployed into a customer virtual network, which lets the organisation control traffic between the container group and other resources using subnets, network security groups and private endpoints, and removes the need to expose a public IP. Traffic between ACI and Azure Storage or Azure Container Registry can be kept on private endpoints. However, ACI does not encrypt or authenticate traffic on the customer's behalf: it provides the network path, and whether that path carries encrypted traffic depends on the protocols the containerised application uses. There is no ACI feature that forces all egress or ingress to be encrypted. Organisations must therefore enforce encryption in the application, in sidecars, or in network virtual appliances and gateways, and use NSG rules and private endpoints to constrain where traffic can go.",
+      "statement": "Azure Container Instances can be deployed into an Azure virtual network, which allows the container group to communicate with other resources over private IP addresses and to be isolated from the public internet. Network security groups can be associated with the delegated subnet to restrict inbound and outbound flows, and private endpoints can be used for the Azure services the container group depends on, such as Key Vault and Storage, so that traffic to those services stays on the Microsoft backbone. However, ACI does not itself encrypt or authenticate traffic on the virtual network; encryption of data in transit between the container group and other resources depends on the protocols used by the application and by the dependent services. ACI provides no built-in mechanism to enforce that all network traffic is encrypted, and no service mesh or automatic mTLS capability. The control is therefore only partly supported by the service and requires customer design and application-level TLS.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-image-security",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
+          "rel": "reference",
+          "title": "Virtual network scenarios for Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
+          "title": "Deploy container instances into an Azure virtual network",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -649,17 +678,19 @@
       "control-id": "ism-1852",
       "uuid": "39416d5b-a6b4-408d-b245-c0ac999e8fb8",
       "status": "partial",
-      "statement": "Unprivileged access to ACI is supported through read-oriented built-in roles: Reader at a resource group or container group scope allows viewing configuration and status without changing anything, and custom roles can be defined that permit only specific read actions such as listing container groups or reading logs, while excluding exec, restart and delete. Scoping assignments to individual container groups rather than the subscription keeps the blast radius small, and Azure Policy can enforce that only approved role definitions are assigned on ACI resources. The limitation is that ACI exposes no application-level or data-level authorisation: once a user can read a container group they can see its environment variables and image configuration, and there is no mechanism to grant a user access to one application inside a container group but not another. Data access inside the workload must be handled by the application itself.",
+      "statement": "For unprivileged users, the Reader role at resource group or container group scope gives visibility of configuration, status and logs without the ability to start, stop, restart or delete. Container Instance Operator is a narrower built-in role limited to restart, start and stop, useful for operations staff who should not change images, environment variables or registry credentials. Custom roles can be defined to allow only read plus, for example, viewing container logs, and Azure Policy can restrict which roles may be assigned at which scope. The limitation is that Container Instances exposes no finer-grained data-plane authorisation: there is no per-container or per-command permission, and anyone who can read the container group can read its environment variables, which may include secrets unless those are moved to Key Vault references or managed identity. Access to the application running in the container is not governed by RBAC at all and must be controlled by the workload or by network restrictions.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-role-based-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-environment-variables",
           "rel": "reference",
-          "title": "Azure Container Instances and Azure RBAC"
+          "title": "Environment variables in Container Instances",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#container-instance-operator",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Container Instance Operator role",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -670,17 +701,19 @@
       "control-id": "ism-2124",
       "uuid": "3172cfe7-9361-4ee9-bae2-6d8664ece586",
       "status": "not-supported",
-      "statement": "ACI is a customer-deployed compute service, not a managed service in which a provider operates the workload on the customer's behalf, so there is no provider remote-access channel into the container group to restrict. Microsoft's own privileged access to the underlying platform is governed by Microsoft's engineering access controls and is not configurable by the customer through ACI. What the customer can control is who reaches the management plane and the running container: Azure RBAC on the container group, Azure Policy and resource locks, private IP addressing with no public IP, network security groups and user-defined routes on a delegated subnet, and disabling public image registry access. ACI does not offer a time-window or source-address allowlist for administrative access to the container itself, and there is no just-in-time access feature. Restricting provider access to approved tools, addresses and windows is therefore not something this service can support.",
+      "statement": "ACI is a customer-deployed compute service, not a service provider remote-access channel, so there is no provider-initiated access path into the customer's environment to restrict. Microsoft support and engineering access to customer subscriptions is governed by the customer's own approval workflows and just-in-time elevation in Microsoft's processes, not by anything configurable in ACI. What ACI does expose is the customer's own management surface: the container group's public IP address and exposed ports, and the ARM control plane. Restricting those to approved source addresses and time windows is only partly achievable. Private IP container groups in a delegated subnet remove public exposure entirely, and network security groups on the delegated subnet can restrict inbound sources, but ACI has no built-in IP allowlist on a public container group and no scheduling or time-window control over access. Time-bound access must be built by the customer, for example by creating and deleting groups or by conditional access on the management plane.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
           "rel": "reference",
-          "title": "Container groups in Azure Container Instances"
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Virtual network scenarios for Azure Container Instances"
+          "title": "Virtual network scenarios for Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -691,17 +724,19 @@
       "control-id": "ism-2125",
       "uuid": "6f840d63-191c-42c3-9313-00627336bce8",
       "status": "partial",
-      "statement": "Microsoft's own access to a customer's container groups is governed by customer lockout in Azure Lighthouse and by the just-in-time access approval workflow, which requires an explicit customer approval before a Microsoft engineer is granted access, and generates an audit record. Those records land in the customer's Activity Log and can be exported to a workspace the provider cannot write to or purge, which gives the independence the control asks for. Two limits matter. First, customer lockout covers Microsoft support access, not a third-party service provider you have engaged; for those, the equivalent is to require them to work through their own tenant identities under PIM so their actions appear in your logs, and to keep the log destination in a separate subscription with immutable retention. Second, ACI itself produces no data-plane telemetry, so a provider who is given credentials to a container's application endpoint, or who can read container logs, leaves no platform record. Timely analysis is a customer detection process built on those exported logs.",
+      "statement": "ACI does not give the customer an independent record of Microsoft support-engineer access. Microsoft's Customer Lock-Off for Azure, available with the Advanced support plans, requires an explicit customer approval before a Microsoft engineer can access customer data, and every approval and access session is recorded and made available to the customer through the Lockbox audit log, which can be exported. That is the closest fit, but it is a provider-side record surfaced to the customer rather than a log the customer collects independently, and it depends on the support plan tier. Separately, the customer's own Activity Log captures any access performed through the customer's own identities, and Defender for Cloud and Entra ID logs can be used to detect anomalies. Timely analysis is a customer responsibility: alerts on unusual role assignments, container group deletions or deployments from unexpected locations must be built in Azure Monitor or Sentinel.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/lighthouse/customer-lockout-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Understand customer lockout for Azure Lighthouse"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -712,17 +747,19 @@
       "control-id": "ism-2138",
       "uuid": "68fee545-38d3-4cdd-94a6-127b56320bcb",
       "status": "partial",
-      "statement": "Azure Container Instances does not create application registrations, service principals or OAuth consents in the customer tenant. The only identity it introduces is a system-assigned managed identity, which is a service principal in the tenant with no API permissions or delegated scopes and therefore no consent grant to review. The customer-facing surface that does involve consent is the Azure CLI, PowerShell and portal sign-in used to create and manage container groups, plus any user-assigned identities the customer attaches; those consents and their permissions are governed by Entra ID and the customer's own review process, not by ACI. ACI offers no inventory, expiry or revocation reporting for consents. The six-monthly review and revocation of unused applications and excessive permissions must be performed in Entra ID (enterprise applications, consent grants, permission reviews) and is outside what this service can support.",
+      "statement": "Azure Container Instances does not create application registrations, service principals or OAuth consents in the customer tenant, and it does not request delegated or application permissions on the customer's behalf. Container groups are created through the Azure Resource Manager control plane using the caller's own identity, so the consents in play are those of the deployment tooling and any user-assigned managed identities the customer attaches, not of ACI itself. Microsoft's own first-party service principal for ACI exists in Microsoft's tenant, not the customer's, and is not something the customer reviews or revokes. The periodic review of consents, unused applications and excessive permissions is therefore a customer governance process run against Entra ID and Azure RBAC; ACI supplies no inventory, expiry or review mechanism of its own. Microsoft does publish Entra sign-in and audit logs and Azure Activity Log records of container group operations that can feed such a review.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-managed-identity",
           "rel": "reference",
-          "title": "Managed identities in Azure Container Instances"
+          "title": "Managed identities in Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
           "rel": "reference",
-          "title": "Review and revoke application permissions in Entra ID"
+          "title": "Microsoft Entra audit logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -733,17 +770,25 @@
       "control-id": "ism-2143",
       "uuid": "e95b90cb-325a-423d-9701-c81f5dfd1c20",
       "status": "partial",
-      "statement": "ACI container groups can be given a system-assigned or user-assigned managed identity, and that identity is how a container obtains credentials for Key Vault, Storage, Azure Container Registry and other resources without embedding secrets in the image or environment variables. User-assigned identities are the practical route to per-environment separation: create one identity per environment, grant it only the access that environment needs, and attach it only to that environment's container groups. The limits are significant. ACI does not issue or rotate application-level credentials, so any credential your application itself uses (a database password, an API key, a third-party token) is outside the service's control and must be managed by you, ideally by having the container fetch it from Key Vault at run time via the managed identity. ACI also has no built-in secret store for container environment variables: secure-value environment variables are visible to anyone who can read the container group definition, so they are not a substitute for Key Vault. Nothing prevents the same identity or secret being reused across environments; that discipline is yours to enforce through RBAC and policy.",
+      "statement": "ACI supports system-assigned and user-assigned managed identities on a container group, so a workload can obtain its own Entra ID token instead of embedding static secrets, and each environment's container groups can be given distinct user-assigned identities with RBAC scoped only to that environment's resources. That covers the credential-per-workload part where the workload authenticates to Azure services. It does not cover credentials the container uses for non-Azure systems, nor image pull credentials: private registry access uses registry username and password held in the container group definition, and ACI has no native workload identity federation for arbitrary external systems. ACI also has no secret store of its own; environment variables and secure-value properties are visible to anyone with read access to the resource, so secrets must be pulled at runtime from Key Vault via the managed identity. The platform does not prevent the same identity or the same registry credential being reused across environments; that separation depends on how identities and registries are provisioned and governed.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-environment-variables",
           "rel": "reference",
-          "title": "Set environment variables in container instances"
+          "title": "Set environment variables in Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-managed-identity",
           "rel": "reference",
-          "title": "Use a managed identity with Azure Container Instances"
+          "title": "Use a managed identity with Azure Container Instances",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-using-azure-container-registry",
+          "rel": "reference",
+          "title": "Deploy to Azure Container Instances from Azure Container Registry",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -754,17 +799,19 @@
       "control-id": "ism-2146",
       "uuid": "216f6a24-f12f-4866-a7c8-8a2ce564b311",
       "status": "partial",
-      "statement": "ACI container groups can authenticate to other Azure resources using a system-assigned or user-assigned managed identity, so no static secret needs to be embedded in the container image or environment variables for that purpose. However, ACI has no native secret store: registry credentials for private images, environment variables and command-line arguments are supplied in the container group definition and are visible to anyone with read access to the resource, and they persist for the life of the group. There is no built-in rotation, expiry or revocation mechanism for those values, and no integration with Key Vault references as there is in other compute services. Revoking a managed identity's role assignments or deleting the identity does take effect, but any static credentials the customer places in the definition must be rotated and removed by the customer, and the group redeployed. The service therefore supports the control only where the customer designs out static credentials and manages their lifecycle externally.",
+      "statement": "ACI container groups can authenticate to other Azure resources using either a system-assigned or user-assigned managed identity, which removes the need to embed registry passwords, storage account keys or service principal secrets in the container image or environment variables. Where a managed identity is used, there is no static credential in the workload to revoke; access is withdrawn by deleting the identity or its role assignment. However, ACI also supports registry authentication with a username and password stored in the container group definition, and environment variables holding secrets, and it offers no secret store, rotation or expiry of its own. Deleting a container group removes those values, but nothing forces their removal while the group exists. Revocation of any static credentials that remain is a customer task, supported by Azure RBAC and Entra credential management rather than by ACI.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-managed-identity",
           "rel": "reference",
-          "title": "Managed identities in Azure Container Instances"
+          "title": "Managed identities in Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-using-azure-container-registry",
           "rel": "reference",
-          "title": "Authenticate to Azure Container Registry from ACI"
+          "title": "Authenticate to Azure Container Registry from ACI",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -775,22 +822,19 @@
       "control-id": "ism-2148",
       "uuid": "03a08e80-f380-4d22-ae04-7851559c9788",
       "status": "partial",
-      "statement": "Azure Container Instances itself holds no user sessions, refresh tokens or authentication artefacts to revoke; authentication to the control plane is handled by Microsoft Entra ID and to image sources by Azure Container Registry. Entra ID provides the revocation mechanisms: revoking refresh tokens on password reset or re-enrolment, the risk-based Conditional Access and Identity Protection signals that trigger revocation on high-risk sign-in, and continuous access evaluation for near-real-time response to account disablement or password change. The gap is that access tokens already issued for ARM are bearer tokens valid until expiry and are not revoked by these actions, so a compromised token can still manage container groups for its remaining lifetime. ACI has no per-container-group session management, no token revocation endpoint of its own, and no device-compliance concept, so device-compliance-driven revocation must be enforced by Conditional Access at the identity layer rather than by the service.",
+      "statement": "Azure Container Instances itself holds no user sessions or refresh tokens; authentication artefacts belong to Entra ID and to the credentials embedded in the container group. Entra ID supports revoking refresh tokens on password reset or re-enrolment, on suspected compromise, and on detected high-risk sign-in through risk-based conditional access or continuous access evaluation, and those revocations apply to sign-ins that reach the container group's control plane. The gap is that an ARM access token already issued continues to be accepted until it expires, so revocation is not immediate for the control plane. On the workload side, container group environment variables and image registry credentials are static secrets with no session concept: rotating them requires redeploying or restarting the container group, and there is no documented mechanism to revoke a token a running container has already obtained from an external identity provider. Device compliance signals can gate new sign-ins but do not reach into a running container.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
-          "rel": "reference",
-          "title": "Identity Protection risk detections"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
           "rel": "reference",
-          "title": "Continuous access evaluation"
+          "title": "Continuous access evaluation",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -801,17 +845,19 @@
       "control-id": "ism-2151",
       "uuid": "3fd90a33-d5ee-4dce-b4fa-6932c7dd3003",
       "status": "partial",
-      "statement": "Azure Container Instances has no native backup or snapshot feature, so immutability has to be applied to whatever store holds the recovered artefacts. Azure Backup can write container-hosted data only if the workload is a supported source (for example Azure Files shares mounted into the container group, or disks), and Backup vaults support immutable vault configuration with a retention window during which recovery points cannot be altered or removed. Azure Blob Storage supports time-based retention policies and legal holds that block modification and deletion for the configured period, which suits exported configuration and image artefacts. The gap is that ACI's own container group definition, environment variables and secrets have no immutable backup path; immutability only covers data you have placed in a supported store, and the retention period must be set explicitly on each vault or container.",
+      "statement": "Azure Container Instances has no native backup or immutability feature of its own; container groups are ephemeral compute with no built-in snapshot or retention mechanism. Immutability must be supplied by the storage layer that holds the recoverable artefacts. Azure Backup vaults support immutable vault configuration, and Recovery Services vaults support immutability with a lockable, irreversible state, both of which enforce retention that cannot be shortened or deleted. Azure Storage immutable blob containers with time-based or legal-hold policies can hold exported container configuration and image artefacts. The gap is that ACI itself cannot enforce immutability on anything it produces; the control is only met if the customer routes backups into one of these separate services and configures the policy, so the ACI service alone does not satisfy it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -822,17 +868,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "a70c8cfd-07f0-40a9-95bd-50b83b2a6468",
       "status": "partial",
-      "statement": "Azure Container Instances can emit platform and container logs through diagnostic settings to a Log Analytics workspace, storage account, or event hub, and Azure Monitor activity logs capture control-plane changes to container groups. Container stdout/stderr can be collected via Log Analytics container insights or the diagnostic settings for container groups, and Azure Policy and resource locks protect configuration. However, ACI is a serverless, single-container-group construct with no host operating system access, no agent installation, and no built-in log integrity mechanism; the customer must configure diagnostic settings per container group, choose a destination with immutability (for example a storage account with immutable blob policy or a workspace with retention and lock), and there is no native guarantee that logs are protected from deletion by a privileged operator. Central collection and retention are therefore achievable but depend on customer configuration and complementary services.",
+      "statement": "Azure Container Instances emits platform and control-plane activity through the Azure Resource Manager activity log, and container stdout/stderr can be routed to Log Analytics via diagnostic settings (ContainerInstanceLog_CL) or to storage/Event Hubs. Container group events (creation, restart, termination, image pull failures) are visible in the activity log and container events table. However, ACI is a serverless container runtime: there is no host operating system, agent, or file system the customer can instrument, so OS-level and in-container audit logging depends entirely on what the application writes to stdout/stderr. There is no built-in log integrity control beyond the immutability options of the destination (Log Analytics retention, storage immutable blobs, or a locked workspace). Central collection, tamper protection and retention are therefore achievable only by combining diagnostic settings with a separately configured, locked destination.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
           "rel": "reference",
-          "title": "Monitor Azure Container Instances"
+          "title": "Monitor Azure Container Instances",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/monitor-azure-container-instances-reference",
+          "rel": "reference",
+          "title": "Monitoring ACI data reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -843,17 +897,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "cec9834e-3eb5-4914-a3ad-cdbce63d5684",
       "status": "partial",
-      "statement": "Azure Container Instances emits control-plane activity to the Azure Activity Log and, when a diagnostic setting is configured, container logs and events to Log Analytics or an event hub. Microsoft Defender for Containers extends this to ACI by surfacing runtime and posture alerts in Defender for Cloud, and Sentinel analytics rules can correlate ACI activity with identity and network signals. What ACI does not provide is any native behavioural analysis of what runs inside the container: there is no agent-based runtime sensor, no process or file integrity monitoring, and no host-level telemetry, because the platform abstracts the underlying nodes. Detection of anomalous behaviour inside a container therefore depends on the image logging to stdout/stderr and on the customer forwarding and analysing that data. Timeliness is a function of the customer's alert routing and triage process, not of the service.",
+      "statement": "Azure Container Instances (ACI) is a serverless container runtime: the customer does not manage a host OS, and the platform exposes only a limited telemetry surface. ACI emits control-plane activity to the Azure Activity Log (container group create/update/delete, start/stop/restart, image pulls, exec and attach operations) and, when a Log Analytics workspace is attached to the container group, container stdout/stderr and platform events. Microsoft Defender for Containers can surface alerts for suspicious container behaviour, but its richer runtime detection (eBPF-based sensor, Kubernetes audit and node-level signals) is oriented at AKS; for ACI the coverage is narrower and depends on the diagnostic settings being enabled. Microsoft Sentinel can ingest Activity Log and ContainerInstanceLog_CL/ContainerEvent_CL and run analytics rules, but no ACI-specific analytics rule set is shipped as a first-class content pack, so detection logic is largely customer-authored. Entra ID Protection and Activity Log alert rules cover identity and control-plane events only. Nothing in ACI analyses application or in-container behaviour on the customer's behalf; that analysis must be built and staffed by the customer.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-log-analytics",
+          "rel": "reference",
+          "title": "Retrieve container logs and events from Azure Container Instances",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
           "rel": "reference",
-          "title": "Monitor Azure Container Instances"
+          "title": "Monitor Azure Container Instances",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-containers-introduction",
           "rel": "reference",
-          "title": "Microsoft Defender for Containers"
+          "title": "Microsoft Defender for Containers",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -865,17 +927,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "a2ee3886-974c-4c27-b6a7-d03c27b56fee",
       "status": "partial",
-      "statement": "ACI has no identity or credential surface of its own to baseline: containers run without a managed identity unless one is assigned, and registry pulls use the supplied registry credentials or the ACI-managed identity. Identity and credential access activity for ACI is therefore observed in Entra ID sign-in and audit logs (for managed identity token acquisition and Azure RBAC operations) and in the Activity Log for control-plane calls such as container group create, start, exec and delete. Those logs can be exported to Log Analytics and baselined with Sentinel or Defender for Cloud. Remote access baselining is limited: ACI offers exec into a running container through the control plane, which appears as an Activity Log operation, but there is no interactive shell session record, no session recording and no OS-level logon telemetry. Establishing a baseline is a customer analytics exercise; the service supplies the raw events only.",
+      "statement": "ACI has no native behavioural baselining. There is no per-container-group learned baseline of identity, credential or remote access activity, and no anomaly scoring for container workloads. What can be baselined is the control plane and the identity plane: the Activity Log records who created, started, stopped, restarted or exec'd into a container group and from where, and Entra ID sign-in and audit logs record the principal and token used. Customers can build baselines from those logs in Log Analytics or Sentinel (for example expected deploy principals, expected source IP ranges, expected image registries, expected exec frequency) and alert on deviation. Container-level baselining of process execution, network connections or file access is not available for ACI in the way the Defender for Containers sensor provides on AKS nodes; the customer would need to instrument the application itself. Remote access into a container via exec/attach is logged as a control-plane operation, which is the main lever for detecting unexpected interactive access.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-schema",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log event schema",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-using-azure-container-registry",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
           "rel": "reference",
-          "title": "ACI and Azure Container Registry authentication"
+          "title": "Monitor Azure Container Instances",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "rel": "reference",
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -886,17 +956,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "bc0efc7a-ec1d-4e1f-b694-5f903123eff2",
       "status": "partial",
-      "statement": "Detection content for ACI is largely inherited rather than ACI-specific. Defender for Containers supplies Microsoft-maintained detections that are updated as the threat landscape changes, and Sentinel provides analytics rule templates plus the ability to ingest threat intelligence indicators and match them against ACI-related log data. Neither is tuned to ACI internals, and there is no ACI-specific detection catalogue to evaluate. Effectiveness testing is therefore a customer responsibility: replaying or simulating suspicious control-plane and container log activity, reviewing alert fidelity, and refining custom Sentinel rules. Microsoft does not publish ACI-specific detection coverage metrics, so an organisation cannot validate coverage from vendor documentation alone and must build its own test regime.",
+      "statement": "ACI itself provides no detection-tuning or threat-intelligence capability. The evaluation loop has to be assembled from adjacent services: Defender for Cloud's regulatory compliance and secure score views, Defender for Containers alert tuning and suppression rules, Sentinel analytics rule health and incident metrics, and Sentinel threat intelligence connectors (TAXII, Microsoft Defender Threat Intelligence, vendor feeds) that can be joined to ACI Activity Log and container log data. Microsoft does not publish an ACI-specific detection content baseline or a documented threat-intelligence feed scoped to ACI, so measuring detection effectiveness for this service is a customer exercise: define expected detections, test them (for example by deliberately triggering exec, image pull from an unexpected registry, or container group deletion), and record results. Sector-specific intelligence relevant to Australian organisations must be sourced and mapped by the customer; the platform will ingest it but will not apply it to ACI on the customer's behalf.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-containers",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-suppression-rules",
           "rel": "reference",
-          "title": "Container alerts in Defender for Cloud"
+          "title": "Suppress alerts from Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
           "rel": "reference",
-          "title": "Threat intelligence integration in Microsoft Sentinel"
+          "title": "Connect threat intelligence to Microsoft Sentinel",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/health-audit",
+          "rel": "reference",
+          "title": "Audit and health monitoring of analytics rules in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -907,16 +985,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "71e7dff7-8439-4560-a070-4de768d067a2",
       "status": "partial",
-      "statement": "Azure Container Instances encrypts container group data at rest with platform-managed keys by default, and customer-managed keys can be supplied via a Key Vault key (including keys held in Managed HSM) for the container group's stored data. In transit, ACI accepts HTTPS traffic on its public IP or behind an application gateway, and the platform supports TLS 1.2 as a minimum. However, ACI does not itself enforce a minimum TLS version or cipher suite on inbound traffic to a container group's exposed ports; the container image's own server configuration determines what is negotiated. There is no ACI-level setting to require ASD-approved algorithms, so the encryption-in-transit half of this principle depends on the workload and on fronting services such as Application Gateway or Front Door. Treat the at-rest half as supported and the in-transit half as customer-configured.",
+      "statement": "Azure Container Instances encrypts container group data at rest by default using platform-managed keys, and supports customer-managed keys via a customer-managed key stored in Azure Key Vault (including keys backed by Managed HSM) for container groups deployed in a virtual network. Encryption in transit is available: ACI supports HTTPS ingress with TLS termination at the platform, and traffic between ACI and dependent Azure services can use TLS. However, ACI does not offer a configurable minimum TLS version or cipher suite selection on its ingress, and it does not provide a documented mechanism to enforce encryption for all internal traffic between containers or to sidecars. The organisation must therefore rely on the application to enforce TLS and on network controls to restrict exposure. The service supports the control in part; full satisfaction requires customer configuration and application-level controls.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
+          "rel": "reference",
+          "title": "Container groups in Azure Container Instances",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-encrypt-data",
           "rel": "reference",
-          "title": "Encrypt deployment data for Azure Container Instances"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
-          "rel": "reference"
+          "title": "Encrypt deployment data for Azure Container Instances",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -927,17 +1008,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "1bb091fd-f971-499a-8138-b83d7241e9ad",
       "status": "partial",
-      "statement": "Azure Container Instances can be placed in a delegated subnet of a customer virtual network, so container group traffic to other networks is subject to network security groups, user-defined routes and Azure Firewall. Egress can be forced through a firewall by routing 0.0.0.0/0 to a virtual appliance, and Azure Firewall supports FQDN and application rules for outbound HTTP/S and non-HTTP protocols. However, ACI offers no native egress filtering of its own: without a delegated VNet and a routing appliance, a container group with a public IP communicates directly with the internet. There is also no in-service inspection of traffic between containers in the same group, and no support for service endpoints or private endpoints on the container group itself. Inspection and verification therefore depend on customer-built network controls around the service, not on ACI capabilities.",
+      "statement": "Azure Container Instances can be placed in a delegated subnet of a customer virtual network, so container group traffic to other networks is subject to the customer's own routing and filtering rather than the shared public path. Network security groups on that subnet can restrict outbound destinations by address, port and protocol, and user-defined routes can force egress through an Azure Firewall or network virtual appliance for inspection. However, ACI offers no native egress policy of its own: there is no per-container-group firewall, no built-in allow-list, and no way to inspect traffic inside the container group. ACI also does not support private endpoints as an inbound mechanism for the container group itself, so the control depends entirely on the surrounding virtual network design and on the customer maintaining NSG rules and routes. Without that design, a container group with a public IP can reach any internet destination.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
+          "rel": "reference",
+          "title": "Virtual network scenarios and resources for Azure Container Instances",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-hybrid-ps",
-          "rel": "reference",
-          "title": "Azure Firewall outbound traffic control"
+          "title": "Deploy container instances into an Azure virtual network",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -947,18 +1030,14 @@
     {
       "control-id": "ism-principle-pro-10",
       "uuid": "e28418a9-f48a-46cf-b5b1-152985692f88",
-      "status": "partial",
-      "statement": "ACI itself provides no backup engine, no scheduled protection and no restore capability for a container group. Recovery of the service depends on treating the container group as code: the ARM/Bicep/Terraform definition, image references and configuration held in source control can be redeployed to recreate the group, and Azure Backup can protect attached Azure Files shares or disks with scheduled policies and restore testing. Validation of restoration is a customer process — ACI offers no built-in restore verification, and redeployment testing must be performed by the organisation. Resource locks prevent accidental deletion but are not a backup. The gap is that in-place state, ephemeral container file systems and any data written inside the container are not recoverable by any native ACI mechanism.",
+      "status": "not-supported",
+      "statement": "Azure Container Instances provides no backup capability. There is no agent, no snapshot, no point-in-time restore and no documented backup extension for container groups. Container instances are stateless by design; any state lives in mounted Azure Files shares, environment variables, or external data stores, and ACI does not back up any of these. Recovery of a deleted container group depends entirely on redeploying from an external definition such as an ARM or Bicep template, a container image in a registry, and separately protected storage. Restoration validation is therefore a customer process outside the service. Because the service offers no mechanism and no compensating native measure, this control cannot be met by ACI itself.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
-          "rel": "reference",
-          "title": "Lock your Azure resources to protect them"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
           "rel": "reference",
-          "title": "Azure Container Instances overview"
+          "title": "What is Azure Container Instances?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -969,17 +1048,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "b9ee6fe7-6496-41ab-9fe5-7998b07ee5fb",
       "status": "partial",
-      "statement": "Azure RBAC is the authorisation plane for Azure Container Instances: every management operation on a container group (create, read, delete, restart, exec, fetch logs) is gated by a role assignment at a management group, subscription, resource group or individual container group scope, and assignments inherit downward. Built-in roles such as Container Instance Contributor, Reader and Contributor can be combined with narrower custom roles whose allowed actions are limited to specific Microsoft.ContainerInstance operations, and deny assignments and Azure Policy can block privileged operations regardless of role. This gives a documented mechanism for least privilege over the control plane. It does not, however, govern what runs inside the container: ACI has no in-container identity or authorisation model, so access to applications and data inside the container is the customer's responsibility. Treat the control as partly met by RBAC plus a customer-built process for workload-level access.",
+      "statement": "Azure Container Instances has no service-specific authorisation model of its own; every action on a container group is an Azure Resource Manager operation, so least privilege is expressed through Azure RBAC role assignments scoped to a management group, subscription, resource group or the individual container group. Built-in roles such as Container Instance Contributor, Reader and the narrower Container Instance Operator (restart/start/stop only) let you separate read, lifecycle and full-management duties, and custom role definitions can be written against the Microsoft.ContainerInstance resource provider actions to remove anything not needed. Azure Policy can deny or audit assignments that are broader than an agreed baseline. The gap is that RBAC governs control-plane access to the container group object, not what a person can do inside a running container: there is no in-container identity or authorisation layer, so access to the workload itself must be handled by the application or by network controls. Least privilege is therefore achievable at the platform layer only, and requires customer design of role assignments and custom roles.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-role-based-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-orchestrator-relationship",
           "rel": "reference",
-          "title": "Azure Container Instances and Azure RBAC"
+          "title": "Container Instances and Azure resource management",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure RBAC overview"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -990,17 +1077,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "3f6ef8c2-fbf1-4419-b512-a1260728573b",
       "status": "partial",
-      "statement": "Azure Container Instances can be placed in a delegated subnet of a customer virtual network, which gives the container group a private address and lets you apply network security groups to that subnet and to any peered or gateway-connected networks. Subnet delegation to Microsoft.ContainerInstance/containerGroups is required, and the container group must be created with the VNet integration settings at deployment time; moving an existing public container group into a VNet is not supported. NSG rules can restrict inbound to specific source prefixes and ports and restrict outbound to approved destinations, and VNet flow logs or NSG flow logs can record permitted and denied traffic. However, ACI has no private endpoint or Private Link resource of its own, so the service cannot be reached privately from outside the VNet except through a private IP inside the delegated subnet; there is no public-network-access toggle to disable, and no built-in zone model beyond what the VNet and NSGs provide. Segmentation therefore depends on customer network design, not on ACI configuration alone.",
+      "statement": "Azure Container Instances can be deployed into a delegated subnet of a customer virtual network, which lets you place container groups in zones you define and control east-west traffic with network security groups on that subnet and on peered or gateway subnets. Outbound traffic can be forced through a firewall appliance or Azure Firewall via user-defined routes. However, ACI has no native inbound filtering of its own: a container group in a VNet still exposes any published port to whatever can reach the subnet, and there is no per-container ingress policy, no WAF and no flow logging inside ACI. Segmentation and monitoring therefore depend on NSG rules, Azure Firewall policy and NSG flow logs you build around the service. Container groups that are not VNet-delegated receive a public IP with no way to restrict source addresses, so those must be avoided for anything sensitive.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
+          "rel": "reference",
+          "title": "Virtual network scenarios and resources for ACI",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Deploy container instances into an Azure virtual network"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
-          "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Deploy container instances into an Azure virtual network",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1010,7 +1099,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Container Instances (ACI) is a serverless container runtime, so most ISM obligations land on the consumer, not the service. Relevant ACSC ISM control areas include: cryptographic fundamentals (ISM-0459/0460/0471 etc. — ACI offers no native encryption configuration; you rely on platform disk encryption and must protect data in transit yourself), access control and privileged access (ISM-1503, 1507, 1508 — ACI has no built-in identity; you must front it with Entra ID, managed identity and private networking), event logging and monitoring (ISM-0580, 0582, 1225 — ACI emits limited platform logs; you must ship container logs to Log Analytics), and network hardening (ISM-1181, 0520 — private IP/ VNet injection and NSGs are consumer-configured). ACI cannot itself satisfy these; it only provides the building blocks.",
+      "summary": "Azure Container Instances (ACI) is a serverless container runtime, so the applicable Australian controls cluster around governance, data handling, access, logging and supply chain. Key sources: ACSC ISM (container and virtualisation hardening, event logging, cryptography, outsourcing), ASD Essential Eight (patch applications, restrict admin privileges, application control), Privacy Act 1988 APP 8/11 (cross-border disclosure, security of personal information), APRA CPS 234 (information security capability, incident notification), and SOCI Act critical infrastructure obligations. ACI's own capabilities support some of these (managed identity, private networking, diagnostic logs, image provenance via ACR), but many controls depend on the surrounding platform configuration and cannot be evidenced by the service alone.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1018,19 +1107,19 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/",
           "rel": "reference",
-          "title": "Azure Container Instances overview"
+          "title": "Azure Container Instances documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-government/azure-secure-isolation-guidance",
           "rel": "reference",
-          "title": "ACI virtual network deployment"
+          "title": "Azure isolation guidance"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Container Instances (ACI) is a serverless container runtime: you supply an image and ACI schedules a container group onto Microsoft-managed hosts, billing per second, with no cluster or node management. Key features include container groups (co-scheduled containers sharing a network namespace, storage and lifecycle), Linux and Windows containers, public or private (VNet-injected) IP with optional DNS name label, mounted Azure Files shares, environment variables and secure-value parameters, managed identity, exec/attach, restart policies, and confidential container groups on AMD SEV-SNP hardware. It is commonly paired with Azure Container Registry, Azure Files, Log Analytics and Azure Monitor, virtual networks, Key Vault, managed identities, and CI/CD tooling such as GitHub Actions or Azure Pipelines; ACI is often used as a burst or task runner alongside AKS. Security rests on private networking, registry authentication, least-privilege identities, image provenance, and logging.",
+      "summary": "Azure Container Instances (ACI) is a serverless container runtime: you supply an image and ACI schedules and runs it without managing hosts, clusters or orchestrators. Key features include fast start-up, per-second billing, Linux and Windows containers, container groups (co-located containers sharing a network namespace, storage and lifecycle), public or private IP exposure, mounted Azure Files shares, environment variables and secure-value parameters, managed identity, and execution of commands inside running containers. It is commonly paired with Azure Container Registry, virtual networks, Azure Files, Log Analytics and Azure Monitor, Key Vault, managed identities, and CI/CD tooling. Security relies on private networking and delegated subnets, network security groups, image provenance controls, least-privilege registry and identity permissions, secret handling via Key Vault, and logging. ACI lacks a built-in WAF, host-level patching control and native mTLS, so those must be layered on or accepted as gaps.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/",
@@ -1038,14 +1127,9 @@
           "title": "Azure Container Instances documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
-          "rel": "reference",
-          "title": "Container groups in Azure Container Instances"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
           "rel": "reference",
-          "title": "Virtual network scenarios for ACI"
+          "title": "Virtual network concepts for ACI"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-using-azure-container-registry",
@@ -1058,19 +1142,14 @@
           "title": "Managed identities in ACI"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-confidential-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-exec",
           "rel": "reference",
-          "title": "Confidential container groups"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-image-security",
-          "rel": "reference",
-          "title": "Security considerations for ACI"
+          "title": "Exec into running containers"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Container Instances is covered by the Azure SLA for Container Instances, which commits to availability of the service for container groups that are deployed and running, with a monthly uptime percentage target and service credits as the sole remedy. That SLA addresses availability of the compute service only. It says nothing about your data, your container images, your state, or your recovery objectives. ACI is stateless by design: container groups are ephemeral, and any state must live in an external store such as Azure Files, a database or a queue. Consequently there is no service-level RPO for ACI itself; your RPO is whatever your external state store provides. RTO is likewise yours to design, since ACI offers no built-in cross-region failover, replication or backup. Microsoft's documented resilience guidance is to deploy container groups into multiple regions or availability zones where supported and to keep images in a replicated registry such as Azure Container Registry with geo-replication. Treat the SLA as an availability commitment for the platform, not as evidence of disaster recovery capability, and record the gap explicitly in your assessment.",
+      "summary": "Azure Container Instances is covered by the Azure SLA for Container Instances, which commits to availability of the service for container groups that are deployed and running, with a monthly uptime percentage target and service credits where it is missed. That SLA addresses availability of the compute service only. It says nothing about your data, your container images, your state, or your recovery objectives. ACI is stateless by design: container groups are ephemeral, and any state must live in an external store such as Azure Files, a database or a queue. Consequently there is no service-level RTO or RPO for ACI itself; recovery time depends on how quickly you can redeploy a container group, and recovery point depends entirely on the durability and replication of the backing store you chose. Disaster recovery is a customer architecture responsibility: you must decide on regional redundancy, image registry replication, and redeployment automation. The SLA also excludes downtime caused by your own configuration, image pull failures, or platform maintenance that is announced. Treat the SLA as one input to availability design, not as evidence that a deployed workload meets an ISM availability or backup control.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1085,47 +1164,62 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-region-availability",
           "rel": "reference",
-          "title": "ACI resource availability by region"
+          "title": "ACI region availability"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-service-by-region",
           "rel": "reference",
-          "title": "Azure availability zones overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/container-registry/container-registry-geo-replication",
-          "rel": "reference",
-          "title": "Geo-replication in Azure Container Registry"
+          "title": "Azure service availability by region"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Container Instances bills per second for allocated vCPU and memory while a container group exists, so the main cost lever is deleting the group rather than \"deallocating\" it — ACI has no stop/deallocate state like a VM. Options: delete container groups when idle (scripted or via Logic Apps/Automation), redeploy from an image or IaC template on demand; right-size CPU/memory requests, since you pay for the reservation, not actual use; use spot container groups for interruptible batch work at reduced rates; choose the consumption model over dedicated/confidential SKUs where appropriate; and apply budgets, cost alerts and tagging for visibility. Security implications: deletion destroys ephemeral state and logs unless shipped to Log Analytics or a storage account first; spot groups can be evicted at short notice, so avoid them for workloads needing availability; right-sizing too aggressively can cause throttling or OOM kills; and automation identities used to tear down groups need tightly scoped RBAC and protected credentials. ACI cannot itself enforce cost controls — budgets and policies are Azure-wide features.",
+      "summary": "ACI is billed per-second for vCPU and memory while a container group is running, so the main cost lever is stopping work rather than resizing it. Deleting the container group is the only true \"deallocate\" — there is no stopped-but-retained state, so state must live outside the group (Azure Files, database, queue). Scale down by reducing vCPU/memory requests, splitting workloads into smaller groups, or moving steady-state workloads to Container Apps or AKS where scale-to-zero and committed savings exist. Use budgets and cost alerts, spot/low-priority where offered, and short image retention. Security implications: deletion removes ephemeral forensic evidence and logs unless diagnostics are centralised; aggressive scale-to-zero can break availability and audit continuity; cost-saving automation identities need least privilege and their own logging.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview",
           "rel": "reference",
-          "title": "Container groups in Azure Container Instances"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-spot-containers-overview",
-          "rel": "reference",
-          "title": "Spot containers in Azure Container Instances"
+          "title": "Azure Container Instances overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-quotas",
           "rel": "reference",
-          "title": "Quotas and limits for Azure Container Instances"
+          "title": "ACI quotas and limits"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
+          "rel": "reference",
+          "title": "Container groups in ACI"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-restart-policy",
+          "rel": "reference",
+          "title": "ACI restart policies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-monitor",
+          "rel": "reference",
+          "title": "Monitor ACI with Azure Monitor"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
           "rel": "reference",
-          "title": "Create and manage Azure budgets"
+          "title": "Create and manage budgets"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/container-apps/scale-app",
+          "rel": "reference",
+          "title": "Scaling in Azure Container Apps (scale to zero)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/aks/spot-node-pool",
+          "rel": "reference",
+          "title": "AKS spot node pools"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Container Instances offers limited performance tuning: choose container group size (CPU/memory per container, up to the regional limits), pick GPU-enabled SKUs for compute-heavy workloads, select a region close to data and consumers, use faster Azure Files or emptyDir/SSD-backed ephemeral storage, co-locate containers in one group for localhost networking, and scale out with multiple groups behind a load balancer or via AKS virtual nodes. Image pull time can be cut with smaller images and registry proximity. Security implications: larger SKUs widen blast radius, GPU and privileged options reduce isolation, public IP exposure and shared group networking weaken segmentation, and ephemeral storage is not encrypted at rest by you. ACI has no autoscaling or in-place vertical scaling, so throughput gains come from design choices, not runtime tuning.",
+      "summary": "ACI performance is tuned mainly at deployment: pick CPU/memory per container group (and GPU SKUs where offered), choose the right OS/region, use private image caching or ACR with geo-replication to cut pull time, keep images small, and scale out with multiple container groups rather than resizing. ACI has no autoscaling or host-level tuning. Security implications: larger SKUs widen blast radius and cost; ACR pull via managed identity avoids stored credentials; private networking (VNet injection) and private endpoints reduce exposure but add latency; avoid privileged containers and host-level access when chasing throughput.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-resource-and-quota-limits",
@@ -1135,27 +1229,22 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-gpu",
           "rel": "reference",
-          "title": "GPU container instances"
+          "title": "ACI GPU container groups"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-container-groups",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-using-azure-container-registry",
           "rel": "reference",
-          "title": "Container groups in ACI"
+          "title": "Deploy from Azure Container Registry with managed identity"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-volume-emptydir",
+          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-vnet",
           "rel": "reference",
-          "title": "Mount an emptyDir volume"
+          "title": "Virtual network deployment for ACI"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-volume-azure-files",
+          "href": "https://learn.microsoft.com/en-us/azure/container-registry/container-registry-geo-replication",
           "rel": "reference",
-          "title": "Mount Azure Files volume in ACI"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-virtual-network-concepts",
-          "rel": "reference",
-          "title": "Virtual network scenarios for ACI"
+          "title": "ACR geo-replication"
         }
       ]
     }

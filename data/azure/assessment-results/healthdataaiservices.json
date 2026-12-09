@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T22:05:04Z",
+    "generated": "2026-12-09T12:42:53Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "b6218ff7-3057-49e8-86c6-990dcad4d496",
       "status": "partial",
-      "statement": "The service terminates TLS at its own front end and does not expose a customer-configurable gateway through which its internal traffic passes, so there is no native setting to decrypt and inspect traffic inside the service. Inspection is achievable only at the customer's network edge: Azure Firewall Premium with TLS inspection enabled (a key vault-held intermediate CA, and the client trusting that CA) can decrypt and inspect traffic that the customer routes through the firewall, including egress from workloads that call the service and, where forced tunnelling is configured, the service's own outbound calls to AI endpoints. Traffic that stays on the Azure backbone between the service and its dependencies is not visible to that firewall. Because the decryption point is external to the service and coverage depends entirely on routing, this is partial rather than implemented.",
+      "statement": "Azure Health Data AI Services does not itself terminate or decrypt TLS for inspection; it presents TLS endpoints and, when private endpoints are used, traffic is TLS to the private IP. Decryption and inspection of that TLS is performed by Azure Firewall Premium, which supports TLS inspection with a customer-supplied CA certificate in Key Vault, applied through a firewall policy rule collection. For this to cover health data flows, egress from the workspace subnet must be forced through the firewall (user-defined route to the firewall private IP, or secured virtual hub), and the firewall must be able to see the traffic. Two limits apply: TLS inspection only works on traffic the firewall routes, so it does not inspect traffic that stays within the VNet via private endpoints and service endpoints; and the service's own managed-identity calls to backing storage may bypass customer routing. So the capability exists in the platform but coverage of all health data flows is not automatic.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features#tls-inspection",
           "rel": "reference",
-          "title": "Azure Firewall Premium features including TLS inspection"
+          "title": "Azure Firewall Premium TLS inspection",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/network-access",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-endpoints",
           "rel": "reference",
-          "title": "Azure Health Data Services network access"
+          "title": "Azure Health Data Services private endpoints",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,17 +46,25 @@
       "control-id": "ism-0348",
       "uuid": "0ec0712a-f19d-4821-af93-47277d51be83",
       "status": "partial",
-      "statement": "Azure Health Data AI Services (the FHIR, DICOM and MedTech services plus the de-identification and analytics components) does not expose media sanitisation as a customer-facing capability, because customers never handle the underlying storage media. What the service does offer is a set of data-level deletion and retention controls that a sanitisation procedure can be built around: soft delete with a configurable retention window for FHIR and DICOM instances, purge protection to stop premature hard deletion, and the ability to hard-delete individual resources or whole service instances. Deletion activity is recorded in the service's diagnostic logs and in Azure Activity Log, which can be routed to a Log Analytics workspace, storage account or event hub for retention and review. Cryptographic erasure is available indirectly: where data is encrypted with a customer-managed key in Key Vault, revoking or deleting the key renders the ciphertext unreadable. The written procedure, its approval, and the evidence that it was followed remain the organisation's responsibility; the service supplies mechanisms, not a documented sanitisation process.",
+      "statement": "Azure Health Data AI Services (the FHIR, DICOM and MedTech services plus the de-identification and analytics components) does not itself hold a media sanitisation process. What it does provide is a set of documented deletion primitives that a customer's sanitisation procedure can be built on: soft delete with a configurable retention window for FHIR and DICOM data, purge protection to stop premature hard deletion, explicit purge operations that permanently remove soft-deleted records, and customer-managed keys in Key Vault whose revocation or deletion renders remaining ciphertext unreadable (cryptographic erasure). Deletion and purge events are recorded in the service's diagnostic logs and can be routed to a Log Analytics workspace, storage account or event hub for retention and review. The gap is that the ISM expects a documented, maintained sanitisation process covering all media and storage tiers; the service supplies mechanisms and audit evidence only. The organisation must write the procedure, define retention and verification steps, and cover backups, caches and any exported data held outside the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/customer-managed-keys",
           "rel": "reference",
-          "title": "Customer-managed keys for Azure Health Data Services"
+          "title": "Customer-managed keys for the FHIR service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-data-deletion",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/enable-diagnostic-logging",
           "rel": "reference",
-          "title": "Delete FHIR data in Azure Health Data Services"
+          "title": "Enable diagnostic logging in the FHIR service",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-soft-delete",
+          "rel": "reference",
+          "title": "Soft delete in Azure API for FHIR / FHIR service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -65,22 +75,25 @@
       "control-id": "ism-0400",
       "uuid": "b9c64e72-2424-4173-ad92-e3cd5db35459",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a set of managed workspace services (workspaces, DICOM, FHIR, MedTech, de-identification, model and pipeline components) that inherit the tenant, subscription, resource group and virtual network boundaries of the Azure platform rather than providing an environment-segregation feature of their own. Separation of development, test, staging and production is therefore achieved by placing each environment in its own subscription (ideally under separate management groups with distinct policy and RBAC assignments), its own resource group, and its own virtual network with private endpoints, so that workspaces, storage accounts and compute cannot be reached across environments. Limits: nothing in the service enforces that these boundaries exist or that a workspace is labelled as non-production; a workspace in a shared subscription can still be granted cross-environment role assignments, and data-plane access via shared private endpoints or shared storage accounts will defeat the separation. The organisation must design and police the boundary itself, including subscription vending, Azure Policy and access reviews.",
+      "statement": "Azure Health Data AI Services is a set of managed services (FHIR service, DICOM service, MedTech service, de-identification service, health data AI models) delivered through Azure Health Data Services workspaces. The services themselves have no built-in notion of dev/test/staging/production tiers and no native environment separation. Segregation is achieved entirely through the Azure resource hierarchy and identity plane: separate subscriptions per environment (the strongest boundary, giving distinct resource providers, quotas, policy assignments and billing), management groups to apply differing Azure Policy and RBAC at scale, separate resource groups and workspaces so FHIR/DICOM data stores and their backing storage and databases are never co-located, and separate virtual networks with private endpoints so network paths do not cross environments. These are documented Azure platform options, not features of the health data services. Limits: resource groups are an organisational and RBAC boundary only, not a data boundary, and a principal with subscription-level rights can read across them; management groups inherit downward and cannot restrict a subscription that is deliberately excluded; private endpoints isolate traffic but do not prevent a misconfigured client in one environment from being granted access to another environment's workspace. Nothing in the service enforces that a production workspace is not referenced by a development workload, so the separation depends on deployment discipline, policy guardrails and CI/CD design that the customer must build and operate.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org",
           "rel": "reference",
-          "title": "Azure landing zone resource organisation"
+          "title": "Resource organisation design area",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
           "rel": "reference",
-          "title": "Azure Health Data Services overview"
+          "title": "Configure private link for FHIR",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Azure Health Data Services documentation"
+          "title": "What is Azure Health Data Services",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +104,23 @@
       "control-id": "ism-0430",
       "uuid": "ee0a9508-cd82-46f2-8da5-0d058133110d",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a managed platform (workspace, DICOM, FHIR, MedTech, de-identification and analytics services) whose data-plane access is governed by Microsoft Entra ID and Azure RBAC, so removing a user's role assignment or disabling their account takes effect for new token requests within minutes. However, the service itself offers no per-user session inventory or forced sign-out, and no way to suspend an individual user's access independent of Entra ID. Service-wide interruption options exist but are blunt: disabling public network access or restricting the firewall to no permitted ranges blocks all callers, not one user; regenerating workspace or storage keys invalidates shared credentials rather than a person's access; Azure Policy deny effects prevent new or changed resources but do not remove existing access. None of these is a substitute for identity-level revocation, which must be performed in Entra ID and, for data-plane tokens already issued, is bounded by token lifetime.",
+      "statement": "Azure Health Data AI Services is a managed platform (FHIR, DICOM, MedTech, de-identification and workspace services) whose data-plane access is governed by Microsoft Entra ID role assignments and, for some services, local keys. Removing a user's legitimate access is done by deleting their Entra role assignment (for example FHIR Data Contributor or DICOM Data Owner) or by removing them from the security group that holds it; this takes effect on the next token acquisition, not on tokens already issued. Disabling the account in Entra ID blocks new sign-ins immediately. There is no service-level 'suspend this user' switch, and no per-user session list to terminate. Where a service is configured for local authentication (shared keys, SAS tokens), removing a person's access requires rotating or regenerating those secrets, which affects every consumer of the key rather than one user. The service itself does not track whether a user still has a business need; that determination and the joiner/mover/leaver process sit with the customer.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/authentication-authorization",
+          "rel": "reference",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Configure Azure RBAC for Azure Health Data Services"
+          "title": "Configure Azure RBAC for FHIR service",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-configure-private-link",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Configure private endpoints and network access for Health Data Services"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -112,16 +131,18 @@
       "control-id": "ism-0445",
       "uuid": "91f62a4c-7fbc-4445-ad4a-33957b267544",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a managed platform made up of workspace, DICOM, FHIR, MedTech and de-identification components, and it defines no roles of its own; access is granted through Azure RBAC built-in roles such as Owner, Contributor, Reader, plus data-plane roles like FHIR Data Contributor, DICOM Data Owner and Health Data Services Workspace Data Owner. Nothing in the service forces a person to hold a separate privileged identity: a single Entra ID account can be given Owner at subscription scope and used for everyday work. The separation depends on the customer's identity governance, using separate accounts or Privileged Identity Management activation, and on keeping privileged role assignments narrow rather than at subscription scope. The service supports the pattern but does not enforce it.",
+      "statement": "Azure Health Data AI Services is a managed platform made up of workspace, DICOM, FHIR, MedTech and de-identification components, and it defines no roles of its own; access is granted through Azure RBAC built-in roles such as Owner, Contributor, Reader, plus data-plane roles like FHIR Data Contributor, DICOM Data Owner and Health Data Services Workspace Data Owner. Azure does not create or enforce a separate privileged identity for a person: the same Entra ID account can hold both privileged and ordinary roles. The organisation can achieve the intent by issuing dedicated privileged accounts and assigning the service's roles only to those accounts, but that separation is a customer identity-governance process, not a service capability. Nothing in the service prevents a privileged account from also being used for routine work.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Configure Azure RBAC for Azure Health Data Services"
+          "title": "Configure Azure RBAC for Azure Health Data Services",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference"
+          "rel": "reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -131,13 +152,14 @@
     {
       "control-id": "ism-1030",
       "uuid": "cb15b138-124e-464e-8f1e-50a2b623fca4",
-      "status": "not-applicable",
-      "statement": "Azure Health Data AI Services is a managed application platform exposed through HTTPS API endpoints; it does not present a gateway or perimeter firewall that the customer configures with a ruleset, so there is no position immediately inside an outermost firewall at which to place a network intrusion detection or prevention system. The service does offer private endpoints and network access restrictions, and Azure Firewall or a third-party NVA can be deployed in the customer's own virtual network to inspect traffic to private endpoints, but that is a customer network architecture decision outside the service. The service itself neither hosts nor configures a NIDS or NIPS, and no equivalent inline inspection of API payloads is provided.",
+      "status": "not-supported",
+      "statement": "Azure Health Data AI Services is a managed application platform and does not expose a network segment where a customer-deployed network intrusion detection or prevention system could sit immediately inside an outer firewall for a gateway. Inbound protection is provided by Azure's shared edge infrastructure and, optionally, by Azure Firewall or a partner NVA in a hub virtual network with private endpoints or service tags restricting access to the workspace. Those options can log and alert on traffic that breaches configured rules, but they are separate services the customer must deploy and operate, and the service itself offers no NIDS/NIPS capability or placement point. The control as written cannot be satisfied by this service alone.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/network-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/network-access",
           "rel": "reference",
-          "title": "Configure network access control for Azure Health Data Services"
+          "title": "Configure network access for health data services",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -148,16 +170,13 @@
       "control-id": "ism-1139",
       "uuid": "aea637a2-4b89-45f2-8870-955af1fa6925",
       "status": "partial",
-      "statement": "The Health Data Services data plane endpoints (FHIR, DICOM, MedTech) accept only HTTPS and the workspace resources expose a minimum TLS version property that can be set to 1.2, which is the highest floor Microsoft documents for these services; TLS 1.3 is not offered as a selectable minimum on the health data endpoints. Azure AI services components in the same solution generally enforce TLS 1.2 as a floor and do not let the customer raise it to 1.3. So the customer can ensure the latest version the service supports is used, but cannot require TLS 1.3 across the whole service, and the setting must be applied per resource rather than being on by default for every component. That leaves a residual gap against a requirement to use only the newest TLS version available.",
+      "statement": "The Health Data AI Services endpoints accept TLS 1.2 and above; TLS 1.0 and 1.1 are not supported for the service front ends. However, the platform does not expose a per-service setting that pins connections to TLS 1.3 only. The minimum TLS version is governed at the platform level and, where the service is fronted by Azure Front Door or Application Gateway, at that edge resource. So the service can support a latest-version posture only in the sense that it refuses obsolete versions; it cannot be configured to require TLS 1.3 exclusively, and the customer cannot select the negotiated version. Treat this as partial: the service removes the worst options but does not give the control point needed to mandate only the newest version.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-services-tls",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-api-for-fhir#configure-tls-version",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-health-data-services/security-baseline",
           "rel": "reference",
-          "title": "Configure TLS version for Azure Health Data Services"
+          "title": "Azure Health Data Services security baseline",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -168,17 +187,19 @@
       "control-id": "ism-1175",
       "uuid": "f3a58b7a-e079-44a4-99af-53960a231685",
       "status": "partial",
-      "statement": "Azure Health Data AI Services does not itself mediate privileged users' general internet, email or web access, so it cannot enforce this restriction on its own. What it does offer is a way to remove the need for privileged users to reach the service over the internet: with public network access disabled and a private endpoint in place, administrators and applications reach the workspace only from inside the virtual network. Combined with Azure Firewall egress rules and NSGs on the client subnets, and with administrative sessions brokered through Azure Bastion, an organisation can keep privileged accounts off the public internet while still managing the service. The enforcement point is the customer's network and identity configuration, not the health data service, so the control is only partly addressed by this service.",
+      "statement": "The service does not police what privileged accounts do elsewhere on the network, so preventing administrators from reaching the internet, email and web services is a customer-side control. What Azure provides around this service is the ability to remove the paths: place administrative jump hosts in a subnet with a network security group that denies outbound internet, apply a user-defined route sending all egress to Azure Firewall with a policy that allows only approved destinations, and reach the service only through a private endpoint from that subnet so no public endpoint is needed. Azure Bastion then provides administrative access without exposing the jump host publicly. Identity-side restrictions such as conditional access and privileged identity management limit which accounts can sign in to the workspace. None of this is enforced by the service itself, and the service cannot detect or block an administrator using a separate internet-connected device, so the control is only partly supportable and depends on customer network and identity configuration.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
           "rel": "reference",
-          "title": "What is Azure Firewall?"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
-          "rel": "reference",
-          "title": "Configure private endpoints for Azure Health Data Services"
+          "title": "What is Azure Firewall?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -189,15 +210,17 @@
       "control-id": "ism-1263",
       "uuid": "40e6df71-1320-4abf-8f54-85cdb594ad5f",
       "status": "partial",
-      "statement": "The service does not define per-instance administrative accounts. Administrative authority over a workspace, FHIR service, DICOM service or MedTech service comes from Azure RBAC role assignments on the resource or its parents, so a single privileged Entra ID identity can administer many service instances at once, and subscription-scope Owner or Contributor reaches every instance in the subscription. The provider does document service-specific data roles (FHIR Data Contributor, FHIR Data Exporter, DICOM Data Owner, DICOM Data Reader, Health Data Services Workspace Data Owner/Contributor) that can be scoped to an individual resource, which lets a customer give distinct identities per service. Achieving unique accounts per server application is therefore a design choice in role assignment and identity lifecycle, not a capability the service supplies or enforces.",
+      "statement": "The service does not host individual server applications that a customer administers; the FHIR, DICOM and MedTech services are provider-operated. Administrative authority is expressed as Azure RBAC role assignments on the workspace and its child resources, and the provider defines data-plane roles (for example FHIR Data Contributor, FHIR Data Exporter, DICOM Data Owner, DICOM Data Reader, MedTech service roles) that can be scoped narrowly to a single workspace or service instance. That narrow scoping lets an organisation give each application or workspace its own distinct administrative identity, but the service neither requires nor enforces one account per application. Achieving unique privileged accounts per application depends on the customer's role-assignment and identity lifecycle practice.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
-          "rel": "reference"
+          "rel": "reference",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/health-data-services/authentication-authorization",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "rel": "reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -208,16 +231,13 @@
       "control-id": "ism-1369",
       "uuid": "26d1f0b0-1569-436f-ac09-819b9987b643",
       "status": "partial",
-      "statement": "Cipher suite negotiation for inbound TLS to the Health Data Services and Azure AI services endpoints is controlled by the Azure front-end platform, not by the customer. Microsoft documents that its TLS endpoints prefer AEAD suites including AES-GCM (for example the ECDHE_RSA_AES_128_GCM_SHA256 and AES_256_GCM variants) and that these are used for modern clients, but there is no per-resource setting in Health Data Services or Azure AI services to restrict the accepted list to AES-GCM only, and no way to remove CBC-mode suites from the negotiation for these PaaS endpoints. Customers who need a pinned AES-GCM-only cipher list must terminate TLS in front of the service themselves, for example on an Application Gateway or Front Door with a restrictive TLS policy, and forward to the service. Because the guarantee depends on a customer-built front end rather than the service's own configuration, this is partial.",
+      "statement": "The service's TLS endpoints negotiate AEAD cipher suites, and the AES-GCM suites are among those offered on the front ends. Cipher suite selection is not customer-configurable on the Health Data AI Services endpoints themselves; the offered set is determined by the platform and by any edge service (Front Door, Application Gateway) placed in front. A customer can restrict suites at the edge, but cannot guarantee that every connection to the origin uses AES-GCM specifically, and cannot exclude non-GCM AEAD suites such as ChaCha20-Poly1305 if the platform offers them. The service therefore supports AES-GCM in practice but does not provide a control that enforces it end to end.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-ssl-policy-overview",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-health-data-services/security-baseline",
           "rel": "reference",
-          "title": "Azure encryption overview - TLS cipher suites"
+          "title": "Azure Health Data Services security baseline",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -228,17 +248,19 @@
       "control-id": "ism-1385",
       "uuid": "a8cf2716-dcdf-4f1d-8437-ca859d796ee1",
       "status": "partial",
-      "statement": "Azure Health Data AI Services has no administrative plane of its own that the customer operates; management is through the Azure control plane (portal, ARM, CLI), which is a Microsoft-operated service. Segregation of administrative access is therefore achieved with other Azure services rather than by the health data service: restrict the workspace's control-plane access with Entra ID role assignments and, where needed, a deny-by-default posture, and reach any jump hosts or build agents used to administer the configuration through Azure Bastion from a dedicated management subnet rather than over the internet. The service itself cannot enforce that administrators come from a segregated network, and Bastion does not apply to portal or CLI access made directly from a workstation, so this is only partly supported by the service and depends on customer network design.",
+      "statement": "The service itself has no administrative plane exposed to the customer beyond the Azure control plane, so the relevant question is how administrators reach the workspace and its data. Azure Bastion provides browser or native-client RDP/SSH into jump hosts inside a dedicated management subnet without giving those hosts public IP addresses, and that subnet can be isolated with network security groups and routes so it has no path to the internet or to general workloads. Administrative access to the service's data plane can then be brokered through that jump host or through a private endpoint reachable only from the management zone, with Azure AD privileged identity management and conditional access restricting who may use it. The service does not itself provide a segregated administrative network or a bastion capability; it depends entirely on the customer deploying Bastion, the management subnet and the private endpoint topology correctly, and on keeping the service's public network access disabled so administrators cannot bypass the management path.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
           "rel": "reference",
-          "title": "What is Azure Health Data Services"
+          "title": "Configure private link for Azure Health Data Services",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -249,12 +271,13 @@
       "control-id": "ism-1416",
       "uuid": "39250293-48c4-4fd5-81d5-1bf5207dfb82",
       "status": "not-applicable",
-      "statement": "This control concerns host-based firewalling on workstations and servers. Azure Health Data AI Services is a fully managed platform offering: the customer is not given operating system access, cannot install agents or host firewall rules, and does not administer the servers that run the service. There are no customer-managed workstations or servers in scope of this service, so the requirement has no subject matter here. Host firewalling for any jump hosts, build agents or application servers the customer runs alongside the service is a matter for those IaaS or on-premises systems, not for this service.",
+      "statement": "This control concerns host-based firewalling on workstations and servers. Azure Health Data AI Services is a managed platform offering: the customer is not given operating system access, cannot install agents or host firewall rules, and there are no customer-managed servers within the service to protect. The equivalent restriction of inbound and outbound connections is achieved at the network layer instead, through private endpoints, disabled public network access, network security groups on the endpoint subnet and Azure Firewall for egress. Those measures are assessed under the network segmentation control. For any jump hosts or build agents the customer runs alongside the service, host firewalling is a customer responsibility on those virtual machines, not a capability of this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/network-access-control",
           "rel": "reference",
-          "title": "What is Azure Health Data Services"
+          "title": "Network access control for Azure Health Data Services",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -265,27 +288,25 @@
       "control-id": "ism-1431",
       "uuid": "6683e669-251a-4f65-bc8b-ccd9da5d9840",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a managed platform (workspaces, DICOM, FHIR, MedTech, de-identification and analytics services) whose compute and storage sit in Microsoft-managed subscriptions, so the customer cannot throttle the underlying backend directly. Throttling is achieved at the customer-controlled edge: Azure API Management policies (rate-limit, rate-limit-by-key, quota, and backend circuit-breaker/load-balancing pools) in front of the FHIR, DICOM and MedTech endpoints, plus Front Door rate limiting, and service-side limits such as FHIR capacity/instance autoscale bounds and DICOM service scale settings. DDoS Protection Standard/Network on the virtual network and Front Door's always-on edge absorb volumetric attacks. However, the ISM discussion items (cost exposure, notification thresholds, shutdown thresholds, pre-approved actions, upstream blocking arrangements) are contractual and operational matters that no service feature satisfies; they must be agreed with Microsoft through the account team and support plan, and documented by the organisation.",
+      "statement": "Azure Health Data AI Services is a managed platform (workspaces, DICOM, FHIR, MedTech, de-identification and analytics services) whose data plane runs on Microsoft-managed infrastructure, so the provider's own capacity and upstream scrubbing are largely opaque to the customer. Microsoft documents platform-level DDoS protection for Azure services and publishes Azure DDoS Protection Standard, which gives per-virtual-network/public-IP tuning, attack telemetry, alerts and rapid-response support, but these apply to customer-owned endpoints, not to the managed service's internal front ends. Throttling of downstream dependencies is available through API Management rate-limit and quota policies, Front Door rate limiting and WAF, and service-side autoscale limits on the compute and storage components you own. Cost exposure from attack-driven consumption (for example FHIR or DICOM request volume, storage egress, analytics compute) is not capped by the service itself; budget alerts and quotas must be configured by the customer. The discussion items in this control are contractual and operational, so they must be settled with Microsoft through the support agreement and a documented incident runbook rather than by any service setting.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-sample-flexible-throttling",
+          "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-access-restriction-policies",
           "rel": "reference",
-          "title": "Advanced request throttling with Azure API Management"
+          "title": "API Management rate-limit and quota policies",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/",
           "rel": "reference",
-          "title": "Azure Front Door overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-service-resource-limits",
-          "rel": "reference",
-          "title": "FHIR service resource limits"
+          "title": "Azure Health Data Services documentation",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -296,22 +317,19 @@
       "control-id": "ism-1436",
       "uuid": "e24d7ae9-6a70-4518-87cf-323bb6b91b9e",
       "status": "partial",
-      "statement": "Azure Health Data AI Services instances are deployed into a dedicated resource group and workspace, and each FHIR, DICOM and MedTech service has its own endpoint and managed identity, so a critical instance can be placed in its own subscription, virtual network and private endpoint with no shared ingress with internet-facing or higher-risk workloads. Front Door and API Management can front the critical instance separately from other services, and network security groups and private link keep traffic off the public path. What the service does not provide is any enforced separation: isolation depends entirely on how the customer designs subscriptions, networks and front-door profiles, and the shared Microsoft-managed control plane and regional capacity remain common to all instances. Segregation is therefore achievable by design but must be built and verified by the organisation.",
+      "statement": "The service does not itself segregate critical workloads from internet-facing or higher-risk ones; separation is achieved by how you deploy it. Each Azure Health Data Services workspace is a distinct resource with its own endpoint, managed identity and role assignments, and workspaces can be placed in separate subscriptions, resource groups and virtual networks, with private endpoints and private DNS zones so that a critical FHIR or DICOM instance is not reachable from the public internet. Front Door and API Management can front the more exposed instances with WAF and rate limits while critical instances sit behind private link only. What the service cannot do is enforce that separation for you: there is no built-in tenant or network boundary between workspaces beyond what Azure resource, subscription and networking constructs provide, and shared platform components remain common to all instances. The segregation therefore depends on customer architecture and must be evidenced by design documentation and network configuration review.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-network-segmentation",
-          "rel": "reference",
-          "title": "Network segmentation design"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
           "rel": "reference",
-          "title": "Configure private link for healthcare APIs"
+          "title": "Configure private endpoints for Health Data Services",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Azure Health Data Services overview"
+          "title": "Azure Health Data Services overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -322,17 +340,19 @@
       "control-id": "ism-1508",
       "uuid": "3c70fd67-cba2-4cdf-9b3f-6452f23928a5",
       "status": "partial",
-      "statement": "Privileged access to Azure Health Data AI Services resources is expressed through Azure RBAC role assignments. Owner, Contributor and the workspace-level administrative roles can be scoped narrowly (resource group or individual workspace/service) rather than at subscription level, and custom roles can be defined to exclude actions such as role assignment writes or delete operations. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, justification, ticket reference, MFA on activation, and a bounded activation duration. The service does not itself distinguish privileged from unprivileged access or enforce a maximum privilege level; the restriction depends on how the organisation configures role definitions, scopes and PIM policies. Note also that some data-plane roles (for example FHIR Data Contributor) are highly privileged over patient data and should be treated as privileged in PIM policy design.",
+      "statement": "Privileged access to a Health Data AI Services workspace is expressed through Azure RBAC roles such as Owner, Contributor, Health Data Services Workspace Contributor and the DICOM/FHIR data owner roles, which can be assigned at the narrowest viable scope (a single workspace or FHIR service rather than the subscription) and constrained with conditions and deny assignments. Custom roles let an organisation strip actions such as role assignment write or workspace deletion from an otherwise broad role. However, the service does not itself distinguish privileged from unprivileged identities or cap the number of owners; it relies on the customer to define role definitions, assign at minimal scope, and review standing assignments. Where the requirement is that privileged access be time-bound, that is delivered by PIM rather than by the service, so this control is only partly satisfied by the service's own capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-rbac-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Azure Health Data Services RBAC overview"
+          "title": "Azure Health Data Services overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Steps to assign an Azure role",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -343,22 +363,24 @@
       "control-id": "ism-1509",
       "uuid": "d5007540-0f1d-4ecd-aef0-6ccd047f013f",
       "status": "partial",
-      "statement": "Privileged actions on Azure Health Data AI Services are Azure Resource Manager control-plane operations (role assignments, workspace creation and configuration, key and identity changes, diagnostic settings) and are recorded in the Azure Activity Log, which can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings. Entra ID role and PIM activations, including emergency account sign-ins, are recorded in Entra ID audit and sign-in logs, which require separate diagnostic configuration to export. Data-plane access to FHIR and DICOM endpoints is logged through the service's own diagnostic settings (audit and request logs) rather than the Activity Log. The service does not itself centralise these streams: the organisation must configure each diagnostic setting and forward to a central destination. Nothing is logged by default beyond the platform's short-retention Activity Log, so central logging is a configuration obligation, not an inherent property.",
+      "statement": "Privileged operations on Azure Health Data AI Services — role assignments, workspace and service configuration changes, key and identity changes, and data-plane role use — are recorded in the Azure Activity Log and, when diagnostic settings are configured, in Entra ID sign-in and audit logs and resource logs. These can be routed to a Log Analytics workspace, a storage account, or an event hub, and analysed with Microsoft Sentinel or another SIEM. The service does not itself centralise or retain these events: the customer must create the diagnostic settings, choose the destination, and set retention. Without that configuration, Activity Log entries expire after 90 days and data-plane audit detail is not captured. Central logging of privileged access is achievable but depends entirely on customer configuration, so this is partial rather than implemented.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/enable-diagnostic-logging",
           "rel": "reference",
-          "title": "Enable diagnostic logging in Azure API for FHIR"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-data",
-          "rel": "reference",
-          "title": "Export Entra ID logs to Azure Monitor"
+          "title": "Enable diagnostic logging in Azure API for FHIR",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -369,17 +391,24 @@
       "control-id": "ism-1511",
       "uuid": "66aa42e0-3222-4d24-ab0c-1f7b1a80df66",
       "status": "partial",
-      "statement": "Retention in this service is set per component rather than as one backup schedule. The FHIR and DICOM services expose a configurable soft delete retention period, and the workspace and its child services can be protected by resource locks and by Azure Backup policies whose retention is defined in the backup policy (daily, weekly, monthly, yearly tiers) and matched to business criticality. Blob storage holding exported data can carry time-based retention rules aligned to the same schedule. What the service does not provide is a documented backup frequency or retention model for its own data stores, so the organisation must decide the schedule, implement export or storage-level protection, and record how that schedule maps to its business continuity requirements. Configuration and settings are recoverable through infrastructure as code rather than through a backup product.",
+      "statement": "Retention is configurable but not driven by a business criticality model inside the service. Azure Backup policies for the FHIR service's database let the customer set daily, weekly, monthly and yearly retention points, and immutable vault locking fixes those periods once set. Blob storage lifecycle management and immutable time-based retention set retention for DICOM and exported data. The service does not classify health data by criticality, does not map retention to business continuity requirements, and does not prevent a customer from choosing retention shorter than the organisation's continuity objectives. Soft delete windows for the FHIR and DICOM services are fixed short defaults that protect against accidental deletion but are not a substitute for a retention schedule. Meeting the control depends on the customer translating business continuity requirements into backup policy and immutability settings per component.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-create-rs-vault",
           "rel": "reference",
-          "title": "Create and configure a Recovery Services vault"
+          "title": "Create and configure a Recovery Services vault",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-data-retention",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-azure-backup",
           "rel": "reference",
-          "title": "FHIR service data retention"
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview",
+          "rel": "reference",
+          "title": "Blob lifecycle management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -389,18 +418,14 @@
     {
       "control-id": "ism-1574",
       "uuid": "30b5dd89-4428-4d4a-a437-022c9e688513",
-      "status": "partial",
-      "statement": "The service provides documented export and portability paths that a contract can reference: the FHIR service supports bulk export ($export) to a storage account in NDJSON format, the DICOM service supports export of studies, and MedTech data can be routed to a destination of the customer's choosing. Because the services are built on open standards, exported data can be loaded into another conformant system, which supports migration and decommissioning. Backups are managed by Microsoft and are not directly exportable by the customer, so a contractual statement about backup portability would need to be scoped to exported data rather than to platform backups. The service does not itself document anything in a contract; the organisation must ensure the Microsoft Product Terms, the data protection addendum and any negotiated agreement actually record the export mechanisms, formats, notice periods and assistance commitments it intends to rely on at decommissioning.",
+      "status": "not-supported",
+      "statement": "This control concerns what is written into contractual arrangements with a service provider about portable, lossless export for backup, migration and decommissioning. Azure Health Data AI Services provides technical export capability (the FHIR $export operation, DICOM export, and bulk data movement to storage), but the control is about the contract, not the feature. No service capability can satisfy it: the organisation must negotiate and record the portability, export-format, notice-period and end-of-term data-return terms in its Microsoft agreement or the relevant Microsoft Product Terms and any enterprise agreement annexes. The service documentation can be cited as evidence that export is technically feasible, but the contractual obligation itself sits entirely with the customer's procurement and legal process. Treat this as a documentation and contract task, not a configuration task.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/dicom/export-dicom-files",
-          "rel": "reference",
-          "title": "Export DICOM files"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/export-data",
           "rel": "reference",
-          "title": "Bulk export for the FHIR service"
+          "title": "Exporting FHIR data",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -411,22 +436,18 @@
       "control-id": "ism-1579",
       "uuid": "01002617-5be1-4de0-b975-707680b435a1",
       "status": "partial",
-      "statement": "Azure Health Data Services exposes autoscale for the services that carry variable load: the MedTech service and the FHIR service can be scaled by adjusting instance counts and, for MedTech, by tuning throughput and using Azure Functions or Event Hubs scaling on the ingestion path. Azure Monitor autoscale rules can drive scale-out on metrics such as request count, CPU or Event Hubs backlog, and the platform's own elastic capacity absorbs short bursts. What the service does not do is decide capacity for the customer: the scaling rules, maximum instance limits and quota increases must be designed and requested by the organisation, and some components (for example provisioned Azure OpenAI throughput and Machine Learning compute) scale only within provisioned limits. Verification is therefore a customer activity: run load tests against a non-production deployment, confirm scale-out and scale-in occur within the expected time, check that quotas and subscription limits do not cap the spike, and record the results in capacity planning. Azure Monitor metrics and autoscale history provide the evidence.",
+      "statement": "The managed health data services expose limited customer-controlled scaling. The FHIR service scales its underlying throughput automatically as load rises, but the customer cannot set autoscale rules or pre-provision capacity units; scaling is opaque and not tunable. The DICOM service scales with ingestion volume in a similar managed fashion. MedTech device ingestion throughput is governed by the service tier and is not autoscaled by customer rules. The analytics and de-identification components run on Azure Machine Learning and Azure Synapse, where autoscale of compute clusters and online endpoints is available and configurable, but that is a property of those underlying services rather than of Health Data AI Services itself. Microsoft does not publish a customer-facing mechanism to request or verify provider-side dynamic scaling in response to demand spikes, so the discussion and verification element of this control must be handled through contractual and service-review channels, not through configuration. Capacity planning should assume fixed per-tier limits and test them.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-resilience",
           "rel": "reference",
-          "title": "Azure Monitor autoscale overview"
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-api-fhir",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-service-resilience",
           "rel": "reference",
-          "title": "Configure Azure Health Data Services"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-scaling",
-          "rel": "reference",
-          "title": "FHIR service scaling"
+          "title": "FHIR service resilience and scaling",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -437,22 +458,19 @@
       "control-id": "ism-1580",
       "uuid": "02a9b72e-d2f6-49bd-bd6c-aa440ae85c27",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a composite of managed services: the FHIR service, DICOM service and MedTech service run on Azure Health Data Services, while the AI/de-identification and analytics components draw on Azure Machine Learning, Azure Functions, Storage and Azure OpenAI. Availability-zone support is uneven across these parts. The FHIR and DICOM services can be deployed into a zone-redundant configuration in regions that offer availability zones, and the underlying storage accounts can be configured for zone-redundant storage, so a zone loss is handled by the platform without customer intervention. However, several dependencies (for example some Azure OpenAI and Machine Learning compute deployments, and the MedTech pipeline's downstream services) are not zone-redundant in every region, and the customer must select a zone-enabled region and explicitly enable redundancy at deployment. Automatic transition between zones is therefore achievable for the core health data plane but not guaranteed end-to-end by the service alone; the customer must verify each component and the region pair. Testing: deploy into a zone-enabled region, confirm zone redundancy in the resource configuration, and run zone-failure game days or use Azure Resource Health and chaos testing to observe failover behaviour.",
+      "statement": "Azure Health Data AI Services is a collection of managed services (the FHIR, DICOM and MedTech services, plus de-identification and analytics components) rather than a single deployable resource, so zone behaviour differs by component. The FHIR and DICOM services support zone-redundant deployment in regions that offer availability zones, where the service's managed data store and compute are spread across zones and failover between them is handled by the platform without customer action. MedTech and the analytics/workspace components have more limited zone support and in some regions are single-zone or region-pair dependent. Nothing in the service lets a customer define their own cross-zone failover logic, and the transition is not customer-observable or customer-triggerable. Whether a given deployment actually spans zones depends on the region and SKU chosen at creation, and cannot be changed after the fact for some components. The control is therefore only partly satisfiable at the service level and must be verified per component and per region.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-resilience",
           "rel": "reference",
-          "title": "Azure Health Data Services overview"
+          "title": "Azure Health Data Services reliability and resilience",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
           "rel": "reference",
-          "title": "Availability zone service support"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-health-data-services",
-          "rel": "reference",
-          "title": "Reliability in Azure Health Data Services"
+          "title": "Availability zone service support",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -463,22 +481,18 @@
       "control-id": "ism-1581",
       "uuid": "c0777794-ea76-4bfb-b5a1-db46f8ad26c7",
       "status": "partial",
-      "statement": "Azure Monitor provides the telemetry substrate: platform metrics for the FHIR, DICOM and MedTech services (requests, latency, error rates, instance counts, Event Hubs backlog), resource and activity logs, and near-real-time metric alerts and log search alerts that can notify or trigger automation. Azure Service Health and Resource Health give availability signals, and dashboards and workbooks can present capacity trends. The service itself does not ship a pre-built continuous capacity-and-availability monitoring regime for the customer's workload; the organisation must define the metrics, thresholds, alert actions and review cadence, and route alerts to an on-call channel. Diagnostic settings must be enabled and pointed at a Log Analytics workspace, and alert rules created, before any monitoring exists. Testing: deliberately breach a threshold in a test deployment to confirm the alert fires and reaches the right responder, review alert history and metric retention, and periodically exercise Service Health notifications.",
+      "statement": "Azure Monitor provides the telemetry needed for continuous capacity and availability monitoring of these services: platform metrics for request counts, latency, error rates and throttling (HTTP 429) responses, activity log for control-plane changes, and resource health to show service-declared availability events. Diagnostic settings can route logs and metrics to Log Analytics, and metric alerts, log search alerts and resource health alerts can fire on thresholds or on unavailability. However, the service does not expose a direct capacity or utilisation metric for its managed backend, so capacity monitoring must be inferred from throttling, latency and request volume rather than from a true headroom figure. Alert rules, action groups and dashboards are customer-built; the service supplies signals only. Continuous real-time monitoring is therefore achievable but only partially, and the inference-based nature of capacity signals should be documented as a limitation.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/monitor-fhir-service",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-resilience",
           "rel": "reference",
-          "title": "Monitor the FHIR service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/service-health/overview",
-          "rel": "reference",
-          "title": "Azure Service Health"
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -489,17 +503,19 @@
       "control-id": "ism-1586",
       "uuid": "1899bf13-91f6-4141-bffd-9261d0ea7def",
       "status": "partial",
-      "statement": "The service emits diagnostic logs that record API requests and data operations, including FHIR resource reads and writes, DICOM instance uploads and retrievals, and de-identification job activity, and these can be sent to a Log Analytics workspace, storage account or event hub via diagnostic settings. Azure Storage analytics and firewall logs capture bulk import and export movements, and Azure Firewall or NSG flow logs record egress attempts. However, the service does not produce a consolidated, tamper-evident record of every import and export across all its components, and it does not natively distinguish an export from a routine read. Building a complete transfer log requires the customer to enable every diagnostic category, retain the logs immutably, and correlate them with storage and network logs. Hence partial: the raw telemetry exists, the complete transfer record does not.",
+      "statement": "Azure Health Data AI Services emits diagnostic logs for each workspace service (FHIR, DICOM, MedTech, de-identification) that record API requests, including the operation, caller identity, resource path and response status, and these can be sent to a Log Analytics workspace, storage account or event hub. Azure Storage diagnostic logs and storage analytics record reads and writes to the workspace's backing blob storage, and Microsoft Entra sign-in and audit logs record who accessed the workspace. Together these give a record of data imports and exports at the API and storage layer. The gap is that the service does not produce a purpose-built data-transfer log that classifies each transfer as an import or export with volume and destination; that classification must be built by the customer through log queries, workbook or SIEM rules. Network-level flow logs (NSG flow logs or firewall logs) are also needed to capture transfers that bypass the API.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-service-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/enable-diagnostic-logging",
           "rel": "reference",
-          "title": "FHIR service diagnostic logs"
+          "title": "Enable diagnostic logging in Azure Health Data Services",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage",
           "rel": "reference",
-          "title": "Enable diagnostic logging in Azure Health Data Services"
+          "title": "Monitor Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -510,17 +526,22 @@
       "control-id": "ism-1591",
       "uuid": "3fe67035-71db-48a0-be72-363c7e826791",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest service-level containment in Azure Health Data AI Services is to disable public network access or set the firewall to deny all, which cuts off every client including the attacker within the time it takes the configuration change to apply. Rotating workspace and storage account keys and revoking SAS tokens removes access held through shared secrets, and deleting a service's managed identity or its role assignments stops that identity's data-plane calls. The limits are significant: these actions are service-wide or identity-wide, so legitimate clinical traffic is also interrupted; they do not terminate sessions already authenticated with a valid Entra ID token; and Azure Policy deny assignments cannot retroactively strip existing access. Rapid, targeted removal of a single user's access depends on Entra ID account disablement, Conditional Access or revocation, and on shortening token lifetimes, not on the health data service itself.",
+      "statement": "For malicious activity, the fastest service-side levers are: remove or narrow the Entra role assignment or group membership; disable the user account in Entra ID; and, for services that accept local credentials, regenerate the shared access key or revoke SAS tokens so that any credential held by the actor stops working. Conditional Access can block sign-in for a user or a risk level, and Entra ID Protection risk-based policies can require re-authentication. Limits: role and group changes do not invalidate access tokens already issued, so a token can remain usable until it expires (typically up to an hour for data-plane tokens); key regeneration is all-or-nothing and breaks every legitimate client using that key; and the service has no built-in detection of malicious activity, so the trigger must come from Microsoft Defender for Cloud, Entra ID Protection or customer monitoring. Disabling public network access or applying a deny policy is a blunt, service-wide measure that also stops legitimate users.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Configure Azure RBAC for Azure Health Data Services"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-configure-private-link",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
           "rel": "reference",
-          "title": "Configure private endpoints and network access for Health Data Services"
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-security-controls",
+          "rel": "reference",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -531,27 +552,24 @@
       "control-id": "ism-1610",
       "uuid": "3f47f7fd-5647-4b2f-a3a8-5d6195a3e04e",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a managed platform (FHIR, DICOM, MedTech, de-identification and analytics workspaces) whose control plane is Azure Resource Manager and whose data plane is reached through workspace endpoints. Emergency access therefore has two layers. At the platform layer, Microsoft Entra ID break-glass accounts, Privileged Identity Management emergency activation with short-lived, approval-free eligible assignments, and customer lockout (deny assignments plus the 'Customer Lockbox' approval workflow) are documented options that an organisation can adopt and rehearse. At the service layer, the service itself provides no emergency-access construct: there is no service-native break-glass role, no emergency data-plane credential, and no documented emergency procedure specific to health data workspaces. The organisation must document and test its own runbook covering Entra ID emergency accounts, PIM activation, lockbox approval and workspace role assignment. The service supports the mechanism but does not satisfy the documentation-and-testing requirement on its own.",
+      "statement": "Azure Health Data AI Services is a managed platform (workspace, DICOM, FHIR, MedTech, de-identification and analytics services) whose control plane is Azure Resource Manager and whose data plane is Entra ID-authenticated. Emergency access is therefore built from Azure-wide mechanisms rather than anything specific to the service: Entra ID break-glass accounts excluded from Conditional Access, PIM eligible assignments with emergency activation and approval-free or auto-approved paths, and Azure Lighthouse or PIM for Groups for provider-side access. Microsoft documents these patterns and the need to test them, but the service itself provides no emergency-access artefact, no scheduled test, and no record of when a test was performed. Documenting the procedure, running the test, and re-testing after changes to the workspace, its network configuration, or the identity estate remain customer obligations. The service supports the control; it does not satisfy it on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Lock resources to prevent changes (deny assignments)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
-          "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure PIM eligible assignments"
+          "title": "Configure Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -562,17 +580,19 @@
       "control-id": "ism-1649",
       "uuid": "920c81b5-f08b-4bde-a7cf-012bb0bf9523",
       "status": "partial",
-      "statement": "Just-in-time administration is not a native feature of Azure Health Data AI Services; it is delivered by Microsoft Entra Privileged Identity Management over the Azure RBAC assignments that govern the service. An organisation can make Owner, Contributor, workspace administrator and data-writer roles eligible rather than active, require approval and justification, enforce MFA and a maximum activation window, and require re-authentication. PIM activation applies to the Azure role assignment, not to the service's own data operations, and there is no service-level break-glass or session-recording mechanism. Because the capability lives in a separate service and must be configured by the customer, this is a partial fit rather than something the service provides out of the box.",
+      "statement": "Azure Health Data AI Services has no native just-in-time elevation mechanism. Time-bound administration is delivered by Microsoft Entra Privileged Identity Management, which can make a user eligible for roles such as Owner, Contributor or Health Data Services Workspace Contributor on a workspace, requiring activation with justification, approval, MFA and a maximum duration, after which the assignment expires. PIM supports both Entra groups and Azure resources, and access reviews can be scheduled to recertify eligibility. The gap is that PIM is a separate service: the Health Data AI Services resource does not enforce activation, does not expire standing assignments made outside PIM, and does not provide break-glass or session-level controls itself. Any claim of just-in-time administration depends on PIM being configured and on all privileged assignments being made eligible rather than permanent.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-rbac-overview",
-          "rel": "reference",
-          "title": "Azure Health Data Services RBAC overview"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-assign-roles",
+          "rel": "reference",
+          "title": "Assign Azure resource roles in PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -583,11 +603,12 @@
       "control-id": "ism-1689",
       "uuid": "678446dc-d65d-46f9-acc2-8fc7757da9b6",
       "status": "not-applicable",
-      "statement": "This control concerns privileged accounts being barred from logging on to unprivileged operating environments. Azure Health Data AI Services is a fully managed PaaS offering: customers are not given operating system access, cannot log on to the underlying hosts, and do not administer servers for it. There are no customer-managed privileged accounts that could be used to sign in to an unprivileged operating environment in the sense the control describes. The relevant residual risk sits with the provider's own host administration, which is outside the customer's control surface, and with customer identities that reach the service only through the Azure control plane and data-plane APIs rather than an OS logon.",
+      "statement": "This control concerns preventing privileged accounts from being used to sign in to unprivileged operating environments. Azure Health Data AI Services is a fully managed platform service: customers do not receive or administer operating systems, virtual machines or local administrator accounts for its components, so there is no unprivileged operating environment belonging to the service that a privileged account could log on to. The only customer-facing access paths are the Azure control plane and the service's data-plane REST endpoints, both authenticated through Entra ID and authorised by RBAC. Operating-system level restrictions on privileged account use would apply to customer-managed compute such as jump hosts or build agents, which sit outside this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/health-data-services/overview",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "rel": "reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -598,17 +619,24 @@
       "control-id": "ism-1707",
       "uuid": "fd14073c-ac6c-42d6-a004-f142062db254",
       "status": "partial",
-      "statement": "Where backups are held in an Azure Backup Recovery Services vault, the vault's immutable setting, once locked, prevents any principal — including subscription Owners and backup administrators — from deleting recovery points or shortening retention before expiry, and multi-user authorisation adds a Resource Guard held in a separate subscription so that destructive operations need approval from outside the vault's own administrators. For blob storage, a locked time-based retention policy or legal hold achieves the same effect against storage data-plane and management-plane roles. The gap is that the FHIR and DICOM services' soft delete is a recoverable-delete window, not an immutable backup: a principal with sufficient rights on the workspace can purge soft-deleted data before the window expires unless purge protection is enabled, and purge protection itself is a workspace-level setting that a privileged operator can change on other resources. Immutability is therefore only as strong as the vault or container policy the customer configures.",
+      "statement": "Where backups are held in an Azure Backup recovery vault, the immutable vault setting with a locked policy prevents any principal, including subscription owners and backup administrators, from deleting recovery points or shortening retention; disabling immutability requires a documented, multi-step procedure that can be gated behind a separate approval. Azure role-based access control separates backup operations from backup management, and resource locks add a further barrier. However, the service itself does not enforce separation between privileged health-data administrators and backup administrators: a subscription Owner can assign themselves the required roles, and the FHIR service's own soft delete and purge operations are governed by data-plane roles rather than by backup roles. Immutable blob storage with a locked policy similarly resists deletion by privileged accounts. The control is supportable through vault and storage configuration plus RBAC discipline, but not enforced by the service out of the box.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Multi-user authorisation for Azure Backup"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-data-retention",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "FHIR service data retention and soft delete"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
+          "rel": "reference",
+          "title": "Azure Backup role-based access control",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -619,17 +647,19 @@
       "control-id": "ism-1735",
       "uuid": "1ce29a9f-eb5e-4765-ad02-3e681f0ae7a9",
       "status": "partial",
-      "statement": "The service does not give customers any visibility of, or control over, the physical destruction of decommissioned disks or hardware; that is handled by Microsoft under its own datacentre processes and is not something a customer can verify or direct through the service. At the data level, the service supports hard deletion of FHIR resources and DICOM instances, and deletion of an entire workspace or service instance, which removes the data from the service rather than leaving it recoverable through soft delete. Where soft delete is enabled, a purge operation is required to make deletion final, and purge protection can be used to prevent accidental purges while a retention obligation is in force. Cryptographic erasure via customer-managed key revocation provides an additional route to render residual copies unreadable. The organisation still needs its own decision record showing which data could not be sanitised and was therefore destroyed, and the service does not produce that record for you.",
+      "statement": "Where data cannot be sanitised in place, the service offers two destruction paths. First, a hard purge permanently removes soft-deleted FHIR and DICOM resources once the retention period has elapsed and purge protection permits it; purge protection must be disabled or the retention window allowed to expire before the purge can occur, which is a deliberate configuration decision. Second, cryptographic erasure: data is encrypted at rest with keys in Key Vault, and deleting or revoking the customer-managed key makes the residual ciphertext unrecoverable, which is the practical equivalent of destruction for media the customer cannot physically access. Both paths are logged through diagnostic settings to a workspace. The limitation is that the customer never controls the underlying physical media, so physical destruction of disks is a Microsoft responsibility under the shared responsibility model and is not evidenced to the customer at the individual-record level. The organisation must document which path applies to which data class and retain the key-deletion and purge audit records as proof.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/customer-managed-keys",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-soft-delete",
           "rel": "reference",
-          "title": "Customer-managed keys"
+          "title": "Soft delete and purge in the FHIR service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-data-deletion",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-atrest",
           "rel": "reference",
-          "title": "Delete FHIR data in Azure Health Data Services"
+          "title": "Azure data encryption at rest",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -640,21 +670,19 @@
       "control-id": "ism-1781",
       "uuid": "dbeac576-7cea-40c2-b3bc-cfbd4702a024",
       "status": "partial",
-      "statement": "Traffic to Health Data Services and Azure AI services endpoints is encrypted with TLS, and the services can be locked down so that public network access is disabled and access is only through private endpoints inside a virtual network, with network security groups and route controls governing the private path. That covers the customer-to-service leg. However, encryption of traffic between the managed service and its backing platform components is handled internally by Microsoft and is not customer-configurable, and the customer cannot inspect or set the cryptography used on those internal hops. In addition, private endpoint deployment, public access disabling and NSG design are all customer configuration steps that must be applied per workspace and per AI resource; nothing is enforced by default. The service supports the control but does not by itself guarantee that all data in motion is encrypted with ASD-approved algorithms end to end.",
+      "statement": "Client-to-service traffic to the FHIR, DICOM and MedTech endpoints is over HTTPS with TLS, and the services can be restricted to private connectivity via Azure Private Link private endpoints so that traffic does not traverse the public internet. Private endpoints place the service on a customer virtual network subnet, and network security groups on that subnet can constrain flows. The gap is twofold: the service does not encrypt its own internal service-to-storage or service-to-service traffic in a way the customer can inspect or configure, and the customer cannot enforce encryption on every path through the platform. Encryption of all traffic over network infrastructure is therefore achievable for the customer-controlled segments (client to private endpoint, and edge to origin) but not demonstrable for the provider-internal segments. The service supports the control; it does not close it on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/ai-services/cognitive-services-virtual-networks",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-health-data-services/configure-private-endpoints",
+          "rel": "reference",
+          "title": "Configure private endpoints for Azure Health Data Services",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-health-data-services/network-access-control",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Health Data Services"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/network-access-control",
-          "rel": "reference",
-          "title": "Network access control for Health Data Services"
+          "title": "Network access control for Azure Health Data Services",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -665,17 +693,19 @@
       "control-id": "ism-1852",
       "uuid": "ade2d2f2-b328-45d2-9717-f26fb71f8346",
       "status": "partial",
-      "statement": "For unprivileged (day-to-day) access, the service offers read-oriented built-in roles such as FHIR Data Reader and DICOM Data Reader, plus narrower custom roles built from specific data actions, so clinical and analyst users can be given read-only or limited-write access to a single workspace or data service. Scoping assignments to a resource group or individual service keeps a user's reach to the datasets they need. The service does not provide attribute-based or per-patient row-level authorisation on its own; finer-grained restriction of which records a user sees requires the customer to build an authorisation layer in front of the FHIR or DICOM endpoints. Assignment hygiene, periodic access reviews and removal of unused roles are customer processes, so the control is only partly supported by the service.",
+      "statement": "For unprivileged users, the service offers read-oriented built-in roles — DICOM Data Reader, FHIR Data Reader, and the MedTech service reader roles — which can be granted at the level of an individual FHIR or DICOM service so that a clinician or analyst sees only the datasets they need. Custom roles can restrict access to specific resource types or operations, and scope assignment at resource group or resource level prevents subscription-wide read. The service does not provide attribute-based or per-patient filtering of results; a reader role grants read across the whole data store it is assigned to. Fine-grained, record-level restriction therefore has to be built by the customer, for example by splitting data across separate workspaces or services and assigning roles per service, which is a design pattern rather than a service control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-rbac-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Azure Health Data Services RBAC overview"
+          "title": "Configure Azure RBAC for FHIR",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/dicom/dicom-data-access",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "DICOM data access and roles",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -686,17 +716,25 @@
       "control-id": "ism-2124",
       "uuid": "d46f6e1c-ec56-4f41-a272-d719f4f20db1",
       "status": "partial",
-      "statement": "Microsoft's access to customer Azure Health Data AI Services resources is not something the customer approves per session. Administrative access by Microsoft engineers to the underlying platform is governed by Microsoft's own personnel controls, just-in-time elevation and audit, and is not exposed to the customer as an approvable remote-management channel, source address list or time window. What the customer can control is the data-plane and management-plane surface: private endpoints and disabling public network access on the workspace and its FHIR, DICOM and MedTech services, IP firewall rules where offered, Azure Private Link for the AI model endpoints, and customer-managed keys. Those restrict who can reach the service, not when or from where Microsoft support may act. If the organisation requires approved source addresses and time windows for provider access, that must be negotiated contractually or addressed through Azure's customer lockbox for support operations, which covers approval of support-access requests for some resource types but is not a general remote-management gateway for this service.",
+      "statement": "Microsoft's own administrative access to the platform is governed by the Microsoft Online Services Terms and the professional services and support channels, not by customer-configurable remote-management restrictions; the customer cannot constrain Microsoft engineer access to source addresses or time windows. What the customer can control is access to the service endpoints and to the data plane: the FHIR and DICOM services support private endpoints and disabling public network access, IP firewall rules and allowed address ranges, and the workspace and its child services support Azure Private Link and network access restrictions. Customer-initiated support requests can be scoped and, where offered, use Lockbox for approval of engineer access to customer data. Access by the organisation's own integrators and third-party applications is restricted through Entra ID conditional access, named locations and service principal network restrictions. The provider-side remote management restriction the control describes is therefore not something the service lets the organisation approve or bound.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Configure Private Link for the FHIR service",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-firewall",
           "rel": "reference",
-          "title": "Azure Health Data Services overview"
+          "title": "Configure IP firewall for the FHIR service",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/purview/customer-lockbox-requests",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft 365 and Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -707,22 +745,24 @@
       "control-id": "ism-2125",
       "uuid": "b0d049f0-0066-4ca5-a3b2-56d3340a1745",
       "status": "partial",
-      "statement": "Microsoft's own administrative access to the underlying platform is governed by Customer Lockbox, which requires organisation approval before a Microsoft engineer can access customer data, and by the documented just-in-time access model. Lockbox requests and approvals are recorded in the Activity Log and can be exported to a Log Analytics workspace the organisation controls. However, the organisation's independent, tamper-resistant record depends on where logs are sent: a storage account or workspace in the organisation's subscription with immutable retention (for example, a locked blob container or immutable policy) is not modifiable by Microsoft support staff, but the organisation can still alter it, and Microsoft's internal engineering telemetry is not exposed to the customer. There is no service-specific mechanism in Azure Health Data AI Services beyond the platform controls, and no built-in anomaly detection for provider access; timely analysis requires the organisation to build alerts (for example on lockbox approvals, role changes and unusual data-plane calls) in Microsoft Sentinel or Log Analytics.",
+      "statement": "Provider access to the workspace can be constrained and observed: customer lockout for Microsoft support requests requires explicit approval and is logged, PIM and access reviews limit standing provider roles, and Azure Lighthouse activity appears in the customer's Activity Log. However, the independence requirement is only partly met. Logs of provider actions are generated inside the same Azure tenancy and platform the provider administers, so a provider with sufficient privilege at the platform level could in principle alter or delete them; the customer cannot make them tamper-evident from within Azure alone. Genuine independence needs an external destination the provider does not control, such as a SIEM or immutable store outside the subscription, plus a documented review cadence. Timely analysis is also a customer process, not a service feature. The service supports the control but cannot deliver provider-independent, tamper-proof logging by itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
           "rel": "reference",
-          "title": "Design a Log Analytics workspace architecture"
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/lighthouse/how-to/monitor-delegation-changes",
+          "rel": "reference",
+          "title": "Monitor and remediate Azure Lighthouse delegation changes",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
-          "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -733,22 +773,25 @@
       "control-id": "ism-2138",
       "uuid": "0bee4d78-4b2b-4911-aeea-3d5727b7beff",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a workspace-level collection of managed services (DICOM, FHIR, MedTech, de-identification, MedImageInsight and similar models) that relies on the customer's own Azure Health Data Services workspaces and Azure AI resources. The service does not create application registrations or OAuth consents in the customer tenant on the customer's behalf; access is granted through Azure RBAC role assignments on the workspace and its child services, and through managed identities that the customer creates and assigns. Because no service-created consents exist, there is nothing for the service itself to review, but the customer's own registrations, enterprise applications and consented Graph or Azure Service Management permissions used to call these APIs still need periodic review. Microsoft Entra ID supplies the review tooling (access reviews, sign-in and consent logs, the enterprise app and app registration blades), but the six-monthly cadence, the decision on unused apps and the revocation of excessive permissions are customer processes. The service provides no automated consent-review or expiry mechanism of its own.",
+      "statement": "Azure Health Data AI Services is a workspace-level collection of managed Azure services (FHIR service, DICOM service, MedTech service, de-identification service, MedImageInsight and related models) rather than a single application with its own fixed consent grant. The services authenticate to each other using system-assigned or user-assigned managed identities created in your subscription, and the FHIR and DICOM services expose their own Entra ID application registrations and service principals for client access. Those registrations and their API permissions (for example the FHIR data-reader and data-writer roles, and Microsoft.HealthcareApis service-to-service scopes) are created and consented by the customer, not silently by the provider. Microsoft does not provide a consent-review or unused-application revocation workflow for them; the review cadence, permission right-sizing and revocation must be run by the organisation using Entra ID access reviews, the enterprise applications and app registrations blades, and Azure Activity Log or Log Analytics queries on role assignments. The service supplies the inventory and audit data but not the review process itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/authentication-authorization",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/authentication-authorization",
           "rel": "reference",
-          "title": "Authentication and authorization for the FHIR service"
+          "title": "Authentication and authorization for FHIR service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-managed-identity",
           "rel": "reference",
-          "title": "What is Azure Health Data Services"
+          "title": "Managed identities for the FHIR service",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
           "rel": "reference",
-          "title": "What are access reviews?"
+          "title": "Microsoft Entra access reviews",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -759,22 +802,25 @@
       "control-id": "ism-2143",
       "uuid": "c12e3522-d7f2-489b-890f-385380cc03cd",
       "status": "partial",
-      "statement": "Each Azure Health Data Services workspace is created in a subscription and resource group and is accessed through Microsoft Entra ID; the service supports system-assigned and user-assigned managed identities on the workspace and on the compute and pipeline components that read and write health data, and these identities can be scoped per environment so that a development identity has no role assignment in production. Service-to-service access to backing storage and to FHIR, DICOM and MedTech endpoints is granted through those identities and through workspace-scoped role assignments, and local (non-Entra) authentication can be disabled on the FHIR and DICOM services so that only token-based access is possible. Limits: the service does not generate, rotate or inventory credentials for you, and it does not prevent the same user-assigned managed identity or service principal being attached to resources in more than one environment. Uniqueness across environments depends on the customer's identity governance — separate user-assigned identities per environment, no shared client secrets, and no shared application registrations.",
+      "statement": "Azure Health Data Services workspaces authenticate callers with Microsoft Entra ID; the services issue no service-specific keys or shared secrets of their own, so each application or workload can be given its own Entra ID app registration or managed identity and granted workspace-level or data-plane roles (for example FHIR data contributor, DICOM data owner) scoped to a single workspace. Managed identities remove stored credentials entirely, and separate identities per environment and per workload are supported and documented. Limits: the service does not enforce uniqueness of credentials. Nothing prevents the same app registration or managed identity from being assigned roles on both a development and a production workspace, and a single workspace can host multiple data stores that share the same role assignments. There is no per-environment credential namespace, no automatic rotation policy for client secrets on app registrations, and no native detection of a credential reused across environments. Achieving the control therefore depends on customer process: one identity per workload per environment, federated credentials or managed identities instead of secrets, and conditional access or workload identity federation to constrain where a credential can be used. The service supports these patterns but does not guarantee them.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Configure Azure RBAC for FHIR service"
+          "title": "Configure Azure RBAC for FHIR",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-health-data-services-workspace",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Azure Health Data Services workspace"
+          "title": "What is Azure Health Data Services",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-local-rbac",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
           "rel": "reference",
-          "title": "Disable local authentication for FHIR service"
+          "title": "Managed identities for Azure resources",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -784,18 +830,26 @@
     {
       "control-id": "ism-2146",
       "uuid": "f43207ba-f606-4d75-92e5-b54eb0ec4186",
-      "status": "not-applicable",
-      "statement": "Azure Health Data AI Services does not issue static credentials to applications or workloads. Callers authenticate with Microsoft Entra ID tokens obtained through a managed identity, workload identity federation or an interactive/service-principal flow, and the service validates the token's audience and role claims. There are no service-generated API keys, shared secrets or connection strings for the FHIR, DICOM or MedTech endpoints that would need revoking. The static credentials that can exist are ones the customer introduces: client secrets on their own app registrations, keys for storage or Key Vault used by de-identification and export jobs, and any credentials in deployment pipelines. Those are outside the service's control and must be revoked by the customer. The service's own recommendation is to use managed identities rather than secrets, which removes the credential lifecycle entirely for supported callers.",
+      "status": "partial",
+      "statement": "The service is designed around managed identities rather than stored secrets: the FHIR, DICOM and MedTech services can be granted access to storage, Key Vault, Event Hubs and each other through system-assigned or user-assigned managed identities, so no client secret or certificate needs to be issued for those paths. Where a customer instead registers a confidential client application to call the FHIR or DICOM endpoints, that client secret or certificate is customer-owned and its expiry and revocation are managed in Entra ID; Microsoft does not revoke it for you. Deleting a managed identity, or deleting the workspace and its child services, removes the associated service principal and its credentials, and the FHIR service supports disabling local (shared key) authentication so that only Entra ID tokens are accepted. There is no automated detection of stale secrets or scheduled revocation; the organisation must track credential expiry, prefer federated credentials or managed identities, and remove unused app credentials through Entra ID and Azure Policy.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/authentication-authorization",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/disable-local-auth",
           "rel": "reference",
-          "title": "Authentication and authorization for Azure Health Data Services"
+          "title": "Disable local authentication in the FHIR service",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-remove-user-credentials",
+          "rel": "reference",
+          "title": "Remove credentials from an app registration",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
           "rel": "reference",
-          "title": "What are managed identities for Azure resources?"
+          "title": "Managed identities overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -806,17 +860,22 @@
       "control-id": "ism-2148",
       "uuid": "98817624-18ef-4c6f-a3db-56a1a0494184",
       "status": "partial",
-      "statement": "Azure Health Data AI Services does not issue its own user credentials or refresh tokens; authentication is delegated to Microsoft Entra ID, so revocation of sessions and refresh tokens is performed there (for example revoking refresh tokens, disabling the account, or Conditional Access sign-in frequency and risk policies). The service's contribution is indirect: because it validates Entra ID access tokens, revocation takes effect only when the token expires or is rejected, so the residual window is set by access token lifetime and by whether continuous access evaluation applies to the resource. Rotating workspace keys, storage keys or SAS tokens revokes shared-secret access but does not touch user sessions. The service exposes no API to enumerate or terminate active sessions, and no device-compliance signal of its own; those depend on Entra ID and Intune. Organisations must therefore pair service configuration with Entra ID revocation and short token lifetimes to meet the requirement.",
+      "statement": "Azure Health Data AI Services relies on Microsoft Entra ID for authentication, so session and refresh-token revocation is an Entra capability rather than a service feature. Revoking refresh tokens for a user (Revoke-MgUserSignInSession or the portal's 'Revoke sessions' action) stops new access tokens being minted from that user's refresh tokens; Conditional Access sign-in frequency and 'revoke session' controls, plus continuous access evaluation, shorten the window in which an existing token remains valid. Limits: the service does not maintain its own session store and cannot enumerate or kill sessions; already-issued access tokens remain valid until expiry, so revocation is not instantaneous; and where a service is configured for local authentication (shared keys or SAS tokens), those credentials are outside Entra entirely and are only invalidated by regenerating the key or revoking the SAS, which affects all holders. Device-compliance and high-risk sign-in triggers must be configured by the customer in Conditional Access and Entra ID Protection; the service does not evaluate them itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/authentication-authorization",
           "rel": "reference",
-          "title": "Configure Azure RBAC for Azure Health Data Services"
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
+          "rel": "reference",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -827,17 +886,24 @@
       "control-id": "ism-2151",
       "uuid": "e79a6d0a-78cf-48ff-921b-1322d1136728",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a composite of managed services (FHIR service, DICOM service, MedTech service, Health Data Services workspace, and the Azure AI/ML and storage components it depends on). None of these services has a backup product of its own; backup immutability therefore depends on the storage layer. Azure Backup can write recovery points into a Recovery Services vault with immutability configured (locked vault, immutable recovery points with a retention window), and blob containers can use time-based retention or legal hold policies with the locked policy option so that neither the customer nor the provider can shorten or remove the retention. However, the FHIR and DICOM services do not expose a native backup that lands in an immutable vault; their data protection is soft delete plus export to storage. So immutability is achievable for exported data and for any Azure Backup-protected components, but not enforced end-to-end for the service's own data stores without a customer-built export pipeline.",
+      "statement": "Azure Health Data AI Services is a composite of managed services (FHIR service, DICOM service, MedTech service, de-identification service, health data AI models) whose data sits in each service's own backing store, so immutability has to be arranged per component rather than for the service as a whole. Azure Backup recovery vaults support immutable vault configuration, which can be locked so that recovery points cannot be altered or removed before their retention period expires; this is the strongest native mechanism and is documented for the FHIR service's database. For blob-backed components, immutable blob storage with time-based retention and a locked legal hold policy gives equivalent enforcement at the storage layer. Neither mechanism is on by default, and the de-identification and MedTech pipelines do not expose a native immutable-backup option of their own, so those components depend on the customer exporting to immutable storage. The control is therefore supportable but not satisfied by enabling a single setting.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-azure-backup",
+          "rel": "reference",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -848,17 +914,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "26e57a3e-971e-4d92-8570-8f8412e1ac03",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a managed platform made up of several components (FHIR, DICOM, MedTech, de-identification, workspace and the underlying Azure services it composes). Each component can emit diagnostic logs and metrics through Azure Monitor diagnostic settings, which can be routed to a Log Analytics workspace, storage account or event hub for central collection. Microsoft Sentinel can then ingest those logs and Defender for Cloud can raise alerts on them. Protection against modification or deletion is not automatic: it depends on the customer choosing immutable or write-once storage, scoping who can edit diagnostic settings, and applying resource locks or Azure Policy deny effects. Microsoft does not centrally collect or retain these logs on the customer's behalf, and coverage differs per component, so the customer must enumerate each resource and configure it. The control is therefore only partly met by the service itself.",
+      "statement": "Azure Health Data AI Services is a managed platform (FHIR, DICOM, MedTech, de-identification and analytics workspaces) whose control-plane activity is recorded in the Azure Activity Log and whose data-plane access can be surfaced through diagnostic settings to a Log Analytics workspace, storage account or event hub. Microsoft documents that these logs can be routed centrally and that workspace retention, immutable storage and lock-based protection are available. However, the service does not itself provide a tamper-proof, centrally collected audit trail: collection, retention configuration, immutability and access restriction are all customer responsibilities configured in the destination services, and the service's own audit records are not independently protected from a customer with sufficient privilege. Coverage of application-level and data-level events depends on which diagnostic categories are enabled for each workspace type.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/azure-api-for-fhir-diagnostics-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic logging for Azure Health Data Services"
+          "title": "Configure diagnostic settings for Azure API for FHIR",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -869,32 +937,19 @@
       "control-id": "ism-principle-det-02",
       "uuid": "120f22e2-dd87-4ea8-b6d2-e455af1e11e4",
       "status": "partial",
-      "statement": "Detection of anomalous behaviour is assembled from several Microsoft tools rather than provided by the health data services themselves. Defender for Cloud can surface alerts for the underlying compute, storage and containers, and Defender for APIs can cover the FHIR and DICOM endpoints where enabled. Microsoft Sentinel supplies analytics rules, entity behaviour and user behaviour analytics, and can correlate health data service logs with Entra ID sign-in and audit data. Entra ID Protection contributes risk detections for the identities that call the APIs. None of these are enabled by default, the health data services do not ship their own anomaly detection for clinical data access patterns, and timely analysis depends on the customer authoring or tuning rules and staffing a response process. The service supports the control but does not satisfy it on its own.",
+      "statement": "Azure Health Data AI Services is a composite of managed services (FHIR service, DICOM service, MedTech service, and the Azure Health Data Services de-identification and analytics components) whose control-plane and data-plane telemetry flows into Azure Monitor activity logs, resource logs and diagnostic settings. Microsoft Defender for Cloud can surface alerts for the underlying storage, Key Vault, SQL and container resources, and Microsoft Sentinel can ingest those logs and run analytics rules. However, the service itself does not ship a purpose-built anomaly detection engine for clinical data access patterns, and Defender for Cloud has no dedicated plan for the FHIR or DICOM data planes. Timely analysis therefore depends on the customer enabling diagnostic settings, writing or importing Sentinel analytics rules, and triaging alerts. Nothing in the service performs that analysis on the customer's behalf, so the control is only partly supported by documented options.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Monitor activity log"
+          "title": "Azure activity log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/security-baseline",
           "rel": "reference",
-          "title": "Security alerts in Microsoft Defender for Cloud"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-apis-introduction",
-          "rel": "reference",
-          "title": "Microsoft Defender for APIs"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/security-controls",
-          "rel": "reference",
-          "title": "Security controls for Azure Health Data Services"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
-          "rel": "reference",
-          "title": "Microsoft Sentinel overview"
+          "title": "Azure Health Data Services security baseline",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -906,22 +961,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "5f464bcd-4981-49be-bc01-20fd57e5b14e",
       "status": "partial",
-      "statement": "Identity and credential access to the service is brokered by Microsoft Entra ID, so baseline data for sign-ins, privileged role activations and token issuance exists in Entra ID sign-in and audit logs, and Entra ID Protection can surface risky sign-ins and risky users. Remote access to the service is API-based (REST over HTTPS) rather than interactive, so there is no session baseline in the traditional sense; the equivalent is a baseline of client applications, service principals, managed identities and source networks calling the FHIR, DICOM and MedTech endpoints. Azure Monitor can hold that data, but the service provides no built-in baseline of normal API call volumes, data volumes or query shapes per client, and no native privileged-access baseline for the workspace. Establishing and maintaining those baselines is a customer exercise using Log Analytics queries, Sentinel watchlists or workbooks. The service supports the control; it does not deliver it.",
+      "statement": "Baselines for identity and credential access can be built from Microsoft Entra ID sign-in and audit logs, and privileged access baselines from Privileged Identity Management and Azure activity logs covering role assignments and Key Vault operations. For the health data planes, the FHIR and DICOM services emit audit and diagnostic logs that record who accessed which resource, which can be used to establish access-pattern baselines. The service does not itself compute or maintain baselines; there is no built-in behavioural profiling of clinical record access. Customers must export logs to Log Analytics or Sentinel and construct their own baseline queries or use Sentinel's anomaly and UEBA features. Remote access baselines are largely outside the service, resting on Entra ID and network controls. The capability exists through documented logging, but the baseline maintenance is entirely customer work.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/log-analytics-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-diagnostic-settings",
           "rel": "reference",
-          "title": "Log Analytics overview"
+          "title": "Enable diagnostic settings in FHIR service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/security-controls",
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
           "rel": "reference",
-          "title": "Security controls for Azure Health Data Services"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/overview-identity-protection",
-          "rel": "reference",
-          "title": "What is Microsoft Entra ID Protection"
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -932,22 +984,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "3d3a2d72-2011-4192-88c0-fc377a69dc09",
       "status": "partial",
-      "statement": "Detection content for the service is largely customer-owned: Sentinel analytics rules, Defender for Cloud alert policies and activity log alert rules must be authored, tested and tuned by the organisation. Microsoft does continuously update Defender for Cloud detections and Sentinel's built-in analytics templates and threat intelligence connectors, and Sentinel supports ingestion of threat intelligence feeds including sector-relevant indicators, which can be correlated against service logs. What the service does not offer is any healthcare-sector-specific detection content, any evaluation harness for measuring detection efficacy against the FHIR/DICOM workload, or any feedback loop from the service itself. Effectiveness testing, purple-team exercises against the API surface and refinement of rules remain customer responsibilities, supported by the platform's tooling rather than performed by it.",
+      "statement": "Microsoft publishes threat intelligence through Defender for Cloud and Sentinel's threat intelligence solutions, and Sentinel supports scheduled rule tuning, fusion-based detections and workbook-driven detection coverage reviews. These are generic platform capabilities, not health-data-specific detection content. There is no documented detection content pack for FHIR or DICOM access anomalies, and no built-in mechanism to evaluate whether the customer's detections for this service are effective. Refinement and evaluation are entirely a customer process, supported by Sentinel's analytics rule health and incident metrics. Sector-specific threat intelligence relevant to Australian health workloads would need to be sourced and integrated by the customer, for example via Sentinel threat intelligence upload APIs or a TAXII connector.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-threat-intelligence",
           "rel": "reference",
-          "title": "Cloud security posture management in Defender for Cloud"
+          "title": "Defender for Cloud threat intelligence",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
           "rel": "reference",
-          "title": "Detect threats with built-in analytics rules in Microsoft Sentinel"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
-          "rel": "reference",
-          "title": "Threat intelligence integration in Microsoft Sentinel"
+          "title": "Import threat intelligence into Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -958,20 +1007,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "7208e6d0-a6ac-431c-b477-176ac1d9b3e4",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a composite of managed services (Azure Health Data Services workspaces with FHIR, DICOM and MedTech services, plus Azure AI services such as Azure OpenAI and Language) rather than a single encryptable store. Data at rest in the underlying FHIR, DICOM and MedTech stores is encrypted by the platform with AES-256, and customer-managed keys in Azure Key Vault or Managed HSM can be layered on for the workspace data stores, giving key custody and revocation control. In transit, endpoints are HTTPS-only and the services negotiate TLS, but the minimum TLS version and permitted cipher suites are not uniformly configurable per service: some components expose a minimumTlsVersion setting while others inherit the platform default, and cipher suite selection is not exposed to customers at all. Because ASD-approved algorithm choices cannot be fully pinned across every component, and because the customer must separately enable CMK and verify each sub-service's TLS floor, this is partial rather than implemented.",
+      "statement": "Azure Health Data AI Services is a composite of managed services (the FHIR, DICOM and MedTech services, plus Azure Health Data Services de-identification and analytics components) rather than a single resource with one encryption story. At rest, each underlying service encrypts stored data with AES-256 by default using Microsoft-managed keys, and customer-managed keys in Azure Key Vault or Managed HSM can be layered on for the services that document CMK support (notably the FHIR service and DICOM service). In transit, HTTPS/TLS is enforced on the service endpoints. The gap is that ASD-approved cryptography is a judgement about algorithm and key strength across every hop and every store, and the composite nature means coverage is uneven: some sub-services do not expose CMK, and the customer must verify each component separately. The service supplies the mechanisms; it does not by itself evidence that an approved-cryptography assessment has been completed.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-customer-managed-keys",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-api-fhir",
           "rel": "reference",
-          "title": "Configure customer-managed keys for Azure Health Data Services"
+          "title": "Configure customer-managed keys for the FHIR service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/encrypt-data-at-rest",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-atrest",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-health-data-services/security-baseline",
+          "rel": "reference",
+          "title": "Azure Health Data Services security baseline",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -982,22 +1030,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "8f03893d-dfcb-4ebc-8275-1a49d0766f85",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a managed platform composed of the FHIR, DICOM, MedTech and de-identification services plus the workspace and orchestration components that call Azure OpenAI and other AI endpoints. Cross-domain traffic can be constrained natively: private endpoints place each service's inbound interface on a customer VNet with public network access disabled, so only traffic from approved networks reaches it; network security groups on the delegated and private-endpoint subnets filter flows; and Azure Firewall or an NVA on a peered hub can inspect and allow-list egress, including the outbound calls the AI pipelines make to model endpoints. What the service does not do itself is verify or inspect that traffic: it offers no built-in inter-domain policy engine, no payload inspection of its own, and no per-request authorisation of which downstream domain a job may reach. Those controls must be built with firewall policy, NSG rules and private DNS, and the customer must keep the service's managed outbound paths (for example to Azure OpenAI) inside that inspected path. Treat this as partial: the plumbing exists, the inspection and verification regime is customer-built.",
+      "statement": "Azure Health Data AI Services is a managed platform (FHIR, DICOM, MedTech, de-identification and analytics workspaces) whose data-plane endpoints can be restricted to private access. Private endpoints place each workspace service on a private IP inside a chosen VNet subnet, and the workspace's managed identity and storage accounts can be locked to selected networks, so traffic between the workspace and its backing storage, and between clients and the service, stays inside the organisation's network boundary. Network security groups on the private-endpoint subnet and Azure Firewall can then filter that traffic. The gap is that the service itself does not inspect or verify the content of traffic crossing a domain boundary; it only offers the network placement and filtering primitives. Inspection and verification must be delivered by customer-side controls (firewall policy, NSG rules, private DNS), and the service provides no native cross-domain policy engine of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/deidentification/manage-access",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-network-security",
           "rel": "reference",
-          "title": "De-identification service access and networking"
+          "title": "Configure network security for Azure Health Data Services",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure private endpoints for FHIR service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/network-access",
-          "rel": "reference",
-          "title": "Configure network access for Azure Health Data Services"
+          "title": "Configure private endpoints for Azure Health Data Services",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -1008,17 +1053,23 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "3a9394c6-23bc-4000-b5e4-20eaccc1c800",
       "status": "partial",
-      "statement": "The service provides soft delete for the FHIR and DICOM services and for the workspace, which allows recovery of deleted data within the configured retention window, and Azure Backup can protect the underlying storage accounts and any virtual machines or databases in the surrounding solution. Restoration validation is not a native capability: the FHIR and DICOM services have no restore-to-point-in-time operation, so recovery is exercised by re-importing exported data or by restoring the backing storage, and the organisation must schedule and evidence those tests itself. Infrastructure as code (Bicep, ARM, Terraform) supports rebuilding the service configuration, but that is configuration recovery, not data recovery. Regular, proven backup of the service's own data stores therefore requires a customer-designed export and restore-test process.",
+      "statement": "The service does not provide a single backup control plane covering all of its components. The FHIR service can be protected with Azure Backup through a recovery vault, with documented restore of the FHIR database to a point in time; the DICOM service stores images in a customer-visible storage account that can be protected with blob backup, versioning and soft delete. MedTech and de-identification are processing pipelines rather than stores, so their configuration must be captured as infrastructure as code and their outputs backed up at the destination. Restore validation is not automated by the service: Azure Backup offers restore testing and job reporting, but proving a restore works remains a customer-run exercise, and there is no native mechanism to validate that a restored FHIR or DICOM instance is clinically complete. Regular, proven backup is achievable but requires the customer to design per-component coverage and run restore drills.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms",
           "rel": "reference",
-          "title": "Restore Azure Backup recovery points"
+          "title": "Azure Backup restore options",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-service-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-api-fhir",
           "rel": "reference",
-          "title": "FHIR service disaster recovery"
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-azure-backup",
+          "rel": "reference",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -1029,17 +1080,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "5f2802f3-adf6-46c8-9c60-05400a9788ba",
       "status": "partial",
-      "statement": "Azure Health Data AI Services is a collection of managed services (FHIR service, DICOM service, MedTech service, de-identification service, and the Azure Health Data Services workspace) whose access is governed by Azure RBAC. Built-in roles such as FHIR Data Reader, FHIR Data Writer, FHIR Data Exporter, FHIR Data Contributor, DICOM Data Owner, DICOM Data Reader, and the workspace-level roles let you separate read, write, export and administrative duties, and assignments can be scoped to a management group, subscription, resource group, workspace or individual data service. Custom role definitions can be built from the service's data actions where the built-ins are too broad. However, the service itself does not enforce least privilege: it provides the assignment surface, and the organisation must design role sets, review assignments and remove standing excess. Nothing in the service automatically right-sizes access, so the control is only partly met by the service alone.",
+      "statement": "Azure Health Data AI Services (the workspace, DICOM, FHIR, MedTech and de-identification services) has no authorisation model of its own; every access decision is delegated to Azure RBAC on the resource, so least privilege is achievable only by combining built-in roles, custom role definitions and scope assignment. Built-in roles such as Health Data Services Workspace Contributor, DICOM Data Owner/Reader, FHIR Data Writer/Reader/Exporter and the MedTech service roles separate data-plane from control-plane duties, and custom roles can be authored with explicit dataActions and notDataActions to narrow further. Scope can be set at management group, subscription, resource group or individual resource, and deny assignments and Azure Policy can block broad assignments. The residual gap is that the service itself does not enforce per-record or per-patient authorisation, and role assignment hygiene, periodic access review and separation of duties remain customer processes rather than service features.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-rbac-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-rbac",
           "rel": "reference",
-          "title": "Azure Health Data Services RBAC overview"
+          "title": "Configure Azure RBAC for FHIR",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "What is Azure Health Data Services",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1050,17 +1109,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "2df04e91-39ed-4bf8-8759-f10af00a5c0b",
       "status": "partial",
-      "statement": "Azure Health Data AI Services (the FHIR, DICOM, MedTech and de-identification services) is a managed platform service, so the customer does not own the underlying hosts or their network segmentation. What the customer can control is the service's inbound surface: each workspace service supports Private Link private endpoints, and public network access can be turned off so the service is reachable only through a private endpoint inside a chosen virtual network and subnet. That lets the service be placed in a dedicated zone alongside the workloads that consume it, with NSGs on the endpoint subnet and Azure Firewall or an NVA governing egress from that zone. Segmentation of the provider's own internal tiers is not visible or configurable by the customer, and outbound flows from the managed service itself are not customer-definable, so the control is only partly met by this service's own capabilities.",
+      "statement": "Azure Health Data AI Services (the FHIR, DICOM and MedTech services plus the de-identification and analytics workspace components) is a managed platform service, so the customer does not own the underlying network fabric. What the customer can control is the service's own ingress surface and the paths into it. Each workspace and service instance can be bound to a private endpoint in a customer virtual network, with public network access switched off, so the only reachable path is a private IP in a subnet the customer chooses. That subnet can then be placed in its own zone, with network security groups and user-defined routes governing traffic between it and other zones, and Azure Firewall or a firewall policy providing centralised egress inspection and logging. Segmentation of the provider's internal tiers is not visible or configurable by the customer, and the service does not offer a native zone-to-zone policy engine of its own, so the control is met only by combining the service's private-endpoint and public-access settings with customer-side network controls and monitoring.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-private-link",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Health Data Services"
+          "title": "Configure private link for Azure Health Data Services",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/network-access-control",
           "rel": "reference",
-          "title": "What is Azure Health Data Services"
+          "title": "Network access control for Azure Health Data Services",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -1070,7 +1131,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Health Data AI Services is a managed platform (FHIR service, DICOM service, MedTech service, de-identification and analytics components) for health data. From an Australian cloud security perspective the applicable regimes are: the ACSC ISM (ISM controls on data sovereignty, encryption, logging, access control, supply chain and outsourced processing), the Privacy Act 1988 and Australian Privacy Principles (OAIC, APPs 6, 8, 11, 12 and the Notifiable Data Breaches scheme), the My Health Records Act (Australian Digital Health Agency, s77 and s70B restrictions on holding and taking health records offshore), the Security of Critical Infrastructure Act (Cyber and Infrastructure Security Centre, critical infrastructure asset and cyber incident reporting obligations), and state health records legislation where relevant. Each maps to configuration choices in the service, but none is satisfied by the service alone.",
+      "summary": "Azure Health Data AI Services is a composite of Azure Health Data Services (FHIR service, DICOM service, MedTech/de-identification) plus Azure AI services (Azure OpenAI, Language, Speech, Document Intelligence) and Azure ML. From an Australian cloud-security perspective the applicable controls are: ACSC ISM (ISM-0000 baseline, with the PROTECTED and OFFICIAL: Sensitive overlays, plus the cloud-specific guidance in the ISM's guidelines for outsourced/cloud services and the ACSC's cloud security guidance); Privacy Act 1988 (Cth) APP 8 cross-border disclosure, APP 11 security of personal information, and the Notifiable Data Breaches scheme — health data is sensitive information; My Health Records Act 2012 (Cth) s.77 and the My Health Records Rule 2016 for handling of My Health Record data; National Pathology Accreditation Advisory Council / NPAAC and RCPA requirements if pathology data is processed; the Health Records and Information Privacy Act 2002 (NSW) and equivalent state health records legislation (Vic HPPs, Qld, SA, WA, Tas, ACT, NT) where state health data is in scope; the Security of Critical Infrastructure Act 2018 (Cth) and its Rules for healthcare and medical sector assets; and the Therapeutic Goods Act 1989 / TGA where AI outputs are used as medical devices (software as a medical device). Each maps to specific service capabilities — customer-managed keys, private endpoints, diagnostic logging, de-identification, and data residency in Australia East/Australia Southeast — but none of these constitute evidence of compliance in a live deployment.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1078,39 +1139,54 @@
           "title": "ACSC Information Security Manual"
         },
         {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/",
+          "rel": "reference",
+          "title": "Azure Health Data Services documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-australia-ism",
+          "rel": "reference",
+          "title": "Azure compliance offering: ACSC ISM"
+        },
+        {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
           "title": "OAIC Australian Privacy Principles"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/",
+          "href": "https://www.digitalhealth.gov.au/health-software-and-systems/my-health-record-software-and-systems",
           "rel": "reference",
-          "title": "Azure Health Data Services documentation"
+          "title": "My Health Record software and systems requirements"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-plan-security",
+          "rel": "reference",
+          "title": "Azure security and compliance planning"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Health Data AI Services is a managed platform for de-identifying clinical text and images and for extracting structured insights from unstructured health data, built on Azure Health Data Services (FHIR service, DICOM service, MedTech) plus Azure AI Language and Azure AI Document Intelligence. Key features: PHI de-identification for text and DICOM imaging, annotation and labelling workflows, and analytics export to Fabric/ Synapse. It is typically paired with Azure Health Data Services, Key Vault, Private Link, Log Analytics, Microsoft Entra ID and Azure AI services. Security relies on Entra ID RBAC, managed identities, private endpoints with public access disabled, CMK encryption, diagnostic logging to a locked-down workspace, and Defender for Cloud; note that de-identification output quality must be validated by the organisation, and no deployment is asserted here.",
+      "summary": "Azure Health Data AI Services is a managed platform for de-identifying clinical text and images and for extracting structured insights from unstructured health data, built on Azure Health Data Services (FHIR service, DICOM service, MedTech) plus Azure AI Language and Azure AI Document Intelligence. Key features: PHI de-identification for text and DICOM imaging, annotation and labelling workflows, and analytics pipelines that write results back to FHIR or DICOM. It is typically paired with Azure Health Data Services workspaces, Azure Storage, Key Vault, Private Link, Microsoft Entra ID and Azure Monitor. Security relies on Entra ID RBAC and managed identities, private endpoints with public access disabled, CMK encryption via Key Vault, diagnostic logging to a Log Analytics workspace, and Defender for Cloud. Note it is a preview/limited-availability offering, so confirm regional availability and that de-identification output is validated before relying on it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/deidentification/overview",
           "rel": "reference",
-          "title": "De-identification service overview"
+          "title": "De-identification service in Azure Health Data Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/health-data-services/overview",
           "rel": "reference",
           "title": "Azure Health Data Services overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/security-baseline",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/health-data-services/security-controls",
           "rel": "reference",
-          "title": "Azure Health Data Services security baseline"
+          "title": "Security controls for Azure Health Data Services"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Health Data AI Services is a composite of separately SLA-covered services: Azure Health Data Services (FHIR, DICOM, MedTech), Azure API for FHIR, Azure OpenAI/Foundry models, Azure Storage, Key Vault, Event Hubs and networking. Each carries its own published uptime commitment (typically 99.9% for single-region deployments, higher for zone-redundant or multi-region configurations), and the composite has no single blended SLA. These commitments address availability only. They do not specify RTO or RPO; those are design outcomes you set and evidence yourself. Microsoft documents paired-region support, geo-redundant storage and backup options that can support DR objectives, but no SLA guarantees a recovery time or data-loss window. You must test failover and record measured RTO/RPO.",
+      "summary": "Azure Health Data AI Services is a composite of separately SLA-covered services (Health Data Services/FHIR and DICOM, Azure Health Bot, Azure OpenAI, Storage, Key Vault, Event Hubs, and the compute/network underneath). Microsoft publishes no single SLA for the bundle; each component's own uptime commitment applies, and SLAs are financial service credits, not RTO/RPO guarantees. Availability is addressed by regional redundancy and paired-region support; disaster recovery, RTO and RPO remain customer design decisions (multi-region deployment, backup/export, failover runbooks) that the ISM expects you to document and test. No SLA states a recovery time or recovery point objective.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1118,59 +1194,44 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-service-sla",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-overview",
           "rel": "reference",
-          "title": "Azure Health Data Services SLA and reliability"
+          "title": "Azure Health Data Services overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview",
           "rel": "reference",
-          "title": "Azure reliability guidance and disaster recovery"
+          "title": "Azure reliability and business continuity documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/business-continuity-disaster-recovery",
+          "rel": "reference",
+          "title": "FHIR service disaster recovery guidance"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Health Data AI Services is a bundle of managed services (FHIR service, DICOM service, MedTech service, de-identification, and analytics/workspace components) rather than a single deallocatable resource. Cost control comes from: deleting or pausing ingestion pipelines (MedTech), stopping workspace compute and Spark pools when idle, choosing the right FHIR/DICOM service tier and scaling throughput units down, using reserved capacity for steady workloads, and applying budgets, tags and cost alerts. There is no \"stop/deallocate\" button for the managed data services themselves; data persists and is billed for storage. Security implications: deleting services destroys data unless exported first, scaling down can breach availability and audit-logging expectations, and cost tooling needs least-privilege RBAC.",
+      "summary": "Azure Health Data AI Services is a bundle of managed services (FHIR service, DICOM service, MedTech service, de-identification, and Azure Health Data Services workspaces) rather than a single deallocatable resource. Cost control comes from deleting or scaling workspace instances, choosing service tiers and provisioned throughput, using autoscaling on FHIR/DICOM, stopping MedTech pipelines, and applying budgets, tags and cost analysis. There is no \"stop/deallocate\" button like a VM; the closest is deleting the workspace or scaling down throughput, which reduces cost but also removes availability. Security implications include loss of audit continuity, key and identity dependencies, and data retention obligations.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-resource",
           "rel": "reference",
-          "title": "FHIR service overview and tiers"
+          "title": "Azure Health Data Services FHIR service overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-scaling",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/configure-azure-api-fhir",
           "rel": "reference",
-          "title": "Scale FHIR service throughput units"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-reserved-capacity",
-          "rel": "reference",
-          "title": "FHIR service reserved capacity"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/dicom/dicom-service-overview",
-          "rel": "reference",
-          "title": "DICOM service overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/iot/iot-connector-overview",
-          "rel": "reference",
-          "title": "MedTech service overview"
+          "title": "Configure FHIR service settings and throughput"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
           "rel": "reference",
-          "title": "Create and manage budgets"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/basic-logs-configure",
-          "rel": "reference",
-          "title": "Azure Monitor cost options"
+          "title": "Create and manage Azure budgets"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Health Data AI Services is a bundle of managed services (FHIR service, DICOM service, MedTech/health data services, and de-identification) rather than a single tunable engine, so throughput is improved per component. Options include: scaling FHIR service instances and choosing tier/throughput units; DICOM service scale-out and bulk import/export via jobs; MedTech device-message batching and normalisation; using $export/$import bulk operations instead of paged reads; and placing clients close to the workspace region. Security implications centre on private endpoints and managed identity for bulk storage access, RBAC on export destinations, and audit logging of bulk operations. No live deployment is asserted here.",
+      "summary": "Azure Health Data AI Services is a bundle of managed services (DICOM, FHIR, MedTech/health data services, de-identification, and analytics) rather than a single tunable compute resource, so throughput is improved per component. Options include: scaling service instances/units (FHIR service scale units, DICOM service instance count, MedTech device throughput), choosing higher-tier SKUs and provisioned throughput, batching and bulk operations (FHIR $export/$import, bulk DICOM STOW-RS), partitioning and indexing design, caching, and co-locating dependent services in the same region. Security implications centre on private endpoints and network isolation surviving scale-out, managed identity and RBAC for bulk jobs, key/CMK scope for new instances, and audit logging of high-volume operations. No live deployment is asserted.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/fhir-service-resource",
@@ -1183,9 +1244,19 @@
           "title": "DICOM service overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/configure-azure-api-fhir",
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/azure-api-for-fhir/fhir-service-scaling",
           "rel": "reference",
-          "title": "Configure Azure API for FHIR"
+          "title": "Scaling the FHIR service"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/fhir/export-data",
+          "rel": "reference",
+          "title": "Bulk export of FHIR data"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/healthcare-apis/healthcare-apis-network-security",
+          "rel": "reference",
+          "title": "Network security for health data services"
         }
       ]
     }

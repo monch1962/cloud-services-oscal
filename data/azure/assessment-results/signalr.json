@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T23:17:26Z",
+    "generated": "2026-12-09T13:53:05Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,13 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "c2e4f240-4a37-44ff-b109-145e55fbd60c",
-      "status": "not-supported",
-      "statement": "Azure SignalR Service does not offer a documented option to have its gateway traffic decrypted and inspected. The service is a fully managed endpoint: TLS is terminated by Microsoft, and there is no supported way to insert a customer-controlled TLS-inspecting proxy, Azure Firewall TLS inspection, or NVA between the client and the hub for the SignalR connection itself. Azure Firewall Premium TLS inspection applies to traffic you route through the firewall, and SignalR client traffic to the service's own endpoint is not a supported target for that. A customer could front their own application tier with a TLS-inspecting firewall, but that inspects traffic to their app, not the hub. There is no compensating native measure, so this control cannot be met by the service.",
+      "status": "partial",
+      "statement": "Azure SignalR Service terminates TLS at its own front end and does not expose a customer-configurable gateway through which you can decrypt and inspect hub traffic; the service offers no TLS inspection or interception feature. Inspection has to be placed on the client side of the connection: Azure Firewall (Premium) with TLS inspection can decrypt and examine traffic from clients that egress through it, provided the client trusts the firewall's intermediate CA and the application's certificate validation permits it. Note that SignalR clients using WebSockets over TLS are subject to the same interception constraints as any TLS traffic, and the service's own leg of the connection remains encrypted end to end and uninspected. So the control can be met for the client-to-firewall segment only, not for the managed service's internal handling.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-security",
           "rel": "reference",
-          "title": "Security in Azure SignalR Service"
+          "title": "Security in Azure SignalR Service",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features#tls-inspection",
+          "rel": "reference",
+          "title": "Azure Firewall Premium TLS inspection",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -38,18 +45,26 @@
     {
       "control-id": "ism-0348",
       "uuid": "2439120b-d266-4881-9103-f486db1f5f26",
-      "status": "not-supported",
-      "statement": "Azure SignalR Service is a fully managed messaging service. Customers never hold or handle the underlying media: messages are transient, held in memory and in provider-managed storage, and there is no customer-accessible disk, volume or backup artefact to sanitise. The service offers no soft delete, purge protection, immutability policy or customer-driven purge operation, and no deletion-audit log of its own; diagnostic settings can forward connectivity and message logs to a Log Analytics workspace, but these record service activity, not the destruction of storage media. Cryptographic erasure is not available either, because SignalR does not support customer-managed keys for its own data. Media sanitisation for the platform therefore sits entirely with Microsoft under its own processes, and the customer's obligation is to document that reliance rather than to configure anything in the service.",
+      "status": "partial",
+      "statement": "Azure SignalR Service is a managed messaging service; customers do not hold or sanitise the underlying media, so the media-sanitisation procedure itself sits with Microsoft. What the service does expose is a set of documented deletion and erasure options that a customer procedure can be built around: deleting a SignalR resource removes its configuration and message data, and the service supports customer-managed keys held in Azure Key Vault, so revoking or deleting the key renders stored data unreadable (cryptographic erasure). Resource-level soft delete and purge protection are not offered for SignalR resources themselves, so an accidental deletion cannot be recovered from within the service and there is no retention window to log against. Deletion events are visible through Azure Activity Log and can be routed to a Log Analytics workspace via a diagnostic setting, giving an auditable record of when a resource was removed. The customer-side procedure, retention period and review cadence remain the organisation's responsibility.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Enable diagnostic logging for Azure SignalR Service"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-security",
           "rel": "reference",
-          "title": "What is Azure SignalR Service"
+          "title": "Security for Azure SignalR Service",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault",
+          "rel": "reference",
+          "title": "Use Key Vault to manage customer-managed keys for SignalR",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -60,27 +75,24 @@
       "control-id": "ism-0400",
       "uuid": "cf62e60d-7926-4577-adc8-b2ff60779402",
       "status": "partial",
-      "statement": "Azure SignalR Service is a managed real-time messaging resource whose isolation boundary is the resource itself: each SignalR resource has its own endpoint, access keys, upstream configuration and connection strings, so separate resources per environment keep message traffic and client connections apart. Microsoft documents subscription as the primary management and billing boundary, with resource groups and management groups used for policy and access scoping; separate subscriptions give the strongest separation of quota, RBAC and policy, while resource groups alone share subscription-level limits and any subscription-scoped role assignments. Network isolation is available through Private Endpoint (inbound private IP in a chosen VNet/subnet) and, for upstream and outbound scenarios, VNet integration or managed identity-based upstream, but SignalR has no VNet injection of its own and no per-environment network boundary beyond what you build. Nothing in the service enforces environment segregation; it depends on the customer's landing-zone design, naming, policy and deployment pipelines.",
+      "statement": "Azure SignalR Service is a managed real-time messaging resource with no inherent notion of environments; segregation is achieved entirely through the Azure resource hierarchy and network design around each instance. Separate subscriptions give the strongest boundary, since instances, keys, upstream endpoints and diagnostic settings are scoped per subscription and per resource group, and Azure RBAC assignments can be confined to a single resource group so a developer role in test cannot see production instances. Management groups only help by letting you apply policy and access at scale; they do not themselves separate data. Virtual network isolation is available only on the Premium tier, where private endpoints and network ACLs can place an instance on a distinct network per environment; the Free and Standard tiers expose a public endpoint only. Managed identities are per-instance and per-environment, but they govern outbound access to upstream and event sources, not who can reach the hub. Nothing in the service prevents a client in one environment from connecting to another environment's endpoint if it holds a valid access key, so key custody and endpoint distribution remain customer responsibilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-azure-private-endpoint",
           "rel": "reference",
-          "title": "Use private endpoints for Azure SignalR Service"
+          "title": "Use private endpoints for Azure SignalR Service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-internals",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-managed-identities",
           "rel": "reference",
-          "title": "Azure SignalR Service internals"
+          "title": "Managed identities for Azure SignalR Service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-authorize-managed-identity",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions",
-          "rel": "reference",
-          "title": "Subscription considerations and recommendations"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,22 +103,19 @@
       "control-id": "ism-0430",
       "uuid": "ddcd4450-3bdb-485c-a16b-bd3f0951d536",
       "status": "partial",
-      "statement": "Azure SignalR Service has no per-user access model of its own: clients reach a hub through an endpoint authenticated with an access key, and the service issues short-lived client access tokens (and, for upstream/negotiate scenarios, tokens minted by your own app server). Removing a person's legitimate access is therefore done in your application's identity layer and token-issuing code, not in the SignalR resource. What the resource does offer is blunt, service-wide cutoffs: disabling public network access or restricting the network ACLs, regenerating either of the two access keys, or deleting the resource. These stop all clients and servers at once, not one leaver, and key rotation only takes effect for new connections once every legitimate consumer has the new key. Azure Policy can deny or audit configuration changes but does not revoke existing access. Same-day removal for an individual depends on your token issuance and connection lifecycle, so this is only partly supported by the service.",
+      "statement": "Azure SignalR Service has no per-user access model of its own: clients reach a hub through an endpoint authenticated with an access key, and the service does not hold user accounts, so there is no user whose access can be suspended. What can be withdrawn is the ability to reach the service at all. Disabling public network access on the resource, or restricting it to private endpoints, cuts off all public callers in one operation and is reversible by re-enabling the setting. Rotating or deleting an access key invalidates every client and server that holds the old key, but the service allows two keys so a rotation can be staged, and a deleted key cannot be restored, only regenerated. Azure Policy can deny new resources or flag non-compliant ones but does not remove access from a running service. None of these is a same-day, per-person revocation; that has to be built in the application's own identity layer.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authenticate-oauth",
-          "rel": "reference",
-          "title": "Authentication and authorization for Azure SignalR Service"
+          "title": "Network access control for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -117,17 +126,19 @@
       "control-id": "ism-0445",
       "uuid": "9ff4ac9b-cf98-4a7f-afbe-ca19630507ac",
       "status": "partial",
-      "statement": "Azure SignalR Service has no service-specific built-in roles of its own; administration is governed by the generic Azure RBAC roles (Owner, Contributor, Reader, and narrower roles such as SignalR Service Contributor and SignalR/Web PubSub Service Owner where the provider publishes them) plus Microsoft.SignalRService resource-provider operations. Azure RBAC can bind these roles to a dedicated privileged identity, and Microsoft Entra ID supports separate privileged accounts, Privileged Identity Management and access reviews to keep them distinct from day-to-day accounts. However, nothing in the service enforces that a privileged account is used solely for privileged duties: the platform will accept any identity holding a role assignment, including a shared or everyday account. Meeting the control depends on the organisation's identity governance design and on conditional access or PIM policy, not on a SignalR capability. Assigning Contributor at subscription scope would also grant broad rights over unrelated resources, so scope should be narrowed to the SignalR resource or its resource group.",
+      "statement": "Azure SignalR Service has no service-specific built-in roles of its own; administration is governed by the generic Azure RBAC roles (Owner, Contributor, Reader, plus User Access Administrator and the SignalR Service Owner role where the provider exposes it) assigned over the resource, resource group or subscription. Azure RBAC and Microsoft Entra ID can support dedicated privileged identities, since role assignments are made to separate accounts and privileged access can be time-bound through Privileged Identity Management. However, nothing in SignalR enforces that a privileged assignment is held only by an account used solely for privileged duties; that separation is a directory governance decision made in Entra ID and PIM, not a capability of the service. Assigning Contributor or Owner at subscription scope also grants broad rights over unrelated resources, which works against the intent of a dedicated privileged account.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID"
+          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -137,18 +148,14 @@
     {
       "control-id": "ism-1030",
       "uuid": "ac4adb80-4ff7-4b40-801a-09b2a40264e7",
-      "status": "not-supported",
-      "statement": "Azure SignalR Service is a fully managed PaaS offering. Customers do not deploy or control a network intrusion detection or prevention system inside the service's boundary, and Microsoft does not expose a customer-configurable NIDS/NIPS positioned inside the outermost firewall for the service. Network controls available to the customer are upstream of the service: service tags and private endpoints with Azure Private Link, IP-based access control rules, and Azure network security groups or Azure Firewall in the customer's own virtual network. Those controls filter traffic but do not constitute a NIDS/NIPS generating alerts against a firewall ruleset for the SignalR service itself. Detection of malicious traffic patterns must be inferred from SignalR connectivity and messaging logs in a SIEM, which is not equivalent to the control's requirement.",
+      "status": "not-applicable",
+      "statement": "Azure SignalR Service is a fully managed PaaS messaging service. Customers do not deploy gateways or firewalls in front of it, and there is no customer-controlled network segment inside an outermost firewall where a network intrusion detection or prevention system could be placed. Microsoft operates the underlying network and its own monitoring; the customer has no visibility into or configuration of that layer. SignalR offers network controls such as private endpoints, network access control rules, and service tags, but these are access restrictions, not intrusion detection. There is no NIDS or NIPS capability in the service and no placement point for one, so the control's subject matter does not exist for this service. Customers needing network intrusion detection must apply it to their own virtual networks and on-premises segments, not to SignalR.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-private-endpoints",
-          "rel": "reference",
-          "title": "Private endpoints for Azure SignalR Service"
+          "title": "Network access control for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -158,13 +165,14 @@
     {
       "control-id": "ism-1139",
       "uuid": "cfcd55df-7b67-4f28-912d-4a4f8e4e485e",
-      "status": "partial",
-      "statement": "Azure SignalR Service supports TLS 1.2 and TLS 1.3 on its endpoints, and Microsoft documents TLS 1.2 as the minimum accepted version for the service. The service does not currently offer a customer-configurable setting to require TLS 1.3 only, nor a per-resource minimum TLS version property comparable to that on Storage or App Service. An organisation needing to guarantee that only the newest TLS version is negotiated cannot enforce that from the SignalR resource configuration; it can only be approximated by restricting clients and by relying on the service's documented defaults. This is a genuine configuration gap rather than something another Azure service can close.",
+      "status": "not-supported",
+      "statement": "Azure SignalR Service allows the minimum TLS version for client connections to be set to 1.2, and this is the highest minimum the service documents. There is no option to require TLS 1.3, and no documented roadmap item for it. Because the service cannot be configured to accept only the newest TLS version, the requirement to use only the latest version of TLS cannot be met by this service's own settings; the residual exposure is that TLS 1.2 connections remain acceptable to the endpoint.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-security",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-tls-enable",
           "rel": "reference",
-          "title": "Azure SignalR Service security"
+          "title": "Enforce TLS for Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -174,13 +182,20 @@
     {
       "control-id": "ism-1175",
       "uuid": "8261d4d0-3258-492e-8a0f-f1aea5a04d42",
-      "status": "not-applicable",
-      "statement": "This control governs privileged user accounts and their ability to reach the internet, email and web services. Azure SignalR Service does not create, host or manage user accounts; authentication of administrators is performed by Microsoft Entra ID and of application clients by whatever token mechanism the application configures. The service therefore has no privileged accounts of its own whose internet access it could restrict, and it offers no mechanism to constrain what an administrator's account can browse. Any restriction on privileged accounts reaching the internet is enforced by the customer's identity provider, conditional access policies, endpoint controls and network egress filtering, which sit outside this service. The service's contribution is limited to allowing its data plane to be reached only over private endpoints, which removes one internet-reachable target from an administrator's path.",
+      "status": "not-supported",
+      "statement": "Azure SignalR Service does not manage user identities or internet egress for people, so it cannot itself prevent a privileged account from browsing the web or using email. The service does support Entra ID authorisation for the data plane and Azure RBAC for management, which lets the organisation avoid shared access keys and apply Conditional Access, but Conditional Access policies that block internet or browser access for privileged accounts are an Entra ID and Defender for Cloud Apps capability, not a SignalR feature. Restricting administrators to a segregated management path (Bastion, privileged access workstations) and blocking general internet access from those accounts must be configured in Entra ID, Intune and the network layer. SignalR's contribution is limited to removing internet-reachable endpoints via private endpoints and disabled public network access, which reduces exposure but does not meet the control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-azure-active-directory-integration",
           "rel": "reference",
-          "title": "Use private endpoints for Azure SignalR Service"
+          "title": "Entra ID integration for SignalR",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-disable-public-network-access",
+          "rel": "reference",
+          "title": "Disable public network access",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -190,18 +205,14 @@
     {
       "control-id": "ism-1263",
       "uuid": "1e8ce926-cf3a-46fd-ab98-2792297153db",
-      "status": "partial",
-      "statement": "Azure SignalR Service is a managed platform service, not a server application with its own local accounts, so there is no per-application account model inside the service. Administration is expressed as Azure RBAC role assignments on the SignalR resource, and each assignment can name a distinct user, group or managed identity, which allows a unique privileged identity per SignalR resource or per application team. Access keys and connection strings are a shared-secret alternative and are not unique per administrator, so they work against the intent of this control; where keys are used, rotation and Key Vault storage are the only mitigations. The service does not prevent several applications from sharing one privileged identity, and it does not enforce uniqueness. Achieving the control relies on the organisation issuing separate accounts or managed identities per application and assigning roles at resource scope rather than subscription scope.",
+      "status": "not-supported",
+      "statement": "Azure SignalR Service does not model individual server applications as separate administrative objects, so there is no mechanism to create a distinct privileged account per application. Access is controlled through Azure RBAC on the SignalR resource (for example Contributor or SignalR Service Owner for management, and Reader for visibility) and through Entra ID identities used for data-plane access with access keys or Entra tokens. Any per-application separation of privileged identities must be built by the customer using separate Entra ID accounts and narrowly scoped role assignments at the resource or resource group level; the service itself neither requires nor enforces unique accounts per application.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
-          "rel": "reference",
-          "title": "What is Azure role-based access control"
+          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -211,13 +222,14 @@
     {
       "control-id": "ism-1369",
       "uuid": "8e1310b1-5755-44da-b8ff-0861fa92774a",
-      "status": "partial",
-      "statement": "Azure SignalR Service terminates TLS on Microsoft-managed front ends, and Microsoft documents that its endpoints negotiate modern cipher suites including AES-GCM variants. However, the service exposes no customer control over cipher-suite preference or ordering, and no documented per-resource policy to restrict negotiation to AES-GCM suites only. The organisation therefore cannot enforce this requirement through SignalR configuration; it depends on Microsoft's platform defaults and on the client's own TLS stack. Where the customer controls the client (for example a browser or .NET client), the client can be constrained to AES-GCM suites, but that is a client-side measure, not a service guarantee.",
+      "status": "not-supported",
+      "statement": "Azure SignalR Service does not expose any cipher suite configuration. The TLS handshake cipher suites are chosen by the platform and are not documented as selectable per resource, so an organisation cannot require AES-GCM for SignalR connections. There is no policy setting, ARM property or portal option to restrict the negotiated cipher suite. The control is therefore not supported by the service itself; any assurance would have to come from platform-level behaviour that Microsoft does not document as a guarantee for this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-security",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-tls-enable",
           "rel": "reference",
-          "title": "Azure SignalR Service security"
+          "title": "Enforce TLS for Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -228,17 +240,19 @@
       "control-id": "ism-1385",
       "uuid": "2fcce17e-aaca-4edb-a0a0-840434eb7a93",
       "status": "partial",
-      "statement": "Azure SignalR Service has no administrative plane that the customer reaches over the internet in the sense of managing servers: configuration is performed through the Azure Resource Manager control plane, which is authenticated and authorised by Entra ID and can be restricted with conditional access, PIM and privileged access groups. The data plane can be locked to private endpoints with public network access disabled, so application traffic never traverses the internet. However, the ARM management endpoints themselves are Microsoft-hosted public endpoints; they are not placed behind a customer private endpoint, and Azure Bastion is irrelevant here because there are no customer-managed jump hosts or VMs to administer. Segregation of administrative infrastructure is therefore achieved through identity and control-plane governance plus private data-plane access, not through network isolation of an admin subnet.",
+      "statement": "Azure SignalR Service has no administrative plane of its own that a customer operates; management happens through the Azure control plane (portal, CLI, ARM, Entra ID roles). Segregation of that administrative access is therefore delivered by Azure platform services, not by SignalR: Azure Bastion provides browser or native-client RDP/SSH to jump hosts without exposing management ports to the internet, and those hosts can sit in a dedicated management subnet with NSGs and Azure Firewall policy limiting egress. Access keys and connection strings for the SignalR resource should be held in Key Vault and reached over private endpoints, and the resource's public network access disabled so that no data-plane administration occurs over the internet. SignalR itself cannot enforce that administrators use a segregated path; that depends on the customer's Bastion, subnet and Conditional Access configuration, so the control is only partly supported by the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault-integration",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
+          "title": "Key Vault integration for SignalR",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Use private endpoints for Azure SignalR Service"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -249,12 +263,13 @@
       "control-id": "ism-1416",
       "uuid": "10c3b97a-05ba-44d0-8e7e-860dbad6be68",
       "status": "not-applicable",
-      "statement": "This control concerns host-based software firewalls on workstations and servers. Azure SignalR Service is a managed platform service: the customer is not given operating system access, cannot install agents or firewall rules on the service's hosts, and Microsoft operates the underlying compute. There are no customer workstations or servers in scope of this service to carry a software firewall. The equivalent restriction of inbound connections is achieved at the service level by disabling public network access and permitting only private-endpoint traffic, and on the customer side by network security groups and Azure Firewall on the subnets that host the application servers connecting to SignalR. Those host firewalls must be assessed against the customer's own VM and workstation estate, not against this service.",
+      "statement": "This control concerns host-based firewalling on workstations and servers that the organisation operates. Azure SignalR Service is a managed service: customers are not given operating system access, cannot install host firewall agents, and cannot define per-process inbound or outbound rules on the service's compute. There is no server or workstation in the customer's scope for this service to apply the control to. Where the organisation runs its own application servers or jump hosts that connect to SignalR, host firewalls on those machines are a customer responsibility and are outside what the SignalR service provides. The service's own network restrictions (private endpoints, disabled public network access, IP rules) are network-level controls, not a software firewall on a host, so they should not be counted as satisfying this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-network-security",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
+          "title": "Network security for Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -265,27 +280,31 @@
       "control-id": "ism-1431",
       "uuid": "d9de6767-cbb4-4666-8ffd-aadff94f4471",
       "status": "partial",
-      "statement": "Azure SignalR Service is a managed WebSocket/SSE/Long Polling relay. Microsoft documents platform-level DDoS protections for its endpoints and publishes Azure DDoS Protection as a separate, purchasable capability, but SignalR Service itself exposes no customer-configurable rate limiting, connection throttling, or per-hub capacity ceiling beyond unit count and the documented per-unit connection and message limits. Throttling of the backend (Functions, App Service, Storage, Service Bus, Event Grid) must be built by the customer: API Management rate-limit and quota policies in front of upstream REST calls, upstream service autoscale maximums, and SignalR upstream settings (upstream retry, message size, and connection-count limits) to bound fan-out. Cost exposure from a flood is real because billing is per unit and per message, so the customer must agree capacity, cost, notification thresholds, service-disable thresholds, pre-approved runbook actions, and upstream scrubbing arrangements with Microsoft through support and their account team; Microsoft does not document these as a per-customer contractual artefact in the service documentation.",
+      "statement": "Azure SignalR Service is a managed WebSocket/SSE/Long Polling relay; the platform documents DDoS protection at the Azure network edge, but the ISM control is largely a discussion-and-agreement obligation that no service feature satisfies on its own. What the service does document: Azure DDoS Protection (Network Protection or IP Protection) can be enabled on the virtual network where Private Endpoints or the service's associated resources sit, and Azure Front Door can front the service to absorb and filter volumetric and application-layer floods. SignalR's own scale model is the primary capacity lever: the Standard/Premium tiers support manual and automatic scale-out of units, and Premium adds autoscale with a documented maximum unit count, which caps both capacity and cost exposure. Cost exposure from a flood is bounded by the unit ceiling and by the fact that messages and connections are billed per unit, but Microsoft does not publish a DoS-specific cost indemnity. Availability monitoring is available through Azure Monitor metrics (server errors, connection counts, message counts) and alerts, but thresholds for shutting off functionality and pre-approved response actions are customer-side runbook decisions, and upstream traffic-blocking arrangements rest on Microsoft's edge filtering rather than a negotiated per-customer commitment. Treat as partial: the technical levers exist, the contractual discussion items must be settled with Microsoft and recorded.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-sample-flexible-throttling",
-          "rel": "reference",
-          "title": "API Management rate-limit and quota policies"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/concept-upstream",
-          "rel": "reference",
-          "title": "Upstream settings in Azure SignalR Service"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-messages-and-connections",
           "rel": "reference",
-          "title": "Messages and connections in Azure SignalR Service"
+          "title": "Messages and connections in Azure SignalR Service",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-scale-signalr",
+          "rel": "reference",
+          "title": "Scale an Azure SignalR Service instance",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
+          "rel": "reference",
+          "title": "Azure Front Door overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -296,22 +315,25 @@
       "control-id": "ism-1436",
       "uuid": "81eaa9e7-dad8-433f-9c98-db879ee35e60",
       "status": "partial",
-      "statement": "SignalR Service can be separated from more exposed services by placing it in its own resource group, subscription, or hub namespace, and by using separate SignalR resources for internet-facing versus internal traffic. Azure DDoS Protection plans and Azure Front Door with WAF can be attached to the internet-facing path, and Private Endpoints with network ACLs can keep internal hubs off the public internet. However, SignalR Service is a shared multi-tenant PaaS endpoint: the customer cannot place it in a dedicated network segment or isolate its underlying infrastructure, and DDoS Protection plan association is limited to virtual networks rather than the SignalR resource itself. Segregation is therefore achieved by resource, subscription, and identity boundaries plus separate front-door and WAF profiles, not by network-level isolation of the service.",
+      "statement": "Azure SignalR Service can be segregated from more exposed services, but only through deployment topology that the customer designs. Each SignalR resource is a separate endpoint with its own access keys, and the Premium tier supports Private Endpoints so that inbound traffic from the backend and clients can be restricted to a virtual network rather than the public internet, which materially reduces the attack surface of the relay itself. Separate SignalR resources per workload, separate resource groups and subscriptions, and separate Front Door or Application Gateway front ends allow a heavily targeted public-facing service to be isolated from a critical one. What the service does not provide is any built-in notion of criticality tiers or automatic isolation: the shared Azure control plane and the shared multi-tenant data plane remain common to all instances, and the customer must enforce network and identity separation. Rate limiting and throttling of the backend is not native to SignalR, so fronting with API Management or Front Door is needed to protect the upstream service. Status is partial because segregation is achievable by architecture, not by a service control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-sample-flexible-throttling",
           "rel": "reference",
-          "title": "Use private endpoints for Azure SignalR Service"
+          "title": "Throttle requests with Azure API Management",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-scale-multi-instance",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-private-endpoint",
           "rel": "reference",
-          "title": "Scale with multiple instances of Azure SignalR Service"
+          "title": "Private endpoints for Azure SignalR Service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -322,17 +344,19 @@
       "control-id": "ism-1508",
       "uuid": "95062bcb-cb0b-4826-9de1-6a218d319d68",
       "status": "partial",
-      "statement": "Privileged control over SignalR resources can be constrained with Azure RBAC: assign SignalR Service Owner or Contributor only at the narrowest scope that works, avoid subscription-level Owner, and use custom roles listing only the specific SignalR operations an administrator needs. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, justification, ticket reference, MFA and a bounded activation window, and access reviews can re-certify them. What RBAC cannot do is limit privileged runtime access through the service itself: anyone holding a SignalR access key, or a token minted with the server or client role claim, has full access to hubs and connections. Restricting that requires separate key management, rotation and per-hub token issuance controls operated by the customer.",
+      "statement": "Privileged SignalR operations - regenerating access keys, changing upstream or service mode, scaling units, deleting the resource - are all Azure control-plane actions and can be confined with RBAC. Assign the narrowest built-in role (for example SignalR/Web PubSub Service Contributor rather than Owner) at the resource or resource group scope, and use custom roles to strip actions such as listKeys or regenerateKey from roles that do not need them. Deny assignments and Azure Policy can block key-listing at broader scopes. The gap is that the service has no finer-grained privileged role inside the data plane: a principal with key access has full hub-level authority, and there is no per-hub or per-message-type privileged role. Limiting privileged access to only what duties require is therefore achievable for management actions but not for key-based data-plane authority, which must be constrained by process and key rotation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-authorize-managed-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-using-rbac",
           "rel": "reference",
-          "title": "Use managed identities to access Azure SignalR Service"
+          "title": "Authorize access to Azure SignalR Service with Azure RBAC",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Configure Microsoft Entra Privileged Identity Management"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -343,17 +367,25 @@
       "control-id": "ism-1509",
       "uuid": "9c0abb2b-12b9-4bd3-82a6-46b9f36f0c8d",
       "status": "partial",
-      "statement": "Privileged actions on a SignalR resource are Azure control-plane operations and are recorded in the subscription's Azure Activity Log, including role assignments, resource configuration changes and key operations. Activity Log entries can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings, and Entra ID sign-in and audit logs capture privileged identity activity when tenant diagnostic settings are configured. SignalR itself does not emit a separate privileged-access audit stream, and the Activity Log is retained for only 90 days by default unless exported. Centralisation therefore depends on the customer configuring subscription and tenant diagnostic settings and forwarding them to a central workspace. Note that data-plane access via access keys or client connections is not a privileged access event and is not captured in the same way.",
+      "statement": "Privileged actions on a SignalR resource are Azure control-plane operations and are recorded in the Azure Activity Log, which captures who changed what on the resource, including role assignments, key regeneration, network and upstream configuration changes, and service mode changes. Activity Log entries can be routed to a Log Analytics workspace, a storage account or an event hub through a diagnostic setting, and Entra ID sign-in and audit logs for the privileged identities are captured separately in Entra ID diagnostic settings. PIM activation events are also logged. The gap is that SignalR itself emits no privileged-access audit stream of its own, and the Activity Log is not enabled for export by default, so central logging depends on the customer configuring diagnostic settings and on the subscription-level Activity Log being retained. Data-plane use of access keys is not attributed to an individual identity, so key-based privileged use is not centrally attributable unless local authentication is disabled.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Enable diagnostic logs for Azure SignalR Service"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/overview-monitoring-health",
+          "rel": "reference",
+          "title": "Microsoft Entra monitoring and health",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -364,17 +396,25 @@
       "control-id": "ism-1511",
       "uuid": "d82de814-63a7-444e-9d70-b75b4b1551c4",
       "status": "partial",
-      "statement": "SignalR Service holds no customer data at rest that requires backup; its durable state is the resource configuration (service mode, SKU and unit count, upstream and serverless settings, CORS, managed identity, private endpoints, network ACLs, diagnostic settings). Retention of that configuration is achieved by keeping it in source control with tagged releases and by scheduled exports to storage with a retention policy aligned to business continuity requirements. The service itself does not schedule, retain or report on backups, so the cadence, retention period and criticality mapping are entirely customer-defined. Diagnostic logs and metrics can be routed to a Log Analytics workspace or storage account with its own retention settings, which supports the audit side of continuity but is not a backup of the service.",
+      "statement": "SignalR Service holds no persistent customer data, so retention decisions apply to configuration and to any application data the customer routes through or stores alongside it. The service supports the mechanics needed: resource locks to prevent accidental deletion, soft delete and purge protection on the storage account used for exported configuration, immutable retention policies aligned to business continuity requirements, and infrastructure as code in a versioned repository so any prior configuration state can be re-established. Retention period, frequency and criticality tiering are customer policy choices that SignalR does not enforce or report on. There is no service-level backup schedule or retention setting for SignalR, so the organisation must define and operate the export cadence and retention itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Configure data retention in Azure Monitor Logs"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-disaster-recovery",
           "rel": "reference",
-          "title": "Monitor Azure SignalR Service with diagnostic logs"
+          "title": "Resiliency and disaster recovery for Azure SignalR Service",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -385,17 +425,25 @@
       "control-id": "ism-1574",
       "uuid": "8e69cb65-7378-45a3-9b16-455ee969b23e",
       "status": "partial",
-      "statement": "SignalR itself stores no durable customer data set that can be exported: messages are transient and the service exposes no backup, export or migration interface, so there is no in-service mechanism to move data out without loss. What can be captured is configuration and connection metadata. Resource configuration can be exported as ARM/Bicep templates or read through Resource Graph, and diagnostic logs forwarded to a Log Analytics workspace can be exported or retained under workspace settings, giving a record of service activity for migration or decommissioning evidence. The substantive requirement, that portability and no-loss exit be documented in the contract, is met only through the Microsoft Products and Services Agreement, the Microsoft Online Services Terms and any negotiated data-export clauses, not through the service. Customers should confirm in writing what Microsoft will return or retain at termination, since SignalR provides no self-service means to retrieve message content.",
+      "statement": "SignalR Service does not store application data as a system of record; it relays messages and holds connection and group state, so there is no portable data export or backup facility for the service itself. Configuration can be captured in a portable form through ARM/Bicep templates and exported resource definitions, which supports service migration and decommissioning of the configuration layer. Message content and any state the application needs to retain must be backed up by the application in its own store, not by SignalR. Microsoft's contractual terms (Microsoft Products and Services Data Protection Addendum and the Microsoft Customer Agreement) cover data handling and deletion on service exit, but the customer should confirm in its own contract that export of its data before decommissioning is addressed, since the service provides no native bulk export. Treat this as partial: configuration is portable, service data is not.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-diagnostic-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/export-template-portal",
           "rel": "reference",
-          "title": "Enable diagnostic logging for Azure SignalR Service"
+          "title": "Export a template from the Azure portal",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/templates/microsoft.signalrservice/signalr",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-azure-functions",
           "rel": "reference",
-          "title": "Microsoft.SignalRService/signalR resource template reference"
+          "title": "Azure SignalR Service concepts",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Microsoft-Products-and-Services-Data-Protection-Addendum-DPA",
+          "rel": "reference",
+          "title": "Microsoft Products and Services Data Protection Addendum",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -406,17 +454,19 @@
       "control-id": "ism-1579",
       "uuid": "ace88531-139a-40aa-8df0-8a1ee81ab86a",
       "status": "partial",
-      "statement": "Azure SignalR Service exposes autoscale for the Premium tier: you set a unit count range and the service scales out and in automatically based on connection count and message throughput, with manual scaling also available. This is genuine provider-side dynamic scaling and can be discussed with the provider as part of capacity planning. What the service does not give you is a documented, testable statement of how quickly it reacts to a spike or what headroom it maintains, so verification has to be empirical: run a load test that ramps connections and messages sharply, observe the unit count and throttling metrics, and record the observed ceiling. Note also that autoscale is a Premium-tier capability; lower tiers are fixed-capacity and will throttle rather than scale. The customer's upstream and compute tiers must scale in step, which is outside this service.",
+      "statement": "Azure SignalR Service supports automatic scaling in the Standard and Premium tiers, with unit counts adjusted by rules you define (for example on connection count, message count or server load metrics) or by the platform's default autoscale behaviour, and Premium adds more granular unit sizing. This gives the provider's dynamic scaling capability that can be discussed and verified in capacity planning. The limitation is that scaling is bounded by the maximum unit count you configure and by regional subscription quota, and scale-out is not instantaneous, so a genuine spike can outrun it; the service does not itself guarantee headroom. Verification is a customer exercise: run load tests that drive connection and message metrics past thresholds, confirm scale-out and scale-in occur as intended, and record the observed latency to scale and the quota ceiling. The service provides the mechanism and metrics; the verification evidence must be produced by testing.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-metrics",
           "rel": "reference",
-          "title": "Metrics for Azure SignalR Service"
+          "title": "Metrics in Azure SignalR Service",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-scale-autoscale",
           "rel": "reference",
-          "title": "Automatically scale units of an Azure SignalR Service"
+          "title": "Automatically scale units of an Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -427,17 +477,19 @@
       "control-id": "ism-1580",
       "uuid": "56e2358d-92bf-4176-bc0b-eec0be114217",
       "status": "partial",
-      "statement": "Azure SignalR Service offers a Premium tier with zone redundancy, which spreads the service's own instances across availability zones in a region so that a zone loss is absorbed without customer action. This is a property of the managed service rather than something the customer architects, and it is enabled per resource at creation or via a supported update. Two limits matter. First, zone redundancy is not available in every region and not in the Free, Standard or Premium-less tiers, so the control depends on region and SKU selection. Second, the customer's own hub logic, upstream endpoints, storage and identity dependencies are outside the service; if those are single-zone, the end-to-end path does not transition automatically. Cross-region failover is not automatic either: the service does not redirect clients to another region, so a paired-region design needs a traffic manager or Front Door in front, plus client reconnect logic. Treat as partial until the surrounding architecture is verified.",
+      "statement": "Azure SignalR Service offers a Premium tier with zone redundancy, where the service's own instances are spread across availability zones in a region and failover between zones is handled by the platform without customer action. This is a per-resource setting chosen at creation or via replica configuration, so it can support an automatic zone-transition requirement for the service itself. The gap is that zone redundancy does not extend to the application tier: the SignalR resource can survive a zone loss, but clients, upstream compute (App Service, AKS, Functions) and any custom negotiation or identity endpoints must be independently zone-redundant, and the service does not orchestrate that. There is also no paired-region automatic failover built into the resource; cross-region resilience relies on Premium replicas that you create and route to, which is a customer-built process rather than automatic transition. Verify by reviewing the resource's zone-redundancy property and by running a zone-failure exercise against a zone-redundant instance.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-availability-zones",
           "rel": "reference",
-          "title": "Azure SignalR Service availability zone support"
+          "title": "Azure SignalR Service availability zone support",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-disaster-recovery",
           "rel": "reference",
-          "title": "Resilience and disaster recovery for Azure SignalR Service"
+          "title": "Azure SignalR Service resiliency and disaster recovery",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -447,18 +499,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "fc4fe2b7-ef76-4162-9b4c-67bb5b8d1af7",
-      "status": "implemented",
-      "statement": "Azure SignalR Service emits platform metrics to Azure Monitor, including connection count, message count, server load, errors, and throttling indicators, at one-minute granularity. These can be charted, pinned to dashboards, and used as the basis for metric alerts and activity-log alerts, with action groups driving notification or automation. Diagnostic settings can additionally route logs to Log Analytics, storage or Event Hubs for retention and correlation. The service itself does not perform continuous monitoring on the customer's behalf and does not alert anyone by default; the capability is the telemetry plus the Azure Monitor alerting engine, which the customer must configure. Once alerts on capacity and availability signals are configured and routed to an on-call destination, the requirement for continuous real-time monitoring of this service's capacity and availability is met by documented native mechanisms.",
+      "status": "partial",
+      "statement": "Azure SignalR Service emits platform metrics (connection count, message count, server load, errors, and per-replica metrics in Premium) and resource logs that can be routed to Azure Monitor, where metric alerts, log search alerts and action groups provide near-real-time notification on capacity and availability conditions. This is a monitoring capability the service supports, not a monitoring regime. Continuous real-time monitoring as a control requires you to configure alert rules with thresholds, route them to on-call, and review them; the service does not ship a default alert set that satisfies the requirement, and alert evaluation has an inherent delay of the metric or log ingestion interval. Availability of the resource itself can be observed through platform health signals and activity log events, but the service does not provide a built-in synthetic availability probe. Verify by fault injection: force scale events or connection saturation in a test resource and confirm alerts fire and reach the intended responders.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Overview of alerts in Azure Monitor"
+          "title": "Overview of alerts in Microsoft Azure",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-metrics",
           "rel": "reference",
-          "title": "Metrics for Azure SignalR Service"
+          "title": "Metrics in Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -469,17 +523,19 @@
       "control-id": "ism-1586",
       "uuid": "8ac2237a-1f28-49f9-9dfb-a17dc6b2bd97",
       "status": "partial",
-      "statement": "Azure SignalR Service can emit diagnostic logs to a Log Analytics workspace, storage account, or event hub, including connectivity logs (client connect/disconnect with user ID, IP, transport) and, for the service mode, message logs. These record that connections and messages occurred and can be used to evidence data movement into and out of the hub. They do not provide a content-level record of every payload imported or exported, and message logging is a diagnostic feature rather than a complete transfer ledger; it also carries cost and volume implications. There is no native data loss prevention or export-inventory feature in the service. Meeting the control therefore depends on enabling diagnostic settings, retaining the logs, and correlating them with application-side logging; the service alone does not produce a complete record of all imports and exports.",
+      "statement": "Azure SignalR Service can emit diagnostic logs to a Log Analytics workspace, storage account, or event hub, including connectivity logs (client connect/disconnect with user ID, IP address and transport) and, on the Premium tier, message logs that record message content and direction for the hub. These give a record of data moving through the hub, and resource logs can be retained and queried for import/export style analysis. The gap is that the service logs hub messaging, not file or bulk data transfers, and message logging must be explicitly enabled and is only available on Premium; there is no native data transfer report or DLP-style export inventory. Building a complete import/export record therefore depends on enabling message logs plus correlating with application and storage logs elsewhere.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
-          "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-diagnostic-logs",
           "rel": "reference",
-          "title": "Diagnostic logs for Azure SignalR Service"
+          "title": "Enable diagnostic logs for Azure SignalR Service",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-reference-data-plane-rest-api",
+          "rel": "reference",
+          "title": "Azure SignalR Service data plane REST API reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -490,22 +546,25 @@
       "control-id": "ism-1591",
       "uuid": "55130846-978e-44ef-938d-86e4a6319fbe",
       "status": "partial",
-      "statement": "For a suspected malicious actor the practical levers are the same service-wide ones: turn off public network access or tighten network ACLs so only approved private endpoints or IP ranges connect, regenerate the primary or secondary access key to invalidate anything using the old key, or delete the resource. Client access tokens are short-lived by design, so a compromised token expires quickly, but the service provides no mechanism to revoke an individual token or connection before expiry, and no per-user blocklist. Azure Policy can prevent or flag risky configuration changes but cannot suspend a user. Rapid containment of one actor therefore relies on your application revoking its own tokens and closing connections, plus key rotation for server-side compromise; the platform alone cannot target an individual.",
+      "statement": "For a suspected compromise the fastest documented levers are network-level and key-level. Turning off public network access, or narrowing the allowed networks to specific private endpoints, stops external clients reaching hubs almost immediately and can be reversed when the investigation closes. Regenerating an access key invalidates tokens signed with the previous key, but existing connections are not necessarily torn down at once and clients holding the other key keep working, so both keys must be rotated to be sure. Azure SignalR Service does not expose a way to enumerate or terminate individual client connections, and it has no per-user session store, so a single malicious user cannot be cut off through the service alone. That requires the application to authenticate clients itself and reject or disconnect them, or to use its own authorisation service.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/concept-connections",
+          "rel": "reference",
+          "title": "Client connections in Azure SignalR Service",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authenticate-oauth",
-          "rel": "reference",
-          "title": "Authentication and authorization for Azure SignalR Service"
+          "title": "Network access control for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -516,17 +575,25 @@
       "control-id": "ism-1610",
       "uuid": "214d971e-273a-4a22-9784-18b97ff38e98",
       "status": "partial",
-      "statement": "Azure SignalR Service has no service-specific break-glass account or emergency access mechanism of its own. Emergency access to the service is achieved through the Azure control plane: Entra ID accounts with Owner or Contributor on the SignalR resource, optionally activated through PIM, and the Azure portal, CLI or ARM APIs. Microsoft documents emergency access accounts for Entra ID tenants, and PIM supports emergency activation of eligible role assignments, but the design, documentation and periodic testing of that method is a customer responsibility. SignalR contributes only indirectly: it exposes no local administrative credential that could serve as a fallback, so if Entra ID or the control plane is unavailable there is no service-level bypass. The customer must document the break-glass path, exclude those accounts from conditional access in a controlled way, and re-test whenever the tenant, subscription or resource structure changes.",
+      "statement": "Azure SignalR Service has no emergency-access construct of its own. Break-glass access to the service is really break-glass access to the Azure control plane and to the resource's keys and connection strings, so the documented method has to be built from Microsoft Entra ID emergency accounts, Privileged Identity Management (PIM) with an eligible, time-bound, approval-free emergency role assignment, and the service's own access keys. SignalR contributes two things: access keys (primary and secondary) that can be rotated independently, which gives a documented recovery path if a key is exposed, and the ability to disable local (key-based) authentication so that Entra ID identities are the only way in. Testing the method is a customer process; Microsoft documents the mechanics but does not test your procedure. Note also that SignalR has no data-plane emergency bypass and no per-hub break-glass identity, so the procedure must be scoped to the resource and its keys.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-authorize-managed-identity",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Entra ID"
+          "title": "Use managed identities for Azure SignalR Service",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
+          "rel": "reference",
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -537,17 +604,19 @@
       "control-id": "ism-1649",
       "uuid": "5c085cbd-3cf6-4dfe-b2e7-1d7c7dd1ade2",
       "status": "partial",
-      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including the SignalR administrative roles, with configurable maximum activation duration, approval workflow, justification and ticket requirements, MFA on activation, and notification. Eligible assignments can be scoped to a resource group or single SignalR resource so activation grants only the needed reach. This covers administrative access to the SignalR resource. It does not cover the service's own runtime credentials: access keys are long-lived shared secrets that cannot be made eligible or time-bound through PIM, so just-in-time control of data-plane access depends on customer key rotation practice or on moving to Microsoft Entra token authentication with short-lived tokens.",
+      "statement": "Microsoft Entra Privileged Identity Management can make SignalR administration just-in-time: eligible assignments to SignalR Service Owner, Contributor or a custom SignalR role can be activated for a bounded window with approval, MFA and justification, and PIM can require activation before key regeneration or configuration changes. Because PIM works on Azure RBAC roles, it covers every control-plane action on the SignalR resource, and access reviews can expire standing assignments. The limitation is that PIM cannot gate data-plane use of an access key: once a key is retrieved during an activation window it remains valid after the assignment expires unless the customer rotates it. Just-in-time administration is thus supported for management operations, with key rotation needed to close the data-plane gap.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Microsoft Entra Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -558,12 +627,13 @@
       "control-id": "ism-1689",
       "uuid": "20997215-49eb-4581-a0c5-e23b35bb3161",
       "status": "not-applicable",
-      "statement": "This control concerns privileged accounts being barred from logging on to unprivileged operating environments, which presupposes operating-system logon and local administrator accounts. Azure SignalR Service is a fully managed PaaS service: customers do not receive hosts, virtual machines or an operating environment to log on to, and there are no local administrator accounts in the service. Administrative actions occur through the Azure control plane and the Azure portal, CLI or API using Microsoft Entra identities, and the underlying hosts are operated by Microsoft. Because no unprivileged operating environment exists within the service boundary, the control has no subject matter here. The nearest equivalent concern, restricting where privileged Azure identities can authenticate from, is handled by Microsoft Entra Conditional Access and is outside the scope of the SignalR service itself.",
+      "statement": "Azure SignalR Service is a fully managed platform service; customers do not operate or log on to an underlying operating environment for it. There are no customer-accessible hosts, virtual machines or local administrator accounts associated with the service, so the scenario of a privileged account being used to log on to an unprivileged operating environment does not arise here. Administrative interaction is limited to the Azure control plane and the service's data-plane endpoints, both authenticated through Microsoft Entra ID and Azure RBAC. Any operating environments in scope for this control would be the customer's own compute resources, which are outside this service's boundary.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-overview",
           "rel": "reference",
-          "title": "What is Azure SignalR Service"
+          "title": "What is Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -574,17 +644,19 @@
       "control-id": "ism-1707",
       "uuid": "a50a793b-d642-4e5c-ac77-f8ad7bbbfc66",
       "status": "partial",
-      "statement": "Where backups are held in Azure Blob Storage with immutability, or in an Azure Backup vault with immutability enabled, the provider does prevent even privileged identities from altering or removing protected recovery points for the retention period, and the vault supports a multi-user authorisation workflow so that disabling immutability or deleting backup data needs approval from a second party. However, this protection applies to the storage or vault holding the exported configuration, not to the SignalR resource itself. On the SignalR resource, a CanNotDelete lock blocks deletion but any principal with Owner or User Access Administrator at that scope can remove the lock, so it is not a barrier against privileged accounts. The gap must be closed with role separation and PIM rather than by the service.",
+      "statement": "SignalR itself has no backup objects to protect, so separation of backup administrators from other privileged roles must be enforced on the storage account or Recovery Services vault that holds the exported configuration and recovery points. Azure RBAC supports this: a dedicated backup operator role scoped to the vault or container, with data-plane delete and policy-change permissions withheld from general subscription owners via custom roles, and immutable policies that block removal even by privileged identities. Resource locks (CanNotDelete) on the SignalR resource and its dependencies add a further barrier against accidental or unilateral deletion. The limitation is that subscription Owners and User Access Administrators can still alter role assignments unless the tenant uses Privileged Identity Management and deny assignments; the control is only as strong as the customer's RBAC design, and SignalR contributes nothing natively.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Considerations for resource locks"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Multi-user authorization for Azure Backup"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -594,13 +666,20 @@
     {
       "control-id": "ism-1735",
       "uuid": "c055e298-30e8-43cc-84f3-0217f9edccc4",
-      "status": "not-applicable",
-      "statement": "This control concerns destroying media that cannot be sanitised before it leaves the organisation's control. Azure SignalR Service presents no media to the customer: there is no provisioned storage account, disk, tape or appliance associated with a SignalR resource, and no decommissioning step in which customer-held media is disposed of. Deleting a SignalR resource removes the resource object and its configuration; the physical media lifecycle is Microsoft's, governed by its own asset disposal processes, and is not something the customer can inspect or act on. Because the subject matter of the control, customer-held media requiring destruction, does not exist in this service, there is nothing for SignalR capabilities to satisfy here. Any residual obligation belongs to the provider's datacentre disposal regime and should be evidenced through contractual and assurance material rather than through service configuration.",
+      "status": "partial",
+      "statement": "SignalR Service holds no customer-supplied physical media, so there is no media for the customer to destroy. Destruction of the storage media that underpins the service is performed by Microsoft under its own data destruction processes, which the customer relies on contractually rather than operating. The customer-controllable equivalent is cryptographic erasure: with customer-managed keys, deleting or disabling the key in Key Vault makes the SignalR data unrecoverable, and the key deletion is recorded in Key Vault and Activity Logs. Note that SignalR does not provide soft delete or purge protection on the resource, so once a resource is deleted the customer cannot verify a sanitisation step afterwards; the evidence must be captured from logs at the time of deletion. Any residual obligation to destroy customer-side copies (exports, connection strings, cached tokens) is outside the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-azure-signalr-security",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault",
           "rel": "reference",
-          "title": "Security in Azure SignalR Service"
+          "title": "Customer-managed keys for Azure SignalR Service",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
+          "rel": "reference",
+          "title": "Azure Key Vault soft-delete and purge protection",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -611,17 +690,19 @@
       "control-id": "ism-1781",
       "uuid": "f9c56c4a-b5ae-4f48-9e94-3e8107c68031",
       "status": "partial",
-      "statement": "Azure SignalR Service encrypts all traffic to its endpoints with TLS, and private endpoints let the organisation keep client-to-service and service-to-upstream traffic on private IP addresses within a virtual network, avoiding traversal of the public internet. Network security groups can be applied to the subnet hosting the private endpoint to restrict which sources may reach it. The service itself does not provide an NSG or firewall rule set on the SignalR resource, and it does not offer IP allow-listing, so traffic control is achieved through the private endpoint subnet and the upstream compute's network controls. Encryption of the application-level messages between the customer's clients and their own upstream service is outside what SignalR encrypts on the customer's behalf.",
+      "statement": "Azure SignalR Service supports network isolation through private endpoints, which place the resource's inbound traffic on a private IP inside a virtual network, and it supports access restriction by IP firewall rules and by managed identity-based upstream and service-to-service authentication. Private endpoint connections can be approved and, where supported, governed by network security groups on the subnet. However, the service does not offer a service endpoint or full VNet injection model, and outbound upstream traffic to your own back-end is not forced through your network controls by the service. Encryption of that traffic depends on the upstream endpoint being HTTPS, which is a customer configuration choice rather than a service guarantee. Network-level protection is therefore available but not complete on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault-integration",
           "rel": "reference",
-          "title": "Azure SignalR Service security overview"
+          "title": "Azure SignalR Service and Key Vault",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-secure-network-access",
           "rel": "reference",
-          "title": "Secure network access to Azure SignalR Service"
+          "title": "Configure network access control for Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -632,17 +713,19 @@
       "control-id": "ism-1852",
       "uuid": "bf833033-7b17-4f51-9194-78f5e34ecb7b",
       "status": "partial",
-      "statement": "For unprivileged users, Azure RBAC supports read-only visibility of SignalR resources through the Reader role at resource group or resource scope, and custom roles can grant only the monitoring or diagnostic operations a support person needs without any write or key-access permission. Because SignalR key listing is a privileged operation, ordinary users can be kept away from it by role design. However, the service has no per-user authorisation model for the messaging data plane: end users of an application connect using tokens or keys issued by the customer's own backend, and SignalR itself does not evaluate an individual end user's entitlements. Limiting what an unprivileged end user can do inside a hub is therefore an application responsibility, not something Azure RBAC enforces.",
+      "statement": "For unprivileged users, Azure RBAC can grant read-only visibility of a SignalR resource (Reader, or a custom role limited to read operations) without any ability to change configuration or retrieve keys, and scoping to a resource group keeps that visibility away from unrelated resources. Application users, however, are not represented in Azure RBAC at all: they reach SignalR through client access tokens issued by the customer's app server, and the service validates those tokens rather than consulting Azure roles. Restricting what an ordinary user may do in a hub is therefore a function of the customer's token-issuing logic and hub design, not of the SignalR service. The service supports the control for Azure-plane unprivileged access but cannot enforce per-user least privilege on the data plane by itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authenticate-oauth",
           "rel": "reference",
-          "title": "Authenticate and authorize with Microsoft Entra ID for Azure SignalR Service"
+          "title": "Authenticate and authorize with Microsoft Entra ID for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-using-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID"
+          "title": "Authorize access to Azure SignalR Service with Azure RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -652,18 +735,20 @@
     {
       "control-id": "ism-2124",
       "uuid": "daa05e94-aa81-4e92-8c57-d09fc638faf3",
-      "status": "not-supported",
-      "statement": "Azure SignalR Service is a fully managed PaaS relay. Microsoft support and engineering access to the underlying infrastructure is governed by Microsoft's own personnel-access controls and is not configurable by the customer: there is no tenant-level setting to restrict provider access to nominated source addresses, approved remote management tooling, or customer-defined time windows. The customer-facing controls that exist are adjacent but do not meet this requirement. Private endpoints and network access control (public network access disabled, IP or service-tag rules, and the upstream/network ACL settings) restrict who can reach the resource, not when or how the provider manages it. Customer RBAC and diagnostic logging give visibility over administrative actions but do not gate provider access. Organisations needing contractual constraints on provider access must pursue them through Microsoft's compliance offerings and the Azure support-access arrangements rather than through SignalR configuration.",
+      "status": "partial",
+      "statement": "Microsoft's own administrative access to the Azure SignalR Service platform is not something the customer can constrain: there is no customer-facing mechanism to restrict Microsoft support or platform engineering access to approved source addresses, tools or time windows. What the customer can control is access to their own SignalR resources and to the management plane. Resource-level access is governed by Azure RBAC and can be limited to approved identities, and network access to the data plane can be restricted using network access control (Premium tier) with private endpoints, selected public IP ranges and, where configured, IP rules, so that only approved source networks can reach the service. Azure Policy and conditional access can constrain how and from where administrators reach the Azure portal and management APIs. These measures restrict the customer's own administrators and clients, not the provider's internal access, so the control is only partly addressable from the service side.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-internals",
           "rel": "reference",
-          "title": "Azure SignalR Service internals"
+          "title": "Azure SignalR Service internals",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault-integration",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-secure-network-access",
           "rel": "reference",
-          "title": "Azure SignalR Service network and security overview"
+          "title": "Configure network access control for Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -674,17 +759,19 @@
       "control-id": "ism-2125",
       "uuid": "b1c56c69-4ea4-4449-8bba-b9b4563fabcd",
       "status": "partial",
-      "statement": "Microsoft's own administrative access to the SignalR platform is governed by the provider's personnel controls and is not exposed to the customer as an independent, tamper-proof log. Customer lockout (in the Azure portal, under the subscription's resource provider settings) allows the customer to approve or deny Microsoft support engineers' access requests to customer data, and approved access is recorded in Azure Activity Log as a customer-visible event. However, that record is generated and stored in Microsoft-managed infrastructure, so the organisation cannot guarantee the provider is unable to modify or delete it. To approach the control, the customer should export Activity Log and Entra audit data to a destination the provider's support role cannot alter, such as an immutable storage account with a retention policy and legal hold, and alert on lockout approval events. Full independence from the provider is not achievable within Azure alone.",
+      "statement": "Microsoft's own administrative access to a SignalR resource is governed by customer lockout: for most support scenarios Microsoft must request just-in-time access, and the approval is recorded in the Azure Activity Log as a customer-facing record the provider cannot edit or delete. That record can be exported to a customer-controlled Log Analytics workspace, storage account or event hub, and alerted on. This is the strongest available mechanism for the provider-access part of the control. The limitation is that customer lockout does not cover every scenario, and the Activity Log record is a summary of the access request rather than a full session transcript of what the Microsoft engineer did inside the resource. Timely analysis is a customer responsibility: Microsoft supplies the record and the export path, but detection of anomalous activity requires the organisation to build queries and alerts on it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/azure-monitor-data-retention",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Data retention and immutable storage in Azure Monitor"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-your-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer lockout for Azure resource providers"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -695,17 +782,19 @@
       "control-id": "ism-2138",
       "uuid": "a40fcf22-f0e2-4cb5-ae81-84004f6a418f",
       "status": "partial",
-      "statement": "Azure SignalR Service does not create application registrations, service principals or OAuth permission grants in the customer tenant as part of provisioning a SignalR resource. The data-plane and control-plane access paths are ARM role-based (SignalR Service Owner, Contributor, Reader, and the SignalR App Server / Service Server roles) rather than delegated Graph scopes, so there is no SignalR-owned consent to review. The residual consent surface is customer-created: the optional Microsoft Entra ID authentication feature for upstream and serverless scenarios requires the customer to register an application and grant it access, and any CI/CD or automation principal used to deploy SignalR is likewise customer-owned. Azure SignalR provides no inventory, expiry or review workflow for those registrations. Reviewing and revoking them is a tenant governance activity performed in Entra ID and Azure Policy, not a capability of the service.",
+      "statement": "Azure SignalR Service does not create application registrations, service principals or OAuth consents in the customer tenant as part of normal provisioning. The resource is created and managed through the Azure Resource Manager control plane, and access to it is governed by Azure RBAC role assignments (for example SignalR Service Owner, Contributor, Reader) rather than by delegated Graph permissions. The one place a consent-like grant can arise is the optional serverless/REST API authentication mode, where the service can be configured to accept Microsoft Entra ID access tokens issued to a client application; that requires the customer to register an application and grant it an app role on the SignalR resource, which is a standing grant that must be inventoried and reviewed. Because the service itself neither requests nor holds consents, the six-monthly review obligation falls on the customer's own Entra ID governance process; the service provides no consent review or expiry reporting of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-using-aad",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID"
+          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-authorize-managed-identity",
           "rel": "reference",
-          "title": "Use managed identities for Azure SignalR Service"
+          "title": "Use managed identities for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -716,22 +805,25 @@
       "control-id": "ism-2143",
       "uuid": "fa729d06-d572-4074-a718-ef8cc6234649",
       "status": "partial",
-      "statement": "Each SignalR resource is issued its own access keys (a primary and secondary key) and connection strings, so separate resources per environment give each environment distinct credentials by default rather than a shared key. Keys are resource-scoped and can be regenerated independently, and Microsoft recommends key rotation and storing connection strings in Key Vault rather than in code or configuration files. For server-side and upstream calls, managed identities can be used instead of keys, which removes static shared secrets and lets each environment's identity be distinct. The limits: the access key is a resource-wide shared secret with no per-client or per-application scoping, so any workload holding it can act as any hub client in that resource; there is no built-in per-environment credential separation inside a single resource, and no native automatic rotation schedule — rotation is a customer-run process, and both keys must be handled during rollover. Client access tokens are signed with the same key, so token issuance must be controlled per environment.",
+      "statement": "Each SignalR instance issues its own access keys (a primary and secondary key) and, on the Premium tier, supports Microsoft Entra ID authorisation with Azure RBAC roles such as SignalR Service Owner, Contributor and Reader, so callers can authenticate as a workload identity rather than presenting a shared key. Access keys are, however, shared secrets by design: every client or upstream component given the key uses the same credential, and the service offers no per-client credential. The practical pattern is one instance per environment, each with distinct keys stored in a separate Key Vault per environment, and Entra ID tokens for server-side callers so no key is embedded in application code. Key rotation is manual or scripted through the control plane; there is no automatic rotation. Client-side connections still authenticate with a short-lived access token minted by your own negotiate endpoint, so the uniqueness of that credential depends on your token-issuing code, not on the service.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authenticate-oauth",
-          "rel": "reference",
-          "title": "Authenticate with Microsoft Entra ID for Azure SignalR Service"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
           "rel": "reference",
-          "title": "Authorize access with Microsoft Entra ID for Azure SignalR Service"
+          "title": "Azure SignalR Service authorization concepts",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-authorize-managed-identity",
+          "rel": "reference",
+          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -742,17 +834,19 @@
       "control-id": "ism-2146",
       "uuid": "b462923b-6a0d-4c9e-bab8-62318e9e9fd9",
       "status": "partial",
-      "statement": "Azure SignalR Service supports two credential models. Access keys (primary and secondary) are static shared secrets that grant full data-plane access to the resource; they have no expiry and remain valid until regenerated or swapped, so the service itself does not revoke them on a schedule. The documented alternative is to disable local (key-based) authentication on the resource and require Microsoft Entra ID tokens, with the app server or upstream endpoint authenticating as a managed identity or service principal. That removes the static secret from the workload entirely. Where keys must remain, rotation is a customer-run process using the dual-key swap pattern, and the service offers no automatic expiry or revocation. Revoking the customer's own service principal secrets or certificates is done in Entra ID, outside SignalR.",
+      "statement": "Azure SignalR Service supports two credential models. The default is key-based: each resource has primary and secondary access keys, and clients and servers authenticate with those static keys. The service documents key rotation and lets you regenerate either key independently so a rolling rotation can be performed without downtime, but it does not expire keys automatically and does not enforce a rotation schedule; revocation is a manual operator action. The preferred model is Microsoft Entra ID authentication, where the service accepts tokens from a managed identity or a registered application and no static key is embedded in application configuration. The service also supports disabling local (key-based) authentication entirely on the resource, which removes the static credential path once Entra ID access is in place. Whether keys are actually revoked when no longer needed depends on the customer's operational process, not on a service-enforced control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-disable-local-auth",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID"
+          "title": "Disable local authentication in Azure SignalR Service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-authorize-managed-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Use managed identities for Azure SignalR Service"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -762,18 +856,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "01d33f35-51f3-4a90-9a19-ea18dfe28412",
-      "status": "not-supported",
-      "statement": "Azure SignalR Service does not maintain user sign-in sessions, refresh tokens or device compliance state, so there is nothing in the service to revoke on those triggers. It authenticates callers with access keys and with client access tokens that your application requests from the service (or mints itself when using OAuth or upstream auth); the service validates a token's signature and lifetime but offers no revocation list, no session store and no way to invalidate an issued token before it expires. The only service-side actions are regenerating access keys, which invalidates server-side credentials rather than end-user artefacts, and disabling public network access, which cuts connectivity wholesale. Revoking a specific user's artefacts must be implemented in your identity provider and token-issuing service, with short token lifetimes to bound the exposure window.",
+      "status": "not-applicable",
+      "statement": "Azure SignalR Service is a managed real-time messaging backplane. It does not issue or store user credentials, refresh tokens or sign-in sessions, and it has no notion of a device or of sign-in risk, so there are no authentication artefacts of its own to revoke. The access keys it does hold are service credentials used by servers and clients to reach the endpoint, not user sessions; rotating them invalidates anything signed with the old key but is not a session revocation mechanism. Where clients authenticate through Microsoft Entra ID, revocation of their tokens and sessions happens in Entra ID, not in SignalR. Any session state the application keeps for its own users lives in the application, and revoking it is the application's responsibility.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authenticate-oauth",
           "rel": "reference",
-          "title": "Authentication and authorization for Azure SignalR Service"
+          "title": "Authenticate with Microsoft Entra ID for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
+          "title": "Rotate access keys for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -784,22 +880,19 @@
       "control-id": "ism-2151",
       "uuid": "e8d3b397-ad3c-4a1e-b255-bdc41922775e",
       "status": "partial",
-      "statement": "Azure SignalR Service has no native backup feature, so there is no service-level mechanism that writes its configuration into immutable storage. Immutability has to be assembled from adjacent Azure capabilities: a storage account with versioning and a time-based retention or legal-hold policy, or an Azure Backup recovery services vault with immutability enabled, holding exported configuration (ARM/Bicep templates, resource JSON, keys metadata). Those mechanisms do enforce write-once semantics for the retention window, but the export itself is a customer-built process, and the SignalR resource's own state is not captured by any Microsoft-managed backup. Note also that a lock on the SignalR resource does not make anything immutable; it only blocks deletion of the live resource.",
+      "statement": "Azure SignalR Service has no native backup artefact of its own, so immutability has to be applied to whatever store holds the exported configuration. Azure Storage immutable blob policies (time-based retention with the locked policy option, or legal hold) can make exported resource definitions and any associated data unmodifiable and undeletable for the retention period, and the policy lock prevents even an owner from shortening it. Azure Backup recovery points in a Recovery Services vault can be protected with immutability settings on the vault. The gap is that none of this is a SignalR feature: the organisation must build the export pipeline and choose the immutable target, and SignalR's own service-side state (connections, message history in transit) is not captured at all. Treat this as a customer-architected control, not a service guarantee.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
-          "rel": "reference",
-          "title": "Lock your Azure resources to protect them from deletion"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -810,17 +903,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "6feaac3b-d394-475d-9fa8-e89af47a5552",
       "status": "partial",
-      "statement": "Azure SignalR Service emits control-plane and data-plane telemetry through Azure Monitor diagnostic settings, which can route to a Log Analytics workspace, storage account, or event hub for central collection. Categories include connectivity logs (client connect/disconnect), messaging logs (message delivery and errors), and service-level platform logs, plus Azure Activity Log for configuration changes such as key rotation, network ACL edits, and service mode changes. Retention and immutability are not native to the service: they depend on the chosen sink. A Log Analytics workspace gives queryable retention with optional immutable storage, and a storage account sink can be paired with a time-based retention or legal hold policy to resist modification or deletion. Without a diagnostic setting configured, SignalR keeps only short-lived platform telemetry and nothing is exported, so the control is only met once the customer configures sinks and protects them.",
+      "statement": "Azure SignalR Service emits control-plane and data-plane telemetry through Azure Monitor diagnostic settings, which can route to a Log Analytics workspace, a storage account, or an event hub. Categories cover connectivity, messaging, and HTTP request logs, plus resource logs for configuration changes made through the Azure control plane. Azure Activity Log separately records management operations on the resource. Protection against tampering and retention are not properties of SignalR itself: they depend on the chosen sink. A Log Analytics workspace with immutable or locked retention, or a storage account with immutability policies and resource locks, is needed to meet the protection and retention expectations. SignalR does not provide its own tamper-evident log store, and diagnostic settings must be configured per resource, so coverage of every instance is a customer configuration obligation rather than a default.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-troubleshoot-guide",
           "rel": "reference",
-          "title": "Azure SignalR Service diagnostics logging"
+          "title": "Azure SignalR Service troubleshooting guide",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -831,17 +926,19 @@
       "control-id": "ism-principle-det-02",
       "uuid": "09f8a893-3068-4e2f-865c-f364d150b893",
       "status": "partial",
-      "statement": "Azure SignalR Service exposes diagnostic logging (connectivity, messaging, and HTTP request logs) that can be routed to a Log Analytics workspace, storage account, or event hub, and Azure Monitor activity logs record control-plane operations such as access key regeneration, service mode changes, and network access changes. Microsoft Defender for Cloud can raise alerts for anomalous access patterns on the resource, and Microsoft Sentinel can ingest the SignalR logs and correlate them with identity and network telemetry. However, SignalR itself performs no analysis: it emits telemetry only. Detection, alerting, and timely triage depend entirely on the customer enabling diagnostic settings, writing analytics rules, and staffing a response process. Message payloads are not logged, so anomalous behaviour inside hub messages is largely invisible unless the application emits its own telemetry.",
+      "statement": "Azure SignalR Service exposes diagnostic logs (ConnectivityLogs, MessagingLogs, HttpRequestLogs, ServerlessMessageLogs) through Azure Monitor diagnostic settings, which can be routed to Log Analytics, storage or Event Hubs. Microsoft Defender for Cloud does not offer a SignalR-specific plan; its alerts cover the underlying platform and the Azure resources SignalR depends on, not SignalR connection or message behaviour. Microsoft Sentinel can ingest the diagnostic logs and apply analytics rules, but Microsoft does not publish SignalR-specific detections, so the customer must author them. Entra ID Protection risk detections apply only to the identity plane (service principal or managed identity sign-ins), not to SignalR traffic. Activity log alert rules cover control-plane operations such as key regeneration, service mode changes and deletion. Analysis is therefore only as timely as the customer's own rules and triage process; nothing in the service analyses behaviour for you.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-troubleshoot-guide",
           "rel": "reference",
-          "title": "Azure SignalR Service diagnostics logging"
+          "title": "Azure SignalR Service troubleshooting guide",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -853,17 +950,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "1f89a896-574a-4ba1-9580-8137557994a5",
       "status": "partial",
-      "statement": "SignalR does not maintain baselines of identity, credential, or remote access activity. What can be baselined is derived from adjacent telemetry: Entra ID sign-in and audit logs for the identities used to manage the resource or to authenticate to hubs via access keys or Entra ID tokens, Azure activity logs for management operations, and SignalR connectivity logs for client connection volume and source patterns. Microsoft Sentinel or Defender for Cloud can learn normal patterns from that data, and Entra ID Protection contributes risk signals for the managing identities. The gap is that SignalR has no native baseline model, no per-hub or per-connection behavioural profiling, and no notion of privileged access within the service beyond resource management roles, so the baseline must be constructed and maintained by the customer in a SIEM.",
+      "statement": "SignalR provides no built-in behavioural baselining. The raw material for baselines exists in the diagnostic logs: connection identifiers, user identifiers, IP addresses, transport type, hub name and message counts, plus access key usage and service principal sign-in records in Entra ID. Establishing normal patterns for identity and credential access (access key use, managed identity token acquisition), privileged access (role assignments, key regeneration) and remote access (client connections from expected networks) requires the customer to build queries and thresholds in Log Analytics or Sentinel. Microsoft does not ship prebuilt SignalR baselines or anomaly models. Note also that access keys are shared secrets, so key-based authentication cannot be attributed to an individual identity, which limits how useful a credential-access baseline can be unless managed identities or Entra ID authorisation are used instead.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-using-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-using",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Entra ID"
+          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-reference-data-plane-rest-api",
           "rel": "reference",
-          "title": "Entra ID Protection risk detections"
+          "title": "Azure SignalR Service data plane REST API",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -874,17 +973,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "c72ca48e-be72-409f-ac3e-bf1ee267a77b",
       "status": "partial",
-      "statement": "Azure SignalR Service provides no detection content of its own to evaluate or tune. Effectiveness review is possible only at the platform layer: Microsoft Sentinel analytics rule health, Defender for Cloud alert coverage and suppression, and the Microsoft threat intelligence connectors that feed indicators into Sentinel. Microsoft publishes security advisories and the shared responsibility model, and Defender for Cloud's cloud security posture features can highlight misconfiguration, but none of this is SignalR-specific detection tuning. There is no vendor-supplied SignalR detection rule set, no sector-specific threat intelligence mapped to SignalR abuse cases, and no feedback loop from the service. The customer must define SignalR-relevant detection use cases, test them, and refine them using their own threat intelligence and incident outcomes.",
+      "statement": "Microsoft does not provide SignalR-specific detection content, threat intelligence mappings or a detection-tuning workflow for the service, so effectiveness evaluation and refinement fall entirely to the customer. What the platform does support is the machinery: Sentinel analytics rules can be tested against historical log data, rule health and incident metrics can be reviewed, and Microsoft's own threat intelligence connectors can be brought into Sentinel to enrich customer-authored rules. Defender for Cloud's regulatory compliance and secure score views give a posture signal but not detection effectiveness for SignalR. There is no vendor feedback loop in which Microsoft tunes SignalR detections on the customer's behalf, and no SignalR-specific threat intelligence feed exists. Any claim of continuous refinement must be evidenced by the customer's own rule review and testing records.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-custom",
           "rel": "reference",
-          "title": "Cloud security posture management in Defender for Cloud"
+          "title": "Create custom analytics rules to detect threats",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/understand-threat-intelligence",
           "rel": "reference",
-          "title": "Connect threat intelligence to Microsoft Sentinel"
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -895,17 +996,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "0700dcd1-d976-4293-9b5d-e9c20cc5493b",
       "status": "partial",
-      "statement": "Azure SignalR Service encrypts data at rest by default using Microsoft-managed keys, and supports customer-managed keys held in Azure Key Vault (including Managed HSM-backed keys) for the service's stored data, giving the organisation control over key lifecycle and revocation. In transit, the service enforces TLS on its public endpoints and supports private endpoints so traffic stays on the Microsoft backbone. The gap is that ASD-approved cryptography is an evaluation the organisation must perform: Microsoft documents the algorithms and key management but does not certify them against the ISM's approved cryptographic requirements, and the service does not expose cipher-suite selection to the customer. Encryption of the application payload between the SignalR client and the customer's own hub logic remains the customer's responsibility.",
+      "statement": "Azure SignalR Service encrypts data at rest by default using AES-256 with Microsoft-managed keys, and encrypts client and upstream traffic in transit over TLS. However, the service does not expose customer-managed keys: there is no Key Vault or Managed HSM integration for SignalR Service data at rest, so an organisation cannot bring its own key or control key rotation. In transit, TLS 1.2 is the minimum configurable version and TLS 1.3 is not offered, and the service does not let you pin cipher suites. ASD-approved cryptography is therefore available for confidentiality, but the customer cannot independently select or manage the algorithms and keys across all states, so the control is only partly supported by the service's own capabilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-security",
           "rel": "reference",
-          "title": "Azure SignalR Service security"
+          "title": "Azure SignalR Service security",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-secure-network-access",
           "rel": "reference",
-          "title": "Use Key Vault to manage customer-managed keys for SignalR"
+          "title": "Configure network access control for Azure SignalR Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -916,17 +1019,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "b9030f7a-4e6c-449a-8aec-0405bc494ed3",
       "status": "partial",
-      "statement": "Azure SignalR Service is a managed WebSocket/SSE/long-polling hub. Cross-domain traffic control is available in two forms: private endpoints (Premium tier) place the resource in a chosen subnet with a private IP and disable public network access, so hub traffic stays inside the VNet and can be filtered by NSGs on the client and endpoint subnets; and the service supports IP-based access control rules and managed identity/RBAC for the control plane. What is not available is inspection of the hub payload itself: the service terminates TLS at the Microsoft edge and does not expose a documented mechanism to route client-to-hub traffic through a customer firewall or NVA for content verification. NSGs and Azure Firewall govern the network path, not the SignalR frames. So the control is met for network-level separation and access restriction, but not for inspection and verification of the application data crossing the boundary.",
+      "statement": "Azure SignalR Service is a managed WebSocket/SSE/long-polling hub; clients reach it over the public endpoint unless you disable public network access and attach a private endpoint into your VNet, which keeps hub traffic inside your network boundary and lets NSGs and Azure Firewall govern the path. Service tags (SignalRService) and the Premium tier's network access controls restrict which networks may connect, and upstream/event handlers can be routed through your own endpoints. What the service does not give you is inspection of the payload: the hub relays messages opaquely, so content-level verification of what crosses a domain boundary must be done by the application or by a firewall doing TLS inspection on the client path. Cross-domain control is therefore achievable at the network layer, but not inspection of hub message content by the service itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
+          "title": "Network access control for Azure SignalR Service",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-private-endpoints",
           "rel": "reference",
-          "title": "Use private endpoints for Azure SignalR Service"
+          "title": "Use private endpoints for Azure SignalR Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -937,17 +1042,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "e776f1c1-96fb-4452-996a-5f23586bd71e",
       "status": "partial",
-      "statement": "SignalR Service does not offer a Microsoft-managed backup or point-in-time restore of the resource. What can be done natively is to keep the resource definition under infrastructure as code (ARM/Bicep/Terraform) in a version-controlled repository, so the service and its settings can be redeployed, and to export the current resource configuration on a schedule into protected storage. Restoration is therefore a redeploy-and-recreate exercise rather than a restore, and it must be tested by the customer: deploy into a separate resource group, verify hubs, upstream settings, service mode, identity and network rules, and record the result. Because SignalR is largely stateless from a configuration standpoint, this is workable, but the validation step and the schedule are customer processes, not service features.",
+      "statement": "SignalR Service is a managed messaging service with no data store the customer can back up, and Microsoft does not offer an Azure Backup workload for it. What can be protected is the service's configuration and dependent resources: the resource itself (tier, service mode, upstream settings, network ACLs, identity and role assignments) can be captured as infrastructure as code and version-controlled, and restored by redeployment. Restoration validation is therefore a redeploy-and-test exercise the organisation must run itself; there is no restore point, no point-in-time recovery and no service-provided restore test. Deletion recovery relies on soft delete of the resource where supported and on redeployment from code. This is a partial fit: configuration is recoverable by customer process, but the service offers no proven backup/restore capability of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/delete-resource-group",
           "rel": "reference",
-          "title": "ARM template overview"
+          "title": "Resource deletion and recovery in Azure Resource Manager",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-scale-signalr",
           "rel": "reference",
-          "title": "Rotate access keys for Azure SignalR Service"
+          "title": "Scale an Azure SignalR Service instance",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -958,17 +1065,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "accd466f-1cc0-4be9-9305-9cd8945477a8",
       "status": "partial",
-      "statement": "Azure SignalR Service is governed by Azure RBAC at the control-plane level. Built-in roles include SignalR Service Owner, SignalR/Web PubSub Service Contributor, and SignalR App Server, plus the generic Reader and Owner roles, and these can be assigned at management group, subscription, resource group or individual resource scope so that a person only holds rights over the SignalR resources they need. Custom role definitions can be built from the SignalR resource provider operations to narrow permissions further, for example allowing key listing without allowing resource deletion. The gap is data-plane access: clients and servers authenticate to the service with access keys or Microsoft Entra tokens, and possession of a key grants full runtime access regardless of the person's Azure role. Least privilege therefore depends on a customer process for key custody, rotation and per-hub token scoping, which RBAC alone does not deliver.",
+      "statement": "Azure SignalR Service is governed by Azure RBAC at the control-plane level. Built-in roles include SignalR Service Owner, SignalR/Web PubSub Service Contributor, and SignalR App Server, plus the generic Reader role; assignments can be scoped to a management group, subscription, resource group or the individual SignalR resource, so a team can be given rights over one SignalR resource without touching the rest of the subscription. Custom role definitions can be built from the SignalR resource provider operations (for example reading keys, restarting, or managing upstream settings) where the built-ins are too broad. However, RBAC on the resource does not govern the data plane: anyone holding an access key, or a client token minted by an app server, can connect and send messages regardless of their Azure role. Least privilege therefore depends on a customer process for key custody and token issuance, so the control is only partly met by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-azure-active-directory",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authorize-using-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure SignalR Service with Microsoft Entra ID"
+          "title": "Authorize access to Azure SignalR Service with Azure RBAC",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -979,17 +1094,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "a80e59f7-36d2-4f5a-b2c1-034c6aaa6782",
       "status": "partial",
-      "statement": "Azure SignalR Service is a fully managed PaaS offering, so the customer does not own the underlying hosts or their network placement; segmentation is expressed through the service's own network controls rather than through zones the customer builds. The service supports Private Link: a private endpoint places a private IP in the customer's virtual network and the service is then reached over the Microsoft backbone, and public network access can be disabled so the service accepts only private-endpoint traffic. Network security groups and Azure Firewall apply to the customer-side subnet and egress path, not to the SignalR service itself, and they cannot filter traffic inside the managed service. Inbound paths to the service are therefore controllable, but the customer cannot define internal zones within the service or monitor its internal east-west traffic. Full zone design and inter-zone monitoring remain a customer architecture responsibility spanning the VNet, peering, DNS and firewall estate.",
+      "statement": "Azure SignalR Service is a fully managed PaaS offering, so the customer does not own the underlying hosts or their network placement; segmentation is expressed through the service's own network controls rather than through zones the customer builds. The service supports Private Link: a private endpoint placed in a chosen subnet and virtual network gives the resource a private IP, and the resource's public network access can be set to Disabled so that only traffic arriving over private endpoints is accepted. Private endpoint network policies on the subnet, plus NSGs on the client and endpoint subnets, let the organisation restrict which sources may reach the endpoint and monitor flows. Outbound paths from application subnets to the service can be constrained with NSGs, Azure Firewall and service tags. The gap is that the service does not expose a customer-defined zone model, and the managed front-end infrastructure is not visible or segmentable by the customer, so zone design and inter-zone monitoring must be built in the customer's own virtual networks and hub topology.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-network-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-network-security",
           "rel": "reference",
-          "title": "Network access control for Azure SignalR Service"
+          "title": "Network security for Azure SignalR Service",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/howto-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-disable-public-network-access",
           "rel": "reference",
-          "title": "Use private endpoints for Azure SignalR Service"
+          "title": "Disable public network access",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault-integration",
+          "rel": "reference",
+          "title": "Azure SignalR Service security baseline",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -999,7 +1122,27 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure SignalR Service is a managed real-time messaging service. From an Australian cloud security perspective, the applicable controls are: ACSC ISM (regulator: ACSC) — cryptographic guidance, gateway/egress, event logging, and outsourced service arrangements; Privacy Act 1988 APP 8 and APP 11 (regulator: OAIC) for cross-border disclosure and security of personal information carried over SignalR connections; APRA CPS 234 (APRA) for regulated entities, covering information asset classification, third-party arrangements and incident notification; and SOCI Act critical infrastructure obligations (regulator: Cyber and Infrastructure Security Centre) where the workload is a critical asset. SignalR itself supports TLS in transit, managed identity, private endpoints and diagnostic logging, but does not itself enforce ISM content controls or data residency choices — those sit with the deployment configuration and the provider's regional options.",
+      "summary": "Azure SignalR Service is a managed real-time messaging service (WebSocket/SSE/long polling) that brokers connections between clients and a server-side hub. From an Australian cloud security perspective, the applicable controls are mostly inherited from the hosting platform plus a small set of service-specific ones. Key ISM areas: cryptographic guidance (ISM-1917) for TLS on client and upstream connections, access control (ISM-1508) for Entra ID/RBAC and access keys, and system monitoring (ISM-1225) for diagnostic logs to Log Analytics. ASD's cloud guidance (ISM-1460) requires assessing the service against the ISM and PROTECTED suitability. Privacy Act 1988 APP 8 and APP 11 apply where SignalR carries personal information, and APRA CPS 234 applies for regulated entities. SignalR itself offers no data-at-rest encryption controls, no customer-managed keys, and no private-only networking without Premium Private Link, so those gaps must be handled elsewhere.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/",
+          "rel": "reference",
+          "title": "Azure SignalR Service documentation"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-security",
+          "rel": "reference",
+          "title": "SignalR security concepts"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure SignalR Service is a fully managed, Azure-hosted real-time messaging backplane. Applications connect to it over WebSockets (or fallbacks such as server-sent events and long polling), and it pushes updates to large numbers of clients without the app server holding those connections. Key features: scale units for capacity, multiple hub instances, REST and server SDKs for broadcasting to groups/users, upstream and event handlers, and managed identity support. It is typically paired with App Service, Container Apps, AKS, Functions, API Management, Entra ID, Key Vault, Private Link and Azure Monitor. Security relies on Entra ID or access-key auth, managed identity, private endpoints, network ACLs, CORS restrictions, TLS enforcement, and disabling public access where possible. It is a messaging relay, not a data store, and does not itself provide content inspection or WAF capability.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-overview",
@@ -1012,54 +1155,14 @@
           "title": "Security in Azure SignalR Service"
         },
         {
-          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
-          "rel": "reference",
-          "title": "ACSC Information Security Manual"
-        },
-        {
-          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
-          "rel": "reference",
-          "title": "OAIC Australian Privacy Principles"
-        },
-        {
-          "href": "https://www.apra.gov.au/cps-234-information-security",
-          "rel": "reference",
-          "title": "APRA CPS 234 Information Security"
-        }
-      ]
-    },
-    "service_overview": {
-      "summary": "Azure SignalR Service is a fully managed, Azure-hosted relay for real-time web messaging. Applications connect to it over WebSockets (or Server-Sent Events / long polling fallback) and it fans messages out to many clients, so you don't run or scale your own SignalR backplane. Key features: serverless and classic (default) modes, REST APIs and Azure Functions bindings for sending messages, upstream endpoints so the service can invoke your backend, per-hub scale units, automatic scaling, and managed identity support. It is typically paired with App Service, Container Apps, AKS, Azure Functions, API Management, Application Gateway/Front Door, Entra ID, Key Vault and Azure Monitor. Security: use Entra ID managed identities and RBAC rather than access keys, keep keys in Key Vault and rotate them, restrict inbound access with Private Link/private endpoints and disable public network access, use network ACLs and CORS allow-lists, enforce TLS and require client access tokens issued by your own auth service, apply least-privilege hub-level roles, and log diagnostics to Log Analytics. Note the service does not itself authenticate end users or inspect message payloads, so authorisation and content filtering must be built into your application and upstream endpoints.",
-      "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-overview",
-          "rel": "reference",
-          "title": "Azure SignalR Service overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-authenticate-oauth",
-          "rel": "reference",
-          "title": "Authorize access with Microsoft Entra ID"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault-integration",
           "rel": "reference",
           "title": "Key Vault integration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-secure-network-access",
-          "rel": "reference",
-          "title": "Network access control and private endpoints"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-client-authentication",
-          "rel": "reference",
-          "title": "Client authentication"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure SignalR Service is covered by the Microsoft Service Level Agreement for Microsoft Online Services, which commits to a monthly availability percentage for the service (a higher figure for the Premium tier than for Free/Standard). That SLA is an availability commitment only: it measures successful service operations over a billing month and provides service credits if the target is missed. It says nothing about disaster recovery, RTO or RPO. SignalR does not publish a documented RTO/RPO; resilience depends on your design choices — Premium tier supports multiple replicas across regions and zone redundancy, and you must implement your own failover, client reconnect and state-recovery logic. Treat any RTO/RPO as your own design target, not a provider guarantee.",
+      "summary": "Azure SignalR Service is covered by the Microsoft Product Terms service-level commitment for Azure services, which offers a monthly uptime percentage guarantee (99.9% for the Standard tier; the Free tier carries no financial-backed SLA). That commitment is a service-credit remedy for availability, not a disaster-recovery instrument: it says nothing about RTO or RPO, and credits are retrospective compensation rather than restoration of service. SignalR's documented resilience options are limited — Standard tier supports multiple units and, for some modes, geo-replication/automatic failover in supported regions, but there is no built-in message replay or point-in-time recovery, so RPO for in-flight messages is effectively zero and RTO depends on your own client reconnect and re-establishment design. Treat the SLA as one input to availability planning, not evidence of DR capability.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1072,14 +1175,14 @@
           "title": "Azure SignalR Service resiliency and disaster recovery"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-azure-functions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-messages-and-connections",
           "rel": "reference",
-          "title": "Azure SignalR Service documentation"
+          "title": "Messages and connections in Azure SignalR Service"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure SignalR Service is billed per instance unit per day (Standard/Premium) or per message and connection (Free/Serverless), so cost control centres on tier choice, unit count and instance lifecycle. Options: (1) Scale units down or up via the portal, CLI, ARM/Bicep or autoscale rules — Standard supports manual scaling only; Premium supports autoscale on units and messages. (2) Switch to Serverless tier for low, spiky workloads, paying per message/connection with no fixed daily unit charge. (3) Delete or recreate instances — there is no stop/deallocate state; a stopped instance still bills, so removal is the only true shutdown. (4) Use Free tier for dev/test only. Security implications: scaling down reduces capacity and can cause throttling or dropped connections; autoscale needs a managed identity or connection string with least privilege; deleting an instance destroys keys, custom domains, private endpoints and diagnostic settings, so capture configuration as code and re-provision deliberately. Private endpoint, managed identity and upstream auth settings must be reapplied on rebuild. None of this proves a live deployment meets ISM controls.",
+      "summary": "Azure SignalR Service is billed per instance unit per day plus message and connection charges, so cost control centres on tier and unit count rather than deallocation. Options: (1) scale units down to the minimum (Free tier is 1 unit, Standard/Premium allow 1) via portal, CLI or autoscale rules; (2) move to Free tier for dev/test, noting it has no SLA, low limits and no private endpoints or scale-out; (3) use Premium autoscale schedules to drop units outside business hours; (4) delete the resource entirely for full shutdown, since there is no stop/deallocate state. Security implications: Free tier lacks VNet/private endpoint and managed identity support, so it cannot meet network isolation expectations; scaling to one unit removes redundancy and weakens availability; autoscale rules and RBAC changes should be audited; deleting a resource destroys keys and configuration, so retain evidence and redeploy via IaC. None of this proves a live deployment meets ISM controls.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-messages-and-connections",
@@ -1094,32 +1197,27 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-scale-autoscale",
           "rel": "reference",
-          "title": "Autoscale an Azure SignalR Service instance"
+          "title": "Automatically scale units of an Azure SignalR Service"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-serverless-development-config",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-azure-signalr-service",
           "rel": "reference",
-          "title": "Serverless mode"
+          "title": "What is Azure SignalR Service?"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-rotation",
+          "href": "https://azure.microsoft.com/en-us/pricing/details/signalr-service/",
           "rel": "reference",
-          "title": "Access key rotation"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-secure-network-access",
-          "rel": "reference",
-          "title": "Network access control and private endpoints"
+          "title": "Azure SignalR Service pricing"
         }
       ]
     },
     "performance": {
-      "summary": "Azure SignalR Service scales mainly through its tier and unit count: Standard/Premium units add concurrent connections and message throughput, and Premium adds autoscale plus 100 units per instance. Implementation is via the portal, CLI or ARM/Bicep (sku capacity, autoscale settings). Security implications: autoscaling widens the attack surface and cost exposure, so pair it with connection quotas and monitoring. Other levers: enable upstream/scale-out to multiple instances, use service mode (Default/Serverless/Classic) to match your hub architecture, choose a region close to clients, and use Azure Private Link plus managed identity for outbound connections. Private Link restricts public exposure but adds DNS and endpoint management overhead. Client-side tuning (keep-alive interval, message size limits, transport choice) affects throughput but must be validated against ISM guidance on session timeouts and data handling.",
+      "summary": "Azure SignalR Service scales via tier/unit count (Standard/Premium, autoscale up to 100 units), multiple replicas across regions, and Premium features: cross-region replication, upstream/message ordering, and larger message sizes. Tuning levers include transport choice (WebSockets preferred over long polling/SSE), client-side reconnect and keep-alive settings, server-side hub protocol (MessagePack), and upstream/Service Bus/Event Grid integration. Security implications: autoscaling and replicas widen the attack surface and complicate IP/private endpoint and firewall rules; Premium supports private endpoints and managed identity for upstream, which Standard lacks. Disable public network access and enforce Entra ID auth where possible; note that service-side capabilities only support ISM controls and do not by themselves demonstrate compliance.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-scale-aspnet-core",
           "rel": "reference",
-          "title": "Scale ASP.NET Core SignalR apps with Azure SignalR Service"
+          "title": "Scale an ASP.NET Core SignalR app with Azure SignalR Service"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-messages-and-connections",
@@ -1132,6 +1230,16 @@
           "title": "How to scale an Azure SignalR Service instance"
         },
         {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-scale-multi-instance",
+          "rel": "reference",
+          "title": "Multi-instance SignalR Service for scale and disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-concept-performance",
+          "rel": "reference",
+          "title": "Performance guide for Azure SignalR Service"
+        },
+        {
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-use-managed-identity",
           "rel": "reference",
           "title": "Managed identities for Azure SignalR Service"
@@ -1140,6 +1248,11 @@
           "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-key-vault-integration",
           "rel": "reference",
           "title": "Key Vault integration for Azure SignalR Service"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-howto-secure-network-access",
+          "rel": "reference",
+          "title": "Network access control for Azure SignalR Service"
         }
       ]
     }

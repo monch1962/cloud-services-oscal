@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T22:39:28Z",
+    "generated": "2026-12-09T13:26:10Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "25b8e21e-afde-45ce-9e98-b44bde1d62f4",
       "status": "partial",
-      "statement": "Azure Operations Management does not itself terminate or decrypt TLS for the traffic it carries. Agent-to-workspace ingestion, Automation job traffic and the Azure Resource Manager control plane are TLS-protected end to end, and the services do not expose a documented option to have that traffic decrypted and inspected in line. Inspection has to be imposed by the customer's network: Azure Firewall Premium with TLS inspection enabled (a key vault-held intermediate CA, and application rules that opt specific FQDNs into inspection) can decrypt and inspect traffic that egresses through the firewall, for example agent traffic to third-party or non-Azure endpoints, or outbound calls from Automation runbooks and hybrid workers. Traffic that stays on Private Link or on the Microsoft backbone never traverses the firewall, so it is not inspected. TLS inspection also cannot be applied to pinned or mutually authenticated endpoints, and Microsoft does not support breaking TLS to its own service endpoints. The control is therefore only partly achievable, and only for the subset of flows the customer routes through an inspecting gateway.",
+      "statement": "Azure Firewall supports TLS inspection: enable it on the policy (TLS inspection on the firewall policy, a Key Vault-held intermediate CA certificate, and the AzureFirewallPolicy role assignment for the managed identity), then route workload egress through the firewall by user-defined route and force tunnelling. That decrypts and inspects traffic leaving monitored virtual networks, including agent traffic to the Operations Management endpoints. What it does not do is inspect the service's own internal channels: data sent by the Azure Monitor agent, diagnostic settings, and Automation runbook traffic to Azure service endpoints is encrypted end to end and terminates inside Microsoft's network, so a customer gateway never sees it. TLS inspection also cannot be applied to traffic that bypasses the firewall via service tags or private endpoints. So the control is met for customer-routed egress only, and the remainder must be accepted as provider-side or covered by a compensating control such as restricting destinations to approved service tags.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium features",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
           "rel": "reference",
-          "title": "Tutorial: Inspect inbound and outbound traffic with Azure Firewall Premium"
+          "title": "Azure Firewall TLS inspection",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,22 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "1f5c12ae-8cf9-4203-ad89-e0f006e56cf1",
       "status": "partial",
-      "statement": "Azure Operations Management is a management-plane suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights) rather than a data store in its own right, so most of the sanitisation surface belongs to the underlying services it writes to. What the suite does offer natively is retention and deletion of the telemetry it holds: Log Analytics workspaces support configurable table-level retention and interactive retention, workspace deletion, and data purge APIs for removing specific records; Automation accounts support deletion of runbooks, credentials, certificates and connection assets; soft delete on a Log Analytics workspace gives a recovery window before permanent removal. These are deletion mechanisms, not a documented sanitisation procedure. The ISM requirement is for an organisation-owned process and supporting procedures, which no Azure service supplies. The service can be configured to execute and evidence deletion, but the procedure itself, including who authorises it and how it is verified, must be written and maintained by the customer.",
+      "statement": "Azure Operations Management is a management-plane suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, Backup reporting) rather than a data store in its own right, so most of the sanitisation surface belongs to the underlying services it drives. What the suite does offer natively is deletion telemetry: Log Analytics workspaces can record table-level and workspace-level delete and purge operations in the workspace's own audit and activity logs, and Azure Activity Log captures delete operations on the linked resources (workspaces, Automation accounts, recovery vaults, data collection rules). These can be routed to a workspace or storage account via diagnostic settings for retention and review. Soft delete and purge protection on Log Analytics, and immutability policies on the destination storage, protect the log record itself. What is not provided is a sanitisation procedure, a sanitisation register, or any workflow that ties a deletion event to an approved sanitisation method; those remain customer processes. The service supplies evidence, not the procedure.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Configure data retention and archive in Azure Monitor Logs"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace",
-          "rel": "reference",
-          "title": "Delete and recover a Log Analytics workspace (soft delete)"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/personal-data-mgmt",
           "rel": "reference",
-          "title": "Guidance for personal data in Azure Monitor Logs"
+          "title": "Log Analytics personal data and purge guidance",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,27 +69,31 @@
       "control-id": "ism-0400",
       "uuid": "18a9ca6c-397b-4f86-bc20-6f953242af50",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alerts, Backup reporting) rather than a workload host, so environment segregation is achieved through the Azure tenancy constructs that scope them. Separate subscriptions give the strongest boundary: Log Analytics workspaces, Automation accounts, action groups and alert rules are subscription-scoped resources, and cross-subscription queries and linked workspaces are opt-in, so a workspace in a test subscription does not receive production telemetry unless a diagnostic setting or data collection rule explicitly sends it. Management groups and Azure Policy can enforce that separation, and resource groups give only a soft boundary because RBAC and diagnostic settings can cross them. Virtual networks matter only for the private-link and hybrid-worker paths. The service does not itself enforce segregation: nothing prevents an operator with rights in both subscriptions from linking workspaces or pointing a test agent at a production workspace, so the boundary depends on RBAC design and policy, and on keeping diagnostic settings and DCRs environment-specific.",
+      "statement": "Azure Operations Management is a family of services (Log Analytics workspaces, Azure Monitor alerts and action groups, Automation accounts, Update Manager, Change Tracking and Inventory, VM Insights, and Azure Monitor Agent data collection rules) rather than a single isolable object. Segregation is achievable only by composing Azure's own boundaries: separate subscriptions per environment give the strongest separation of billing, quota, RBAC and resource visibility; management groups let you apply distinct Azure Policy and RBAC to whole environment hierarchies; resource groups scope Automation accounts, workspaces and action groups; virtual networks and private endpoints keep agent and ingestion traffic off shared paths; managed identities scope each environment's automation to its own resources. The limits matter. Nothing in the service enforces environment separation by itself: a workspace, Automation account or action group can be referenced across subscriptions by anyone holding the right role, and cross-workspace queries, linked workspaces and cross-subscription alert action groups are supported features, not misconfigurations. Data collection rules and diagnostic settings can be pointed at a workspace in another environment. Shared Azure Monitor platform metrics and activity logs sit at subscription level, so environments sharing a subscription share that telemetry plane. Isolation therefore depends on RBAC and policy design you build and maintain, and on not granting cross-environment roles.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/cross-workspace-query",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-security-overview",
           "rel": "reference",
-          "title": "Cross-workspace queries in Azure Monitor Logs"
+          "title": "Azure Automation account security overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/action-groups",
           "rel": "reference",
-          "title": "Use private endpoints for Azure Monitor"
+          "title": "Azure Monitor action groups",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
           "rel": "reference",
-          "title": "Design a Log Analytics workspace architecture"
+          "title": "Design a Log Analytics workspace architecture",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-management-groups",
           "rel": "reference",
-          "title": "Azure management groups overview"
+          "title": "Management group and subscription organisation",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -101,22 +104,25 @@
       "control-id": "ism-0430",
       "uuid": "97148e90-f86e-47d8-8807-1b435ba6144f",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of control-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alert Processing, and the associated data collection rules and agents) rather than a single resource with one access switch. Access is granted through Microsoft Entra ID role assignments and Azure RBAC scopes, so the primary same-day removal mechanism is deleting or narrowing role assignments at the subscription, resource group or workspace scope, which takes effect on the next token refresh rather than instantly. Disabling the workspace's public network access or restricting it to private endpoints and selected networks blocks new data-plane connections but does not remove the identity's permissions, and existing sessions can persist until tokens expire. Azure Policy can deny new assignments but cannot revoke existing ones. Key and shared-key rotation applies only to the Automation account and workspace shared keys, not to Entra-based access. The service provides the mechanisms; the same-day process, including joiner-mover-leaver triggers and periodic access review, must be built and evidenced by the organisation.",
+      "statement": "Azure Operations Management is a family of control-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alert Processing, and the operations portal experiences) rather than a single resource with one access switch. Access is granted through Microsoft Entra ID identities and RBAC role assignments, so the durable way to remove a person's access the same day is to delete or disable their Entra account, remove their role assignments at the relevant scope, and remove them from any Entra groups or privileged access arrangements that confer operations roles. Disabling public network access on individual resources (for example a Log Analytics workspace or Automation account) is a blunt, resource-wide measure that affects every user and every dependent service, not a per-user removal, and it does not touch control-plane access through the Azure Resource Manager endpoint. Azure Policy deny assignments can block new deployments but do not remove existing access. Key and SAS rotation applies only to the data-plane credentials of specific resources. The service provides the mechanisms; the same-day removal outcome depends on the organisation's joiner-mover-leaver process and on how broadly roles have been assigned.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/shared-resources/manage-credentials",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/shared-resources/role-based-access-control",
           "rel": "reference",
-          "title": "Manage credentials in Azure Automation"
+          "title": "Azure Automation role-based access control",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Configure private link and public network access for Log Analytics"
+          "title": "Configure Azure Private Link for Log Analytics",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
           "rel": "reference",
-          "title": "Azure RBAC overview"
+          "title": "Azure Monitor roles, permissions and security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -127,17 +133,19 @@
       "control-id": "ism-0445",
       "uuid": "3d846da6-7d0e-4544-8dfd-c4a82b1e1b8b",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alert Processing, and the Operations Management suite generally) rather than a single resource with its own role set. Its built-in roles are the standard Azure RBAC roles - Owner, Contributor, Reader, plus service-specific ones such as Log Analytics Contributor, Monitoring Contributor, Monitoring Reader, Automation Operator, Automation Contributor, and the Log Analytics-related data roles. None of these roles creates or enforces a separate privileged identity: a person's normal account can be granted Owner or Contributor at subscription scope and use it for both routine and privileged work. The separation the control asks for is achievable only through customer process - issuing distinct accounts and assigning the privileged roles to those accounts alone - and Azure does not prevent the same human from holding both. Conditional Access and PIM can add controls around the privileged assignment but do not themselves make the account dedicated.",
+      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, Alerts, Backup reporting surfaces) rather than a single resource with its own role set. Access is governed by Azure RBAC built-in roles: Owner, Contributor and Reader at subscription scope, plus service-specific roles such as Log Analytics Contributor, Log Analytics Reader, Monitoring Contributor, Monitoring Reader, Monitoring Metrics Publisher, Automation Contributor, Automation Operator, Automation Job Operator, Automation Runbook Operator, and Backup Contributor/Operator/Reader. None of these roles is a privileged account in itself; they are permission bundles that a dedicated privileged identity can be assigned. The service supports the control only in that it lets you scope those assignments to a dedicated admin identity and keep day-to-day identities on Reader or narrowly scoped roles. Whether a dedicated privileged account exists, and whether it is used solely for privileged duties, is an identity-governance decision made in Microsoft Entra ID and PIM, not something the service enforces.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
           "rel": "reference",
-          "title": "Azure Monitor roles, permissions and security"
+          "title": "Azure Monitor roles, permissions and security",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -147,18 +155,20 @@
     {
       "control-id": "ism-1030",
       "uuid": "baf4edf0-b041-4b47-a870-ec5d1510d18a",
-      "status": "not-applicable",
-      "statement": "Operations Management has no data-plane network position and no traffic inspection function. It does not sit inline behind a gateway firewall, does not parse packets, and cannot generate alerts for traffic that breaches a firewall ruleset. The closest adjacent capabilities are Azure Network Watcher flow logs and Traffic Analytics, which record and summarise flows for later analysis, and NSG flow log based detections in Defender for Cloud — but these are observation and retrospective analysis tools, not a network intrusion detection or prevention system placed immediately inside the outermost firewall. A NIDS/NIPS requirement must be met by a dedicated network security product (for example a firewall or NVA with IPS, or Azure Firewall Premium IDPS) deployed at the required network position, with its logs forwarded to the central collection point.",
+      "status": "not-supported",
+      "statement": "Operations Management does not include a network intrusion detection or prevention system, and it has no position relative to a firewall in the traffic path. Azure Monitor can ingest and alert on flow logs produced by other services (NSG flow logs, virtual network flow logs, firewall logs), but that is log analysis after the fact, not inline inspection immediately inside an outer firewall. Azure Firewall provides IDPS with signature-based alerting and deny modes, and that is a separate service with its own configuration and its own assessment. Nothing in Operations Management generates the required alerts for traffic that breaches a firewall ruleset on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/idps-overview",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (IDPS)"
+          "title": "Azure Firewall IDPS overview",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics",
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
           "rel": "reference",
-          "title": "Traffic analytics"
+          "title": "Virtual network flow logs overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -169,17 +179,13 @@
       "control-id": "ism-1139",
       "uuid": "51f60f5f-7248-4954-8176-2fc58b09dfeb",
       "status": "partial",
-      "statement": "Azure Monitor and the Operations Management services accept TLS 1.2 as the minimum for ingestion and control-plane endpoints, and Microsoft documents TLS 1.2 as the floor for Azure service endpoints generally. TLS 1.3 is available on some Azure front ends but is not universally offered or configurable per Operations Management resource, and there is no per-workspace or per-Automation-account setting that pins connections to the newest TLS version only. Customers can enforce a TLS 1.2 minimum on clients and on any reverse proxy or gateway in front of the agents, but they cannot force the service side to refuse anything below the latest version. Because the service does not expose a control to require only the latest TLS version, this is partial rather than implemented.",
+      "statement": "The ISM requires the newest TLS version only. Azure Operations Management endpoints accept TLS 1.2 as the minimum by default, and Microsoft documents TLS 1.3 support for some Azure Monitor and Log Analytics endpoints, but not uniformly across every component in the family. Agents, diagnostic settings, hybrid runbook workers, and third-party integrations each negotiate their own TLS version, and several still offer TLS 1.0/1.1 compatibility paths for legacy clients. There is no single switch that forces TLS 1.3 across the whole Operations Management surface, and where TLS 1.3 is not yet offered the service cannot meet the control as written. Customers must enforce the minimum on each endpoint and on each client, and accept that TLS 1.2 remains the practical floor for parts of the family.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Azure Monitor Agent overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
-          "rel": "reference",
-          "title": "Azure encryption overview - TLS"
+          "title": "Enforce a minimum TLS version for Azure services",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -189,18 +195,14 @@
     {
       "control-id": "ism-1175",
       "uuid": "32855a5e-8c86-41f6-b223-108ce33bd5b4",
-      "status": "partial",
-      "statement": "Operations Management does not authenticate privileged users or govern their internet access; that is Entra ID and network egress control. What the service family does offer is the ability to remove the need for privileged users to reach public endpoints: with public network access disabled on Log Analytics workspaces and Automation accounts and private endpoints in place, administrators and automation run as code reach the services over the private network only, and Azure Bastion lets administrators operate management VMs without internet-facing RDP/SSH. Azure Firewall or NSG egress rules on the management subnet can deny internet, email and web access for privileged sessions, and Conditional Access can block those accounts from browser and SaaS access. The gap: the service itself has no concept of privileged accounts or of blocking a user's internet access, and a privileged user with a normal workstation can still browse the internet unless the customer enforces egress filtering and Conditional Access. This is therefore partial, delivered by Entra ID and Azure networking rather than by Operations Management.",
+      "status": "not-supported",
+      "statement": "Operations Management has no mechanism to prevent a privileged user account from reaching the internet, email or web services. It is a monitoring and automation platform, not a network egress control or identity-based browsing restriction. The closest native elements are indirect: disabling public network access on Log Analytics and Automation keeps those services off the internet, and Azure Firewall or NSG egress rules on the subnet where an administrator works can block outbound traffic, but that is a network control applied to a host or subnet, not a restriction bound to a privileged identity. Entra ID conditional access can restrict where and from which device an account signs in, and Azure Bastion can keep administrative sessions off the public internet, but neither stops a privileged account from using a browser or mail client elsewhere. Meeting this control requires network egress filtering, a dedicated privileged access workstation or administrative tier, and identity policy outside this service; Operations Management can only log the resulting activity.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
-          "rel": "reference",
-          "title": "Azure Monitor private link security"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -211,17 +213,19 @@
       "control-id": "ism-1263",
       "uuid": "27e81df0-bd79-478a-8813-4082118405a9",
       "status": "partial",
-      "statement": "Operations Management does not administer server applications in the sense the control describes; it administers monitoring, log collection, automation runbooks and update orchestration across subscriptions. The closest analogue is the separation of roles by function: Log Analytics Contributor for workspace content and data sources, Monitoring Contributor for alert and diagnostic settings, Automation Contributor and Automation Operator for runbooks and jobs, and Reader for visibility only. These are distinct role definitions that can be assigned to distinct identities, so an organisation can give each administrative function its own account. However, nothing in the service requires that - a single account with Owner at subscription scope can perform all of these functions, and the provider does not enforce per-application or per-function account uniqueness. The control is therefore supportable by role design and customer identity governance, not by a built-in mechanism.",
+      "statement": "Operations Management does not administer server applications in the sense the control describes; it observes and automates them. The closest analogue is per-workspace and per-automation-account separation: Log Analytics Contributor, Log Analytics Reader, Automation Contributor, Automation Operator and Automation Runbook Operator can be assigned at the individual workspace or automation account rather than the subscription, so a team responsible for one monitored application can be given a distinct identity scoped only to that application's workspace. That is a documented capability of Azure RBAC and the service's resource hierarchy. The service does not create, name or enforce unique privileged accounts per application, and it cannot prevent the same identity being reused across workspaces. Achieving the control depends on the customer's identity lifecycle process and on disciplined scoping of role assignments.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/automation-role-based-access-control",
           "rel": "reference",
-          "title": "Azure Automation role-based access control"
+          "title": "Automation account role-based access control",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-access",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Manage access to Log Analytics workspaces",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -232,17 +236,13 @@
       "control-id": "ism-1369",
       "uuid": "8fa96b34-c39f-485e-9483-35308edd24cb",
       "status": "partial",
-      "statement": "Cipher suite selection for connections into Azure Monitor, Log Analytics and Automation is made by the platform, not by the customer. Microsoft documents that Azure front-end services negotiate modern AEAD suites (including AES-GCM variants such as TLS_AES_256_GCM_SHA384 and ECDHE_RSA_AES_256_GCM_SHA384) and that legacy CBC suites are being retired, but there is no Operations Management resource setting that lets a customer restrict negotiation to AES-GCM only. Customers can constrain the client side (agent host TLS configuration, OS cipher suite order, or a TLS-terminating proxy) so that only AES-GCM suites are offered, which in practice forces the negotiated suite. That is a customer-built control rather than a service capability, so the status is partial.",
+      "statement": "Azure Operations Management endpoints negotiate cipher suites from the Azure front-end TLS policy, which includes AES-GCM suites (for example TLS_AES_256_GCM_SHA384 and ECDHE_RSA_AES_256_GCM_SHA384) and prefers them for TLS 1.2 and 1.3 connections. Microsoft does not expose a per-service cipher suite allow-list for Azure Monitor, Log Analytics, or Automation, so a customer cannot pin the negotiated suite to AES-GCM only. Where a client or agent offers only non-GCM suites, the front end may still complete the handshake with a CBC suite. The service supports AES-GCM but cannot guarantee it is the only suite used, so the control is only partly supported and depends on client-side cipher configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Azure encryption overview - cipher suites"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/tls-certificate-changes",
-          "rel": "reference",
-          "title": "Azure TLS certificate and cipher changes"
+          "title": "Azure TLS cipher suites and minimum version",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -253,22 +253,19 @@
       "control-id": "ism-1385",
       "uuid": "76eb11f4-770a-43a5-a537-df2e5b10cc91",
       "status": "partial",
-      "statement": "Administrative access to Operations Management resources is through the Azure control plane (Azure portal, ARM APIs, CLI, PowerShell), which is authenticated by Entra ID and can be restricted with Conditional Access, PIM and, for network-level restriction, by disabling public network access on the workspace and Automation account and reaching them only via private endpoints from a segregated management subnet or an Azure Bastion-fronted jump host. Azure Bastion provides browser or native-client RDP/SSH to the management VMs without exposing them to the internet, and Azure Firewall or NSGs on the management subnet restrict egress to the private endpoint addresses and required Azure services. Automation hybrid workers and update management can be placed in a dedicated management subnet with no inbound internet path. The gap: the Operations Management services do not themselves provide a segregated administrative network or a bastion; that segregation is delivered by Azure networking (Bastion, Firewall, NSGs, private endpoints) and by Entra ID governance, and the customer must design and monitor it. Also, some portal and API operations still traverse Microsoft's public control-plane front door even when data-plane public access is disabled, so the control is met by combination rather than by the service alone.",
+      "statement": "Administrative access to Operations Management resources is a control-plane activity, so segregation is achieved by removing public exposure of the management endpoints and by brokering operator access. Private endpoints for Log Analytics and Automation, combined with disabling public network access, mean the workspace and account are reachable only from within the private network. Azure Bastion provides browser or native-client RDP/SSH to jump hosts without giving those hosts public IP addresses, and Azure Firewall or NSG rules on the management subnet can restrict Bastion and operator traffic to approved source ranges and approved destinations. Privileged Identity Management and Entra ID conditional access can require compliant, managed devices and trusted locations for the Azure portal and API. The gap: Bastion and PIM govern access to virtual machines and to the Azure control plane; they do not by themselves create a dedicated administrative zone for the Operations Management service, and the service has no built-in concept of a separate administrative network. The customer must build the management subnet, jump-host tier and firewall policy, and must also account for hybrid runbook workers and agents, which run on customer-managed hosts that need their own hardened, segregated placement.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/how-to/private-link-security",
-          "rel": "reference",
-          "title": "Azure Automation private link support"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Azure Monitor Private Link Scope"
+          "title": "Azure Monitor Private Link",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -278,13 +275,20 @@
     {
       "control-id": "ism-1416",
       "uuid": "fdf48cb8-adc3-4d33-adae-b7c7b9ee166a",
-      "status": "not-applicable",
-      "statement": "This control concerns a host-based software firewall on workstations and servers restricting connections to an approved application set. Azure Operations Management is a set of cloud management and monitoring services; it does not run a host firewall on customer machines and does not manage one. The Azure Monitor Agent, Dependency Agent and Automation hybrid worker components are agents, not firewalls, and they neither filter nor approve host connections. Host firewalls on Azure VMs are the customer's responsibility (Windows Defender Firewall, Linux iptables/nftables, or a configuration-management tool), and network-level filtering is provided by NSGs and Azure Firewall, which are separate services. Nothing in Operations Management can be configured to satisfy this control, so it is not applicable to this service.",
+      "status": "partial",
+      "statement": "Operations Management does not install or manage a host firewall on the machines it monitors or automates. The software firewall on those workstations and servers is the operating system firewall (Windows Defender Firewall or a Linux firewall distribution), which the customer configures and which can be managed at scale through Azure Policy guest configuration, Azure Arc, or Update Manager for patching. What Operations Management contributes is the monitoring and enforcement feedback loop: the Azure Monitor Agent can collect the Windows Firewall log and Security events, Microsoft Defender for Cloud and Azure Policy can assess firewall state and drift, and Azure Firewall and NSGs provide the network-layer equivalent for Azure-hosted resources. Azure Firewall is a managed network appliance, not a host-based firewall, so it does not satisfy a requirement for a firewall on the server itself. The control is therefore only partly addressable through this service: the actual host firewall is out of scope for Operations Management and must be delivered by the operating system and endpoint management tooling.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/agents-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-windows-firewall-logs",
           "rel": "reference",
-          "title": "Azure Monitor agents overview"
+          "title": "Collect Windows Firewall logs with Azure Monitor Agent",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/machine-configuration/overview",
+          "rel": "reference",
+          "title": "Azure Machine Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -295,22 +299,25 @@
       "control-id": "ism-1431",
       "uuid": "da0e0be5-9309-49d6-bc25-118cf52ea002",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of control-plane and monitoring services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alert processing) rather than a single data-plane endpoint. Microsoft documents platform-level DDoS protection for Azure's public infrastructure and publishes Azure DDoS Protection as a separate, purchasable capability with Standard-tier guarantees, but the ISM items here are largely contractual and procedural: capacity commitments, cost exposure during an attack, notification thresholds, service-shutdown thresholds, pre-approved actions and upstream filtering arrangements. Microsoft's published material supports the discussion (DDoS response strategy guidance, SLA and support-plan terms, Azure Status and Service Health alerting, DDoS Rapid Response under a support plan), but the actual agreement on thresholds, pre-approved actions and upstream-provider arrangements must be negotiated with Microsoft and recorded by the organisation. Nothing in the service itself constitutes that agreement.",
+      "statement": "Azure Operations Management is a family of control-plane and monitoring services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alerts, Managed Grafana) rather than a data-plane workload, so most of the DoS discussion is about the platform's own resilience and about the customer's monitoring and automation pipelines. Microsoft publishes Azure DDoS Protection as the primary volumetric mitigation for Azure-hosted endpoints, with Basic protection always on for public IPs and Standard/Network protection adding adaptive tuning, attack analytics and rapid-response support. Azure Front Door provides edge absorption and caching. For the ISM's discussion points: capacity and upstream scrubbing are documented at a general Azure level, not per Operations Management service; cost exposure is documented only as general DDoS Protection pricing and any consumption-based charges for Log Analytics ingestion, alerting and Automation run minutes during an attack; availability monitoring and notification thresholds are customer-configured through Azure Monitor alerts and service health alerts; thresholds for disabling functionality and pre-approved actions are customer decisions that must be agreed with Microsoft support (Standard tier includes the DDoS Rapid Response team). No single document covers all seven points for this service family, so the discussion must be held and recorded with Microsoft.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-rapid-response",
           "rel": "reference",
-          "title": "DDoS Rapid Response"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-response-strategy",
-          "rel": "reference",
-          "title": "Azure DDoS response strategy components"
+          "title": "DDoS Rapid Response",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -321,17 +328,19 @@
       "control-id": "ism-1436",
       "uuid": "03ac1c4a-0c04-47b3-bc77-d5c35aa4b254",
       "status": "partial",
-      "statement": "Segregation is achievable in Azure but is a deployment decision, not a property of Operations Management. The control-plane endpoints for Azure Monitor, Log Analytics and Automation are Microsoft-managed shared infrastructure that the customer cannot isolate; what the customer can do is place the resources that Operations Management touches, and any ingestion or query paths, into separate subscriptions, resource groups, virtual networks and private endpoints, and apply Azure DDoS Protection plans per virtual network so that a plan protecting an internet-facing workload does not also define the exposure of management resources. Log Analytics workspaces and Automation accounts can be split by sensitivity and by exposure. Azure Policy and management groups can enforce that separation. The service provides the building blocks; the segregation itself, and the judgement about which services are more likely to be targeted, must be designed and maintained by the organisation.",
+      "statement": "Operations Management services are consumed through shared, multi-tenant Azure control planes, so the customer cannot physically or logically separate the service's own endpoints from other Azure services. What can be segregated is the customer's footprint: dedicated resource groups, subscriptions and management groups for Operations Management components; separate Log Analytics workspaces per sensitivity or workload tier; dedicated Automation accounts and private endpoints; and network isolation of the agents and data ingestion paths (Azure Monitor Private Link Scope, private endpoints, firewall rules) so that monitoring traffic does not share a path with internet-facing workloads. Public exposure of the monitoring and automation endpoints can be removed entirely by using Private Link. However, the underlying Microsoft-operated service endpoints remain shared infrastructure, and Microsoft does not offer a dedicated-instance option for these services, so the control is only partly satisfiable and the residual shared-platform risk must be accepted or addressed contractually.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/design-logs-deployment",
+          "rel": "reference",
+          "title": "Design a Log Analytics workspace architecture",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Azure Private Link for Azure Monitor"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
-          "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure Monitor Private Link Scope",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -342,22 +351,19 @@
       "control-id": "ism-1508",
       "uuid": "537412f9-54a2-4286-b336-3febbec61e44",
       "status": "partial",
-      "statement": "Privileged access to operations resources can be narrowed in several documented ways. Built-in roles such as Contributor, Automation Contributor, Log Analytics Contributor and Monitoring Contributor can be assigned at the narrowest scope that still supports the duty, and custom roles can be built from the specific Microsoft.OperationalInsights, Microsoft.Automation, Microsoft.Insights and Microsoft.ChangeTracking action sets required, avoiding wildcard actions. Privileged Identity Management can make eligible, rather than permanent, the assignments for Owner, Contributor, User Access Administrator and the operations-specific privileged roles, with activation requiring justification, ticket information, approval, and multi-factor authentication, plus a maximum activation duration and expiry of eligibility. Access reviews can be scheduled on those assignments. The limitation is that PIM governs Entra ID role and Azure resource role eligibility; it does not govern every privileged path into operations data. Direct data access to a Log Analytics workspace through its query API, automation account runbook credentials, and shared keys or connection strings used by agents are not gated by PIM activation, so those paths need separate controls such as workspace access control mode, managed identities and credential rotation.",
+      "statement": "Privileged operations access in Azure Operations Management is governed by Azure RBAC roles that carry write or action permissions: Owner, Contributor, User Access Administrator, Monitoring Contributor, Log Analytics Contributor, Automation Contributor, and any custom role containing Microsoft.OperationalInsights/*, Microsoft.Automation/*, Microsoft.Insights/*, or Microsoft.Insights/actionGroups write actions. These can be assigned at management group, subscription, resource group, or resource scope so that privileged rights are confined to the operations estate rather than the whole tenant. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification, and time-bound activation. The gap is that the service itself does not constrain what a privileged role can do once granted, and some operations tasks (for example editing alert rules or runbooks) require broad write permissions that cannot be narrowed below the built-in role without a custom definition. Limiting privileged access to what duties require therefore depends on customer role design and PIM configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-access",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
           "rel": "reference",
-          "title": "Manage access to Log Analytics workspaces"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Steps to assign an Azure role",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -368,17 +374,25 @@
       "control-id": "ism-1509",
       "uuid": "6b72e434-9353-419a-9e8e-4ea795a4c573",
       "status": "implemented",
-      "statement": "Privileged access events across Operations Management surfaces are centrally logged through Azure Activity Log and Entra ID sign-in and audit logs, which record role assignments, PIM activations, resource changes and automation job activity. Diagnostic settings route these to a Log Analytics workspace, storage account or event hub, and Microsoft Sentinel or another SIEM can consume them. The organisation controls retention and access to the destination workspace. The caveat is that central logging is a configuration choice, not a default: each subscription and resource must have diagnostic settings enabled, and the destination must be protected so that privileged users cannot tamper with it. Operations Management itself does not enforce that configuration.",
+      "statement": "Privileged access to Operations Management resources is logged through two complementary channels. Entra ID sign-in and audit logs record role activations, assignments and directory changes, including PIM activation events with justification and approval, and these can be routed to a Log Analytics workspace or storage account via diagnostic settings. Azure Activity Log records every control-plane operation on the subscription's management resources, including who changed an Automation account, alert rule, runbook or workspace, and can be exported to a workspace, storage account or event hub. Resource-level diagnostic settings for Log Analytics workspaces, Automation accounts and Key Vaults add data-plane and job-run telemetry. Centralisation is a configuration choice: the organisation must send these streams to a central workspace or SIEM and protect that destination with its own access controls. The service provides the logging; it does not itself guarantee that the logs are held centrally or retained for the period the organisation requires.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/overview-monitoring-health",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Microsoft Entra monitoring and health"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-data",
+          "rel": "reference",
+          "title": "Export Entra ID logs to Azure Monitor",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -389,17 +403,19 @@
       "control-id": "ism-1511",
       "uuid": "5aa29b80-bf28-4cb7-9e7d-57c2234d8716",
       "status": "partial",
-      "statement": "Azure Backup retention is set per backup policy, so retention can be aligned to business criticality: daily, weekly, monthly and yearly retention points are configurable, and different policies can be applied to different workloads. For Operations Management resources, retention of operational data is governed by the Log Analytics workspace retention and archive settings, and Automation job history retention, which are configurable but are not backups. Configuration of the service itself (runbooks, schedules, alert rules, dashboards) is retained only if the customer exports it or keeps it in source control and redeploys with infrastructure as code. There is no native mechanism that ties Operations Management configuration retention to a declared business continuity requirement, so meeting this control relies on customer-defined policy choices and an external copy of configuration.",
+      "statement": "Azure Backup policies let retention be set per workload to match business criticality, with daily, weekly, monthly and yearly retention points, and the vault's soft delete and immutability settings protect those points. For Operations Management specifically, the data that matters is Log Analytics workspace data, Automation account assets, alert and action group definitions, and Update Manager configurations; workspace retention and data export are configurable, and Automation assets can be exported or held in source control. There is no single native backup policy that captures the whole Operations Management configuration as a unit, so meeting the control depends on combining Azure Backup for any underlying compute, workspace retention and export for telemetry, and infrastructure-as-code for the service configuration itself. Retention periods must be chosen by the organisation against its business continuity requirements; the platform supplies the settings but not the justification.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
           "rel": "reference",
-          "title": "Log Analytics data retention and archive"
+          "title": "Log Analytics data retention and archive",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-create-rs-vault",
           "rel": "reference",
-          "title": "Create and configure a Recovery Services vault"
+          "title": "Create and configure a Recovery Services vault",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -410,22 +426,19 @@
       "control-id": "ism-1574",
       "uuid": "f6cff8ab-e2db-4152-b128-a8416134a68e",
       "status": "partial",
-      "statement": "Azure Operations Management supports the mechanics of portability but not the contractual documentation the control asks for. On the technical side, Log Analytics data can be exported through the query and export APIs, continuous export to a storage account or Event Hub, and workspace data export rules; Automation runbooks and DSC configurations can be pulled down as JSON; ARM/Bicep templates and Azure Policy definitions can be exported for redeployment. Retention settings and workspace configuration are likewise retrievable. What the service cannot do is put the portability commitment into a contract. That obligation is met through Microsoft's customer agreements and the Microsoft Products and Services Data Protection Addendum, together with any negotiated terms, and must be confirmed by the organisation's procurement and legal functions rather than by a service setting. Note also that exported telemetry is only as complete as the retention window allows, so export must be scheduled before data ages out.",
+      "statement": "Operations Management supports portability in practice: workspace data can be exported through the Log Analytics query API and continuous export / data export rules to a storage account or Event Hub, Automation runbooks and DSC configurations can be source-controlled and redeployed, and alert rules, data collection rules and workbooks can be exported as ARM/Bicep templates. Customer-managed keys in Key Vault keep key custody with the customer, which supports migration and decommissioning. However, none of this is a contractual guarantee. The ISM requirement is that portability, backup and decommissioning without data loss are documented in the contract with the provider; that is a matter for the Microsoft Products and Services Agreement, the Microsoft Online Services Terms and any negotiated enterprise agreement, not a service configuration. The service provides the technical means and the documented export interfaces, but the contractual documentation obligation sits outside what the service itself can satisfy and must be confirmed with Microsoft or the reseller.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
+          "rel": "reference",
+          "title": "Log Analytics customer-managed keys",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export",
           "rel": "reference",
-          "title": "Export data from a Log Analytics workspace"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/query-export",
-          "rel": "reference",
-          "title": "Export Log Analytics query results"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
-          "rel": "reference",
-          "title": "Microsoft compliance offering: Australian ISM"
+          "title": "Log Analytics data export",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -436,22 +449,19 @@
       "control-id": "ism-1579",
       "uuid": "c1e2f461-d071-449e-b04e-314f50a0ddf5",
       "status": "partial",
-      "statement": "Operations Management supplies the measurement and automation pieces for a scaling discussion but not the scaling itself. Autoscale settings in Azure Monitor can scale VM scale sets, App Service plans, Cloud Services and AKS node pools on metric, schedule or predictive rules, with cooldowns, min/max limits and scale-in protections; alerts on capacity metrics can notify or invoke action groups. Automation runbooks and Logic Apps can perform custom scaling. However, the provider does not verify that scaling matches genuine demand spikes for the customer's service, and autoscale is not available for every resource type. The discussion and verification the control requires is a customer planning activity supported by these tools. Test by load testing against a non-production environment, reviewing autoscale history and scale events, and confirming that scale-out completes within the agreed time budget.",
+      "statement": "Azure Monitor autoscale supports rule-based scale-out and scale-in for Virtual Machine Scale Sets, App Service plans, Cloud Services, AKS node pools and other resource types, using metric, schedule and predictive rules, with cool-down periods and instance limits. Automation and Update Manager can run scheduled or on-demand runbooks and maintenance, and Azure Monitor alerts can notify or trigger action groups when capacity thresholds are crossed. These are documented capabilities the customer configures. What the service does not provide is a provider-side guarantee that Microsoft will dynamically scale the customer's resources in response to demand spikes: autoscale is customer-configured and bounded by the maximum instance count and by regional subscription quota, so a genuine spike can be capped by quota rather than by the autoscale rule. Verifying the provider's scaling behaviour therefore rests on the customer's own load testing and quota review, not on a documented provider commitment.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-best-practices",
           "rel": "reference",
-          "title": "Autoscale best practices"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-get-started",
-          "rel": "reference",
-          "title": "Get started with autoscale"
+          "title": "Autoscale best practices",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
           "rel": "reference",
-          "title": "Autoscale overview"
+          "title": "Overview of autoscale in Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -462,22 +472,19 @@
       "control-id": "ism-1580",
       "uuid": "78f5b4a9-55b7-4b5f-acab-941995c3778f",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, alerts) rather than a workload runtime, so it does not itself host the online service that must fail over. What it does provide is the tooling to architect and evidence zone transition: zone-redundant Log Analytics workspaces, zone-redundant Automation accounts, and metric/log alerts that fire on regional health events and can trigger Automation runbooks or Azure Functions to perform failover actions. Availability zone support varies by component and region, and several components are regional rather than zone-redundant by default. Automatic transition between zones for the customer's own workload is a customer architecture decision; Operations Management can detect and orchestrate it but cannot guarantee it. Verify by fault-injection testing (zone-down simulation, forced failover runbook runs) and by reviewing alert-to-action wiring in a non-production subscription.",
+      "statement": "Azure Operations Management is a family of management-plane services rather than a single workload, and its members differ in zone support. Azure Monitor, Log Analytics workspaces, Automation accounts, Azure Monitor alerts and action groups are offered as zone-redundant or zone-resilient deployments in regions that have availability zones, and Microsoft documents that these services continue to operate if a zone fails. However, automatic transition between zones is a property of the platform's regional deployment, not something the customer architects or configures per resource, and several components (for example some agent-based data collection paths and hybrid-connected resources such as Azure Arc-enabled servers or Update Manager on non-Azure machines) depend on the on-premises or virtual machine side, which has no zone concept. Where the monitored workloads themselves are zone-redundant, the monitoring and automation layer can follow them, but the customer must select zone-enabled regions and design the workload accordingly. Microsoft does not document a customer-facing failover control for these management services, so the control is only partly addressable from within the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-availability-zones",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/azure-monitor-availability-zones",
           "rel": "reference",
-          "title": "Azure Automation availability zone support"
+          "title": "Azure Monitor availability zone support",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/availability-zones",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
           "rel": "reference",
-          "title": "Log Analytics workspace availability zone support"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
-          "rel": "reference",
-          "title": "Azure availability zones overview"
+          "title": "Azure services with availability zone support",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -488,22 +495,19 @@
       "control-id": "ism-1581",
       "uuid": "907cb7c3-f0bc-4aad-b901-6cd2019cb989",
       "status": "implemented",
-      "statement": "Azure Monitor provides continuous platform and guest metric collection, Log Analytics for query and retention, and alert rules that evaluate on a schedule (as often as one minute for metric alerts) with action groups for notification and automation. Capacity-specific signals include VM CPU, memory and disk via the Azure Monitor Agent, scale set and App Service instance counts, storage capacity and transaction metrics, and Log Analytics workspace ingestion and retention usage. Resource Health and Service Health alerts surface availability events. Alert processing rules, action groups and workbooks support dashboards and routing to ticketing or on-call tools. This is a documented native capability once diagnostic settings, data collection rules and alert rules are configured; the customer must define thresholds and recipients. Test by firing test alerts, using the alert simulation/test action, and reviewing alert rule evaluation history and workbook data freshness.",
+      "statement": "Azure Monitor provides continuous, near real-time collection of platform metrics and activity logs for Azure resources, with Log Analytics for querying and retention, metric alerts and log search alerts for threshold and anomaly detection, and action groups to route notifications. Azure Monitor alerts on capacity can be built from platform metrics such as CPU percentage, available memory, queue depth, connection counts and instance counts, and from log-based queries over performance counters collected by the Azure Monitor Agent. Alert processing rules, action groups and alert state are all configurable, and the service health and resource health features report availability of the platform and of individual resources. The customer must define which metrics and thresholds constitute capacity and availability for each workload, and must ensure agents are deployed and diagnostic settings route data to the workspace; the service supplies the mechanism, not the monitoring design. Real-time is bounded by metric granularity (typically one minute for platform metrics) and by alert evaluation frequency.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric-overview",
-          "rel": "reference",
-          "title": "Metric alerts"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Overview of alerts in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/service-health/resource-health-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/metrics/data-platform-metrics",
           "rel": "reference",
-          "title": "Resource Health overview"
+          "title": "Azure Monitor metrics data platform",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -514,22 +518,19 @@
       "control-id": "ism-1586",
       "uuid": "588d3d90-c070-49ba-b6fb-e76b30b2a7f5",
       "status": "partial",
-      "statement": "Azure Operations Management records activity rather than data volumes moved. Automation accounts emit job logs, runbook output and job streams, and the Automation account's diagnostic settings can send job logs and audit records to a Log Analytics workspace, a storage account or an event hub; Azure Activity Log captures control-plane operations such as creating, modifying or deleting workspaces, runbooks, schedules and data export rules, and can be routed the same way. Log Analytics workspace diagnostic settings and query audit logs record who queried or exported workspace data, and workspace data export rules log their own configuration changes. Azure Monitor alerts can fire on suspicious export or query patterns. What is missing is a native record of every data import and export: there is no built-in inventory of what data left the service, in what quantity, to where. Producing that record requires the customer to correlate Activity Log, resource diagnostic logs and query audit logs, and to add their own logging for runbook-driven transfers.",
+      "statement": "Azure Operations Management produces substantial logging but not a native data-transfer ledger. Diagnostic settings on the Log Analytics workspace, Automation account, Key Vault used by Automation, and activity logs can be sent to a workspace, storage account or event hub, and Log Analytics query and ingestion activity is recorded in the workspace's own audit and query logs. Azure Firewall and NSG flow logs record network-level transfers, and storage account logging records blob and file access. What is missing is a record of the logical content and volume of imports and exports: runbook output, workbook and query exports, alert payloads forwarded to action groups, and data leaving via the query API are not itemised as transfers. Building the required record means correlating these sources in a workspace with a customer-authored query or workbook, so the control is only partly supported by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-manage-send-joblogs-log-analytics",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Forward Azure Automation job data to Azure Monitor logs"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/query-audit",
           "rel": "reference",
-          "title": "Azure Activity log"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export",
-          "rel": "reference",
-          "title": "Log Analytics workspace data export"
+          "title": "Audit Log Analytics queries",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -540,22 +541,25 @@
       "control-id": "ism-1591",
       "uuid": "0567870c-014c-4b82-8624-393d3e8755b3",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest containment levers in this service family are: removing or narrowing the Entra ID role assignment; revoking the user's sign-in sessions and refresh tokens in Entra ID; disabling the Automation account's shared access keys or rotating them; regenerating the Log Analytics workspace shared keys used by agents; and turning off public network access or applying a network restriction so the workspace or Automation endpoint is unreachable from the internet. Azure Policy can be used to deny or audit risky configurations but is not a real-time revocation tool. None of these is instantaneous end to end: control-plane changes propagate within minutes, but already-issued tokens remain valid until expiry unless explicitly revoked, and agents holding a workspace key continue to be able to send data until the key is rotated and agents are reconfigured. Detection, decision authority and the runbook that executes these steps are customer responsibilities.",
+      "statement": "When malicious activity is detected, the fastest containment levers in Azure Operations Management are identity-side: revoke the user's Entra sign-in sessions and refresh tokens, disable the account, and remove or tighten RBAC role assignments. Because operations services authorise through Entra and Azure RBAC, that action takes effect across Monitor, Log Analytics, Automation and the portal without touching each resource. Resource-side levers are slower and broader: setting a Log Analytics workspace or Automation account to deny public network access, or restricting to private endpoints, cuts off all users of that resource rather than the individual, and does not stop ARM control-plane calls. Rotating shared keys and workspace shared keys or regenerating Automation webhook and runbook credentials invalidates data-plane access but requires dependent agents and integrations to be reconfigured. Azure Policy deny assignments prevent new configuration changes but do not suspend an existing actor. There is no single service-level kill switch that suspends one user's access across the whole operations estate; the organisation must combine identity revocation with resource-level isolation, and detection-to-action latency is a customer process concern.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/shared-resources/manage-credentials",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-security-overview",
           "rel": "reference",
-          "title": "Manage credentials in Azure Automation"
+          "title": "Azure Automation security overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/deny-effect",
           "rel": "reference",
-          "title": "Log Analytics network access controls"
+          "title": "Azure Policy deny effect",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -566,17 +570,25 @@
       "control-id": "ism-1610",
       "uuid": "0266003b-249a-4d65-81fc-dc67f5318679",
       "status": "partial",
-      "statement": "Azure Operations Management is a suite of monitoring, automation, update and configuration services (Azure Monitor, Automation, Update Manager, Log Analytics, Change Tracking, and related) rather than an access-control plane, so it supplies no break-glass account construct of its own. Emergency access is built from Microsoft Entra ID: permanently assigned, cloud-only, highly privileged accounts excluded from conditional access and PIM, with the credentials held offline. Privileged Identity Management can also provide emergency activation through accounts permanently eligible or permanently assigned, and Azure Lighthouse or delegated resource management can be used for provider-side emergency access. Customer lockout (now the customer lockbox approval model) governs provider access requests. What the platform cannot do is document or test the organisation's emergency access procedure: the periodic test, the record of the test, and the trigger points tied to infrastructure change are customer governance activities. Operations Management can support the test indirectly by logging the sign-in and activation events that evidence it.",
+      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Automation, Update Manager, Log Analytics, Change Tracking, Backup reporting and similar) rather than a single access surface, so emergency access has to be designed per service and per plane. Microsoft documents break-glass approaches for the Azure control plane: dedicated cloud-only accounts excluded from conditional access and PIM policies, held in a physically secured process, with PIM emergency activation available for eligible role assignments where the tenant uses Entra ID Privileged Identity Management. Customer Lockout (now the customer lockbox / 'no access without approval' setting) lets an organisation require explicit approval before a Microsoft engineer obtains just-in-time access to customer data. What the service cannot do is document or test the procedure for you: the runbook, the decision to invoke, and the periodic test at initial implementation and after significant infrastructure change are customer obligations. The service supplies the mechanisms and the audit evidence that a test occurred; it does not evidence that the test was adequate.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Azure Monitor overview"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
+          "rel": "reference",
+          "title": "Activate Microsoft Entra roles in PIM",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -587,17 +599,19 @@
       "control-id": "ism-1649",
       "uuid": "a2f4af48-2c97-4376-9ad9-89299b554eae",
       "status": "partial",
-      "statement": "Privileged Identity Management provides just-in-time activation for Azure resource roles and Entra ID roles. An administrator makes a user eligible for a role at a chosen scope (management group, subscription, resource group or resource) with an activation window, an optional approver, mandatory justification, ticket information, and an authentication context or MFA requirement on activation. The user then activates the role for a bounded period, after which the assignment lapses automatically. This directly supports just-in-time administration of operations resources such as Automation accounts and Log Analytics workspaces. The limitation is coverage: PIM covers role-based access only. It does not provide just-in-time elevation for interactive access to a virtual machine's operating system, for runbook execution credentials, or for workspace shared keys, and it does not broker access to the operations data plane. Those require separate mechanisms, and any standing permanent privileged assignment left in place defeats the intent even where PIM is configured.",
+      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including the operations roles used with Azure Operations Management. A role assignment can be made eligible rather than active, with a maximum activation duration, required justification, approval by a nominated approver, and MFA or authentication context on activation; activation can also be limited to a time window and require a ticket reference. PIM can additionally require approval for assignment and send notifications. This gives time-bound, on-demand privileged access to operations resources. The limitation is that PIM governs role activation only: it does not provide just-in-time elevation inside a service (for example a temporary break-glass session on a virtual machine or a temporary runbook execution right beyond the role), and standing eligible assignments still exist in the directory. Just-in-time administration is therefore supported for the RBAC layer but not end-to-end, so the control is partly met.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings",
           "rel": "reference",
-          "title": "Configure PIM role settings"
+          "title": "Configure PIM role settings",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -608,12 +622,13 @@
       "control-id": "ism-1689",
       "uuid": "2afdeb50-8827-434d-97aa-66b6fd4b2b03",
       "status": "not-applicable",
-      "statement": "This control concerns operating environments - the ability of a privileged account to authenticate to an unprivileged host or system. Azure Operations Management is a management-plane service: it has no operating environment of its own that a human logs on to, and it does not mediate logon to servers. Its resources are control-plane objects (workspaces, runbooks, alert rules, schedules) reached through the Azure Resource Manager API and the Azure portal, where authorisation is by Azure RBAC role assignment rather than by account type. Where Operations Management does touch operating environments - the Log Analytics agent, Azure Monitor Agent, Update Manager extensions, or Automation hybrid runbook workers on customer machines - the logon restrictions on those machines are a property of the guest operating system and of the customer's own domain or local policy, not of this service. The control should be assessed against the compute and identity services that own those environments.",
+      "statement": "Operations Management is a control-plane and data-collection service; it does not present an operating environment that a human logs on to. There is no host, no interactive session and no local administrator account within the service, so the question of a privileged account being used to log on to an unprivileged operating environment does not arise here. The operating environments that Operations Management touches are the monitored virtual machines and the automation hybrid runbook workers, and logon restrictions for those are enforced by Microsoft Entra ID sign-in policy, Conditional Access, Windows LAPS or the guest OS configuration, not by this service. Any assessment of this control should be directed at those components.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/agents-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/overview",
           "rel": "reference",
-          "title": "Azure Monitor agents overview"
+          "title": "Azure Monitor overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -624,17 +639,19 @@
       "control-id": "ism-1707",
       "uuid": "3e0baf1c-9fc6-4a5c-92db-691e9782c712",
       "status": "partial",
-      "statement": "Azure Backup supports separation of duties through Azure RBAC: the Backup Contributor role can create and manage backups but cannot delete recovery points or stop protection with delete data, while the Backup Operator role can restore only. Combined with an immutable vault, even a principal holding delete rights cannot remove recovery points or the vault while protected items exist, and the lock cannot be undone by anyone until retention expires. Resource locks (CanNotDelete) on the vault and on Operations Management resources add a further barrier, though locks are removable by anyone with Owner or User Access Administrator at that scope. The gap is that subscription Owners and User Access Administrators can remove locks and change role assignments, so true prevention depends on keeping those roles out of the backup administrator's hands and on customer governance rather than on a platform guarantee.",
+      "statement": "Azure Backup separates backup administration from general privileged roles through the Backup Contributor, Backup Operator and Backup Reader roles, and vault immutability once locked prevents even subscription owners and backup administrators from deleting or shortening recovery points. Resource locks (CanNotDelete) on the vault and on backup storage add a further barrier. However, the separation is only as strong as role assignment discipline: a subscription Owner or User Access Administrator can reassign roles, and an unlocked vault can have immutability disabled or retention reduced by anyone holding Backup Contributor. Azure Backup does not provide a native mechanism that structurally excludes all privileged accounts from backup deletion; achieving that requires locked immutability, tightly scoped custom roles, and Privileged Identity Management with approval, which are customer configuration rather than a default.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Lock resources to prevent changes"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Azure RBAC roles for backup"
+          "title": "Azure Backup RBAC roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -644,13 +661,20 @@
     {
       "control-id": "ism-1735",
       "uuid": "9c3969a8-6ed4-4977-8b8f-b46606d1f99b",
-      "status": "not-applicable",
-      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure Operations Management has no media of its own: it is a control-plane and telemetry service, and the disks, tapes and hardware beneath it are Microsoft-managed and outside the customer's custody. The customer never handles, sanitises or disposes of the physical media holding Operations Management data, so there is nothing in this service to destroy. Cryptographic erasure via customer-managed keys is sometimes offered as an analogue, but it is not media destruction and should not be recorded against this control. The physical destruction obligation sits with Microsoft's datacentre decommissioning processes and is addressed through the provider's compliance attestations, not through any configuration in this service.",
+      "status": "partial",
+      "statement": "Where media cannot be sanitised, the ISM requires destruction. In Azure the customer never holds the physical media, so physical destruction is a Microsoft datacentre responsibility documented in the Microsoft trust portal and the DCPD (Data Destruction) and media sanitisation attestations, not something the customer configures. What the customer can do in Operations Management is ensure logical destruction is complete and evidenced: Log Analytics soft delete retains deleted data for a further period (14 days by default, configurable) and purge protection blocks removal of a workspace during its retention window, so a deletion is not final until those windows expire. Cryptographic erasure is available where the workspace uses a customer-managed key in Key Vault; disabling and then deleting the key renders the retained data unreadable, and the key deletion is itself logged. Immutability policies on the archive storage account prevent the deletion record from being destroyed. The gap is that the service cannot attest to physical media destruction for a specific tenant's data, and cannot force destruction of data still inside a soft-delete window.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
           "rel": "reference",
-          "title": "Microsoft compliance offering: Australian ISM"
+          "title": "Log Analytics customer-managed keys",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/personal-data-mgmt",
+          "rel": "reference",
+          "title": "Log Analytics data retention and soft delete",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -661,22 +685,19 @@
       "control-id": "ism-1781",
       "uuid": "11e6af62-4af2-42c9-865f-bcf97a94532c",
       "status": "partial",
-      "statement": "Data flowing from monitored machines and from automation runbooks into Azure Operations Management is carried over TLS by the Azure Monitor Agent, the Log Analytics agent, and the Automation hybrid worker and DSC channels; Microsoft documents TLS 1.2 as the minimum for these service endpoints. For organisations that need the traffic to stay off the public internet entirely, Azure Monitor Private Link Scope with private endpoints for Log Analytics, and private endpoints for Automation accounts, route ingestion and control traffic over private IP inside the virtual network, with NSGs and route tables applying to the private endpoint subnet. Gaps: some legacy agent and diagnostic-extension paths still use public endpoints unless AMPLS is configured, and the customer must verify that every data source (diagnostic settings, Application Insights, custom logs) is linked to the private scope. Encryption of the payload is platform-enforced, but completeness of coverage is a customer configuration task, hence partial.",
+      "statement": "Traffic to Azure Operations Management public endpoints is encrypted with TLS, and the services support Azure Private Link so that workspace ingestion, query, and Automation traffic can be carried over private endpoints inside a virtual network rather than the public internet. Network security groups and Azure Firewall can then restrict egress from monitored workloads to those private endpoints. The gap is coverage: not every Operations Management component has a private endpoint option, and some agent and diagnostic data paths still traverse Microsoft's backbone or the public endpoint depending on configuration. Encryption of that traffic is TLS, but the customer must confirm each path is either private-linked or TLS-enforced, and must block unencrypted alternatives such as legacy HTTP-based log ingestion endpoints where they exist. The service provides the mechanisms; it does not enforce them by default.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/how-to/private-link-security",
           "rel": "reference",
-          "title": "Azure Automation private link security"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-data-collection-endpoint",
-          "rel": "reference",
-          "title": "Data collection endpoints"
+          "title": "Azure Automation private link support",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+          "title": "Use Azure Private Link to connect networks to Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -687,22 +708,19 @@
       "control-id": "ism-1852",
       "uuid": "e00e59b7-f7be-4eb7-a268-26da6a17ffdc",
       "status": "partial",
-      "statement": "For users who only need to observe or operate rather than administer, Azure offers read-oriented and narrowly scoped roles that can be assigned at resource group or individual resource scope: Monitoring Reader, Log Analytics Reader, Reader, and custom roles limited to read actions on specific resource types. Assigning these at the resource group or workspace level rather than at subscription or management group level keeps unprivileged access to the resources a person actually supports. Where a user needs to see telemetry but not the underlying workspace data, the workspace-based access control mode and resource-context access allow queries to return only data for resources the user can already read, which is a meaningful reduction compared with workspace-context access. Group-based assignment through Entra ID groups keeps the model manageable. The gap is that read access to a Log Analytics workspace is still access to potentially sensitive log content, and RBAC cannot filter which tables or columns a reader sees within a workspace; table-level controls require separate configuration and are not a general-purpose row or column filter.",
+      "statement": "Unprivileged (read-only) access to operations data is supported by built-in roles such as Monitoring Reader, Log Analytics Reader, Reader, and by table- or workspace-level access controls in Log Analytics. These can be scoped narrowly, for example to a single resource group or a single Log Analytics workspace, so that a user who only needs to view telemetry or alerts does not receive write rights. Access to log data can be further restricted with resource-context or table-level RBAC in Log Analytics, and with Azure Monitor's data access settings. The service does not, however, decide who is unprivileged or enforce that read-only roles are the default; that is a customer assignment decision. It also cannot prevent a user who holds Reader at a high scope from seeing all telemetry beneath it, so the control is only partly met by the service's capabilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-access",
           "rel": "reference",
-          "title": "Manage access to Log Analytics workspaces"
+          "title": "Manage access to Log Analytics workspaces",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/monitor",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/rbac-workspace-access",
           "rel": "reference",
-          "title": "Azure Monitor built-in roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
-          "rel": "reference",
-          "title": "Steps to assign an Azure role"
+          "title": "Workspace-level RBAC in Log Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -713,17 +731,13 @@
       "control-id": "ism-2124",
       "uuid": "877ddfa2-c771-4045-8967-a47f2588a993",
       "status": "not-supported",
-      "statement": "Azure Operations Management is a platform service consumed through the Azure control plane and data plane; it is not a remote-access channel into customer systems, and it does not provide a mechanism for the customer to constrain Microsoft personnel access by approved remote management tool, source address or time window. Administrative access to the service is governed by Entra ID, Azure RBAC, conditional access, private endpoints and, for Automation, Azure Bastion or hybrid worker patterns for reaching on-premises hosts. Those controls restrict the customer's own administrators and workloads, not the provider. Microsoft's own support and engineering access is governed by Microsoft's published compliance and personnel-access commitments, not by a customer-configurable allow-list of tools, addresses or windows. Where a third-party provider needs access, the customer must implement that restriction outside this service (for example via PIM, conditional access named locations, or a jump host). No native capability in this service satisfies the control as written.",
+      "statement": "This control concerns a service provider's access to the organisation's systems, restricted to approved remote management tools, source addresses and time windows. Azure Operations Management is a platform service the customer operates; Microsoft's own support and engineering access to customer data is governed by the Microsoft Online Services Terms, the Customer Lockbox feature and the Data Protection Addendum, not by an ISM-style remote-access approval workflow that the customer configures per session. The service itself does not provide a mechanism for the customer to constrain a provider's remote management access to nominated tools, source IP ranges and time windows. Customer Lockbox, where licensed, does give the customer an approval gate for Microsoft engineer access to customer data, but it is a data-access approval, not a network-and-time-window restriction on remote management tooling. Any restriction of third-party or integrator access to the customer's Azure environment is achieved through Entra ID Conditional Access, PIM and network controls, which are separate services, not through Operations Management.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-hybrid-runbook-worker",
+          "href": "https://learn.microsoft.com/en-us/purview/customer-lockbox-requests",
           "rel": "reference",
-          "title": "Hybrid Runbook Worker overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
-          "rel": "reference",
-          "title": "Azure Private Link for Azure Monitor"
+          "title": "Customer Lockbox for Microsoft 365 and Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -734,17 +748,19 @@
       "control-id": "ism-2125",
       "uuid": "761d488a-cc2b-4d8e-9a16-ab064fbab09e",
       "status": "partial",
-      "statement": "Provider access to customer subscriptions is logged in the customer's own tenant: Azure Activity Log records operations performed by delegated or guest principals, and Entra sign-in logs record the provider's authentication. Customer lockbox adds an approval workflow and audit trail for Microsoft support access, and PIM audit history records activation of provider roles. Because these logs live in the customer's tenant and subscriptions, the provider cannot alter or delete them, which satisfies the independence requirement. The gap is analysis: Operations Management provides the collection and storage but not timely detection. Anomaly detection requires the customer to build alert rules, Sentinel analytics or equivalent and to staff a review process. Nothing in the service guarantees that provider activity is reviewed in a timely manner.",
+      "statement": "Microsoft's own access to customer resources is recorded in Microsoft's internal audit logs, and Customer Lockbox gives the organisation an approval workflow plus a record of each approved request in the Azure portal and in Activity Log, which the organisation can export to its own workspace. That is the closest the platform comes to provider access being logged somewhere the provider cannot alter. The gap is independence: the underlying telemetry for Microsoft engineer access is generated and held by Microsoft, so the organisation is relying on provider-held evidence rather than a log stream it solely controls. There is no mechanism in Operations Management by which a customer can independently capture Microsoft's privileged sessions. Timely analysis is also entirely customer-side: the organisation must build alerting on lockbox requests, unusual role activations and management-plane changes, and must review them on a defined cadence. Treat this as partial and consider contractual or third-party assurance to close the independence gap.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/provider-support/customer-lockbox",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-requests",
           "rel": "reference",
-          "title": "Customer lockbox for Microsoft Azure"
+          "title": "View and approve Customer Lockbox requests",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -755,22 +771,19 @@
       "control-id": "ism-2138",
       "uuid": "bc0825f3-0f85-49fb-91b0-5424636e29d2",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of monitoring, automation and governance services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, Service Map, Alerts). It does not create application registrations or OAuth consents in the customer tenant on its own. Where a customer enables features that need an identity, the customer creates it: Automation accounts use a Run As account (a service principal with a certificate in Entra ID) or, preferably, a system- or user-assigned managed identity; Change Tracking and Update Manager use a Log Analytics workspace-linked managed identity; Azure Monitor agent uses a managed identity for data collection rules where configured. Permissions granted to these identities are chosen by the customer (for example Contributor on a resource group, or Log Analytics Data Collection Rule Contributor). Microsoft's own first-party service principals for these services are tenant-wide and not customer-editable. Review of consents and permissions is a customer governance activity; the service provides the inventory (Entra ID enterprise applications, role assignments, activity logs) but does not perform periodic review or automatic revocation of unused applications or excessive permissions. That part is a customer process, so the control is only partly supported.",
+      "statement": "Azure Operations Management is a family of monitoring, automation and management capabilities (Azure Monitor, Log Analytics, Automation accounts, Update Manager, Change Tracking, VM Insights, and the legacy Operations Management Suite components) rather than a single application. It does not create a first-party multi-tenant application registration in the customer tenant, and it does not grant tenant-wide OAuth consent on the customer's behalf. Where the service needs to act, it uses either the Azure Resource Manager role-based access control model (the service's own first-party service principals are granted access by the customer through role assignments) or a customer-created identity. The one place a customer-created application registration is genuinely involved is the Automation account's Run As account (classic), which created a self-signed certificate credential in Entra ID, and the newer hybrid worker and Azure Monitor agent authentication paths. Reviewing consents every six months, and revoking unused applications and excessive permissions, is a governance process the customer must run; the service provides the inventory (Entra ID enterprise applications, role assignments, Automation account identities) but does not perform the review or revoke on a schedule. Note also that the legacy Log Analytics agent and OMS portal used workspace keys and a workspace-linked application, which are static and long-lived.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/automation-security-overview",
           "rel": "reference",
-          "title": "Azure Automation account authentication overview"
+          "title": "Azure Automation account authentication overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/enable-managed-identity-for-automation",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/migrate-run-as-accounts",
           "rel": "reference",
-          "title": "Using a system-assigned managed identity for an Azure Automation account"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-managed-identity",
-          "rel": "reference",
-          "title": "Azure Monitor agent and managed identities"
+          "title": "Migrate from Run As accounts to managed identities",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -781,27 +794,31 @@
       "control-id": "ism-2143",
       "uuid": "7fe52a1f-d923-43b7-b706-31d00acd4a5d",
       "status": "partial",
-      "statement": "Operations Management services authenticate to monitored resources and to each other using identities, and the documented options support per-environment credential separation but do not compel it. Automation accounts can use system-assigned or user-assigned managed identities, and a separate Automation account per environment with its own identity avoids sharing a credential across environments; the same applies to data collection rules, which use a dedicated monitoring metrics publisher identity, and to Azure Monitor agent authentication. Where certificates or secrets are needed, Automation account certificates and Azure Key Vault references keep them scoped per account. The limits: the service does not prevent one managed identity being granted roles in both test and production subscriptions, and shared constructs such as a single Log Analytics workspace, a shared action group or a central Automation account used for hybrid runbook workers across environments collapse the separation. Classic automation run-as accounts use a service principal credential that is not environment-aware. Enforcement therefore relies on RBAC scoping, policy and naming/ownership discipline rather than on the service itself.",
+      "statement": "The service supports unique, non-shared credentials per environment, but only if you design it that way. Managed identities are the recommended credential for Automation runbooks, Azure Monitor Agent, data collection rules, Update Manager and Change Tracking, and each identity is a distinct directory object scoped to the resources you assign it; creating one identity per environment and per workload, and granting it rights only within that environment's subscription or resource group, gives you credentials that are neither shared across environments nor reusable elsewhere. Automation accounts also support certificates and, for hybrid workers, per-account credentials, and these can be kept environment-specific. The limits: the service does not prevent credential reuse. A single managed identity or service principal can be granted roles in development, test and production subscriptions simultaneously, and nothing flags it. Runbook assets, variables and connections are stored per Automation account, so sharing an account across environments shares its credentials by construction. Workspace-based access control and shared action groups can also cause one environment's automation to act on another's resources. Enforcement of uniqueness relies on your RBAC assignments, Azure Policy and periodic access review, not on a native control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/automation-security-overview",
           "rel": "reference",
-          "title": "Azure Automation account authentication overview"
+          "title": "Azure Automation account security overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/enable-managed-identity-for-automation",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/manage-runas-account",
           "rel": "reference",
-          "title": "Use a managed identity for Azure Automation"
+          "title": "Manage an Azure Automation account identity",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/shared-resources/credentials",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-rule-create-edit",
           "rel": "reference",
-          "title": "Credential assets in Azure Automation"
+          "title": "Data collection rules and managed identities",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/data-collection-rule-overview",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
           "rel": "reference",
-          "title": "Data collection rules in Azure Monitor"
+          "title": "Managed identities for Azure resources",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -812,22 +829,19 @@
       "control-id": "ism-2146",
       "uuid": "4c94711b-1d44-4e62-9f36-0e1a0a810186",
       "status": "partial",
-      "statement": "The service supports removal of static credentials but does not enforce it. Automation accounts historically used a Run As account, which is a service principal with a certificate stored in the Automation account; Microsoft has deprecated Run As accounts and recommends migrating to managed identities, and the certificate can be deleted once migration is complete. Managed identities have no customer-managed secret to revoke; their lifecycle ends when the identity or its role assignments are removed. Other static credentials in scope are the workspace shared key for the Log Analytics agent (legacy, superseded by the Azure Monitor agent with managed identity or DCR-based ingestion) and webhook or connection assets stored in Automation. The service does not detect or automatically revoke credentials that are no longer required; identifying and deleting them is a customer task, aided by Entra ID sign-in logs, Automation activity logs and the deprecation guidance. Because revocation is possible but not automated or enforced, this is partial.",
+      "statement": "Operations Management components historically relied on static credentials: Automation Run As accounts used a certificate stored in Entra ID and in the Automation account, Log Analytics workspaces used shared workspace keys for agent onboarding, and hybrid workers used certificates. Microsoft has deprecated the Run As account in favour of system-assigned and user-assigned managed identities, and the Azure Monitor agent uses managed identity or DCR-based authentication rather than shared keys. Where managed identities are used, there is no static secret to revoke; the credential is issued and rotated by the platform and is removed when the identity or role assignment is deleted. However, the service does not detect or revoke static credentials on the customer's behalf. Revoking a Run As certificate, deleting a workspace shared key, or removing a service principal secret is a customer action, and legacy agents and workspaces can retain shared keys until the customer rotates or removes them. So the capability to eliminate static credentials exists and is documented, but the revocation lifecycle is a customer process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/migrate-run-as-accounts-managed-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-security-overview",
           "rel": "reference",
-          "title": "Migrating from Run As accounts to managed identities"
+          "title": "Azure Automation account authentication overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/shared-resources/connections",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview",
           "rel": "reference",
-          "title": "Automation connections and credentials assets"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/log-analytics-workspace-overview",
-          "rel": "reference",
-          "title": "Log Analytics workspace authentication and access"
+          "title": "Azure Monitor Agent overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -838,22 +852,25 @@
       "control-id": "ism-2148",
       "uuid": "6ddc70a1-2b28-45f8-a319-1ff3f6c1d014",
       "status": "partial",
-      "statement": "Azure Operations Management does not issue or hold its own user authentication artefacts; sign-in to the Azure portal, PowerShell, CLI and APIs is brokered by Microsoft Entra ID, and the service honours the resulting tokens. Revocation of sessions and refresh tokens, including on password reset, credential compromise, device non-compliance signalled through Conditional Access, or Entra ID Protection high-risk detection, is therefore performed in Entra ID (revoke sessions, risk-based Conditional Access, continuous access evaluation) and applies to this service as a relying party. What the service itself offers is limited to rotating its own shared keys: the Automation account keys and the Log Analytics workspace keys, which invalidate agent and API-key based access but are not user authentication artefacts. Workload identities, managed identities and automation runbooks using certificates or secrets must have those credentials rotated separately. The organisation must configure the Entra ID controls and the credential rotation process; the service alone does not satisfy this control.",
+      "statement": "Azure Operations Management resources do not issue their own interactive sessions or refresh tokens; authentication is delegated to Microsoft Entra ID, so revocation is performed there. Entra supports revoking a user's refresh tokens and sessions (Revoke-MgUserSignInSession or the portal's revoke sessions action), which invalidates refresh tokens and forces reauthentication, and Conditional Access can enforce sign-in frequency and revoke sessions on risk or non-compliant device signals. Password reset or re-registration of authentication methods does not by itself invalidate existing refresh tokens, so an explicit revocation step is required. For non-human access, Automation runbook identities, managed identities and service principals rely on Entra credentials; certificate or secret rotation on the app registration invalidates the old credential, but managed identity tokens remain valid until expiry and cannot be individually revoked. Shared-key and SAS-based data-plane access to Log Analytics and Automation is not covered by Entra session revocation and must be handled by key rotation. The service supports the mechanisms; whether revocation is triggered on each of the listed events depends on the customer's Conditional Access and incident processes.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/shared-resources/manage-credentials",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/manage-runas-account",
           "rel": "reference",
-          "title": "Manage credentials in Azure Automation"
+          "title": "Manage Azure Automation accounts and credentials",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-session",
           "rel": "reference",
-          "title": "Continuous access evaluation"
+          "title": "Conditional Access session controls",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -864,17 +881,19 @@
       "control-id": "ism-2151",
       "uuid": "35dc7bfe-f3fa-4f3f-9dfa-c9e3d345e967",
       "status": "partial",
-      "statement": "Azure Backup can store recovery points in a Recovery Services vault configured with immutability, either as a locked policy (time-based retention that cannot be shortened or removed once locked) or as legal hold. Immutable vaults additionally block deletion of recovery points and prevent the vault from being removed while protected items exist. However, immutability is a per-vault, per-policy setting that must be enabled and locked by the customer; it is not on by default, and the retention duration is chosen by the customer rather than enforced by the platform. Azure Operations Management itself (Automation accounts, Log Analytics workspaces, Update Manager, Change Tracking, alerts) does not store backups, so the mechanism applies only where Azure Backup is used alongside it. Blob immutability policies can protect exported or archived data but do not cover the service's own configuration state.",
+      "statement": "Azure Backup supports immutability for Recovery Services vaults and Backup vaults, configured at the vault level with a locked or unlocked immutability state. Once locked, the setting cannot be reversed and recovery points cannot be shortened or deleted before expiry, which is the technically enforced mechanism the control asks for. However, immutability is not on by default and must be deliberately enabled and then locked; an unlocked vault can still have retention reduced. Immutable blob storage (version-level WORM with legal hold or time-based retention) can also hold backup data written by Azure Backup's blob tier or by customer tooling, but Azure Backup's own operational and snapshot tiers are governed by vault immutability rather than blob policies. Note also that Azure Operations Management is a suite of monitoring and governance services (Azure Monitor, Automation, Update Manager, Log Analytics, Change Tracking) rather than a backup product; the immutability capability sits in Azure Backup and Storage, which must be deployed alongside it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-how-to-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Configure immutability for a Recovery Services vault"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -885,22 +904,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "954916e8-57b0-4a89-84af-5e8e4e394140",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking and Inventory, VM Insights, Azure Monitor alerts and action groups) rather than a workload that produces its own security audit trail. The services do emit control-plane activity into the Azure Activity Log, and diagnostic settings can route that activity, plus resource logs and platform metrics, to a Log Analytics workspace, a storage account, an event hub or a partner SIEM. Log Analytics workspace data can be protected against modification and deletion through immutable/soft-delete retention, workspace resource locks, and Azure RBAC that separates data readers from data writers; Automation accounts and their runbooks, schedules, credentials and hybrid worker registrations are themselves resources whose changes are captured in the Activity Log. The gap is that collection is opt-in per resource and per category, retention is a customer configuration choice, and the service does not itself guarantee centralisation or tamper-proofing — those depend on the destination workspace, storage immutability and RBAC being configured and governed by the customer.",
+      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking and Inventory, VM Insights, Alerts) rather than a single workload, so log collection and protection depend on which members you enable. Diagnostic settings on each resource route platform and activity logs to a Log Analytics workspace, Event Hub or storage account; the workspace supports immutable, time-bound retention and, with a locked retention policy, append-only behaviour. Activity Log retention is fixed at 90 days unless exported. Protection against modification or deletion is not automatic: it relies on Azure RBAC scoping, resource locks on the workspace and storage account, and optionally a dedicated, restricted-access workspace. Microsoft does not centrally collect guest OS or application logs unless the Azure Monitor Agent and a data collection rule are deployed and configured by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-overview",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Azure Monitor Agent overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
           "rel": "reference",
-          "title": "Log Analytics data retention and archive"
+          "title": "Configure data retention and archive in Azure Monitor Logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -911,22 +933,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "611f49cc-64d8-4f90-b866-2b10280c1b25",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking and Inventory, VM Insights, Service Map, Alerts). It supplies the collection, correlation and alerting substrate on which anomaly analysis runs, but it does not itself perform behavioural analytics. Anomalous or unexpected events can be surfaced through several documented options: Defender for Cloud alerts (including adaptive application controls and file integrity monitoring on managed VMs), Sentinel analytics rules and entity behaviour analytics, Entra ID Protection risk detections, and activity log alert rules on control-plane operations. Each is enabled and tuned separately, and analysis in a timely manner depends on alert routing, triage workflow and analyst capacity that the customer must build. Log Analytics retention and query latency, plus the fact that many detections require Defender plans or Sentinel ingestion to be turned on, mean the service supports the control only in combination with those services and customer process.",
+      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking and Inventory, VM Insights, Service Health, and the alerting stack) rather than a detection product. It supplies the telemetry and the alerting plumbing: Log Analytics collects platform, guest and activity logs; log search alert rules and activity log alert rules evaluate scheduled queries or control-plane events and fire actions; Azure Monitor alerts can route to action groups, Logic Apps, Functions or ITSM connectors. Analysis of what counts as a cyber security event is not native. Microsoft Defender for Cloud alerts and Microsoft Sentinel analytics rules are separate services that consume this telemetry, and Sentinel's analytics and incident triage are what turn it into analysed detections. Without one of those, an organisation is relying on hand-written alert rules and a human triage process, which is a customer-built capability. Timeliness depends entirely on query frequency, alert evaluation windows and the response workflow the customer configures.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
+          "rel": "reference",
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/log-alert-rules",
           "rel": "reference",
-          "title": "Azure Monitor overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
-          "rel": "reference",
-          "title": "Security alerts in Defender for Cloud"
+          "title": "Log search alert rules",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -938,22 +963,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "8530ec54-ccbf-4d8c-b8d2-1919ae1367f2",
       "status": "partial",
-      "statement": "Operations Management can record the raw activity needed for baselining but does not establish baselines for you. Activity Log captures control-plane operations with caller identity, and Log Analytics can hold sign-in logs, audit logs, VM Insights performance data and Change Tracking inventory, from which customer queries or workbooks can derive normal patterns for identity, privileged and remote access activity. Sentinel entity behaviour analytics and Defender for Cloud's adaptive controls learn normal behaviour for specific scopes, and Entra ID Protection builds its own sign-in risk baselines. However, no Operations Management feature maintains a documented, reviewable baseline of privileged or remote access patterns for the customer's estate; that artefact, its periodic review and its tuning are customer responsibilities. Coverage also depends on which logs are routed to the workspace and how long they are retained.",
+      "statement": "Operations Management provides the raw material for baselining but not the baselines. Activity Log records control-plane operations with caller identity, and can be exported to a Log Analytics workspace or storage for retention and querying. Entra ID sign-in and audit logs can be routed into the same workspace, and VM Insights and Change Tracking capture guest performance and configuration state. From these, an organisation can build its own baseline queries and compare current activity against them. What is missing is a maintained behavioural baseline: there is no native identity or credential access baseline, no privileged access pattern model, and no remote access baseline. Entra ID Protection risk detections and Sentinel's UEBA and entity behaviour analytics are the services that model identity behaviour, and they sit outside Operations Management. Any baseline here is a customer-authored query set that must be tuned and re-tuned as the environment changes.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/change-tracking/overview-monitoring",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/change-tracking/overview",
           "rel": "reference",
-          "title": "Change Tracking and Inventory overview"
+          "title": "Change tracking and inventory overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/vm/vminsights-overview",
           "rel": "reference",
-          "title": "VM insights overview"
+          "title": "VM insights overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -964,22 +992,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "b96f6e4c-49ca-4e6a-93d7-98e9dd4d67ab",
       "status": "partial",
-      "statement": "Operations Management provides the mechanics for continuous refinement but not the evaluation itself. Alert rules, Sentinel analytics rules, workbooks and saved queries are versionable and can be tuned as false positives and gaps are found; Sentinel supports threat intelligence ingestion through TAXII and the Microsoft threat intelligence connectors, and Defender for Cloud alerts are informed by Microsoft's own intelligence. Scheduled analytics rules can be tested against historical data before promotion. What is absent is any built-in effectiveness measurement, detection coverage assessment or sector-specific intelligence curation for the customer's environment; Microsoft does not attest that a given rule set detects the threats relevant to an Australian organisation. Regular evaluation, metrics on detection performance, and incorporation of sector threat intelligence remain customer-led activities, so the control is only partly supported by the service's documented options.",
+      "statement": "Operations Management offers no detection content to evaluate and no threat intelligence feed of its own. What it does provide is the measurement and iteration machinery: alert rule history and alert processing, Log Analytics query statistics, workbook-based reporting on alert volumes and false positive rates, and the ability to version and tune KQL rules over time. Sentinel, which is where analytics rules and threat-intelligence-driven detections live, supports rule tuning, fusion and threat intelligence connectors, but that is a separate service. Defender for Cloud supplies its own continuously updated detections. Relying on Operations Management alone means detection effectiveness evaluation is a customer process built on workbooks and manual review, with no sector-specific intelligence ingestion and no vendor-maintained detection library to benchmark against. The control is therefore only partly supportable within this service boundary.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-manage-alert-instances",
           "rel": "reference",
-          "title": "Connect threat intelligence platforms to Microsoft Sentinel"
+          "title": "Manage alert instances",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/visualize/workbooks-overview",
           "rel": "reference",
-          "title": "Detect threats with analytics rules in Microsoft Sentinel"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/normalization-about-parsers",
-          "rel": "reference",
-          "title": "Microsoft Sentinel data normalization"
+          "title": "Azure Monitor workbooks",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -990,22 +1015,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "43e5604c-4db4-439e-8f36-8ef04c3bee77",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of control-plane and monitoring services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, Alerts) rather than a single data store, so encryption posture has to be assessed per component. In practice: Log Analytics workspaces and Automation accounts encrypt stored data at rest with Microsoft-managed keys by default, and both support customer-managed keys held in Azure Key Vault (Key Vault keys, not Managed HSM-backed keys for Log Analytics CMK) for a dedicated cluster or Automation account. In transit, agents and the Azure Monitor pipeline use TLS, and Azure Monitor Private Link Scope plus Automation private endpoints let traffic reach the service over private IP. Gaps: not every Operations Management component offers CMK (for example several alert and workbook artefacts inherit platform encryption only), and ASD-approved algorithm selection is not something the customer can fully assert across the whole family. Treat as partial and verify component by component.",
+      "statement": "Azure Operations Management is a family of management-plane services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, and the associated agents and diagnostic pipelines) rather than a single data store. Data at rest in Log Analytics workspaces and Automation accounts is encrypted by the platform with AES-256 by default, and customer-managed keys via Azure Key Vault (including Managed HSM-backed keys) are documented for workspace data and Automation account data. In transit, the services use TLS for their public endpoints and support private connectivity. The gap is that ASD-approved cryptography is an assessment judgement, not a service setting: Microsoft documents algorithms and key management but does not certify each service against the ISM, and several data paths (agent-to-workspace traffic, diagnostic settings forwarding, hybrid runbook worker traffic) depend on configuration the customer must verify. The service can support the control; it does not by itself demonstrate it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-customer-managed-keys",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-encryption",
           "rel": "reference",
-          "title": "Automation account customer-managed keys"
+          "title": "Azure Automation encryption of assets",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
           "rel": "reference",
-          "title": "Azure Monitor customer-managed keys"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
-          "rel": "reference",
-          "title": "Azure Monitor Private Link Scope"
+          "title": "Customer-managed keys for Azure Monitor Logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1016,22 +1038,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "3a2aa609-61da-46cd-b571-d47c162a0c63",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of control-plane and telemetry services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, alerts) rather than a single data path, so domain separation has to be assembled per component. Private endpoints (Azure Private Link) for Log Analytics workspaces and Automation accounts, plus the Azure Monitor Private Link Scope (AMPLS) model, let agents and clients reach these services over private IP inside a chosen virtual network instead of the public endpoints; workspace and Automation account public network access can then be set to disabled with firewall rules and trusted Microsoft services exceptions. Network security groups and Azure Firewall govern the agent and ingestion paths, and Azure Policy can enforce the private-link and public-access settings. What is not native is the inspection and verification of the content crossing those boundaries: the platform enforces reachability, not the trust level of the data or the identity of the sending domain. That assurance depends on customer-defined segmentation, policy and monitoring.",
+      "statement": "Azure Operations Management is a family of control-plane and telemetry services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, alerts and action groups) rather than a single data-plane endpoint, so domain separation has to be assembled per component. Private Link is the main lever: Azure Monitor Private Link Scope (AMPLS) with private endpoints for the Azure Monitor and Log Analytics ingestion/query endpoints, Automation accounts with private endpoints, and disabling public network access on the Log Analytics workspace. Network security groups and Azure Firewall govern traffic from monitored workloads and from on-premises via ExpressRoute/VPN, and Conditional Access with a service-restricted policy limits who can reach the portal and APIs. The gap is that inspection and verification of the content crossing those boundaries is not native: the services authenticate and encrypt but do not verify payload intent, and several agent and diagnostic paths still require public endpoints unless AMPLS is fully scoped. Treat this as partial and pair it with a customer-built egress control and monitoring process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/how-to/private-link-security",
           "rel": "reference",
-          "title": "Azure Automation private link support"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-design",
-          "rel": "reference",
-          "title": "Design your Azure Monitor Private Link setup"
+          "title": "Azure Automation private link support",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+          "title": "Use Azure Private Link to connect networks to Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1042,17 +1061,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "267ce00a-8d3f-4847-af3d-60d26e4797da",
       "status": "partial",
-      "statement": "Azure Backup provides scheduled, policy-driven backup of virtual machines, file shares, SQL and other workloads, with documented restore workflows and restore testing guidance. For Operations Management specifically, the recoverable assets are the Automation account (runbooks, variables, credentials, schedules, modules), Log Analytics workspace data, and alert and action group definitions; these are not covered by a single native backup product. Automation runbooks and assets can be exported or held in source control, and workspace data can be exported or queried, but there is no built-in scheduled backup and restore for an Automation account or a workspace. Restoration validation is a customer process: Azure Backup offers restore and, for some workloads, restore testing, but proof of successful recovery is not produced automatically. The service therefore supports secure backup of dependent workloads and recoverability of its own configuration through export and infrastructure as code, but not a proven, tested restore path for the service itself.",
+      "statement": "Azure Backup provides scheduled, policy-driven backup with configurable retention for supported workloads, and the Recovery Services vault supports restore testing through file/folder recovery, full restore to an alternate location, and cross-region restore when enabled. Azure Monitor and Log Analytics data is retained under workspace retention and data export settings rather than through Azure Backup, so the backup of the Operations Management service's own configuration and telemetry depends on how those workspaces and Automation accounts are configured. Restoration validation is not automated by the platform: Azure Backup does not schedule or attest test restores, so proving recoverability requires a customer-run restore exercise and evidence capture. Backup of Automation account runbooks, variables and schedules, and of alert rules and dashboards, is largely an infrastructure-as-code and export exercise rather than a native backup feature.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/manage-runbooks",
-          "rel": "reference",
-          "title": "Manage runbooks in Azure Automation"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms",
           "rel": "reference",
-          "title": "Restore Azure virtual machines"
+          "title": "Restore Azure VMs",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-overview",
+          "rel": "reference",
+          "title": "Azure Backup overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1063,27 +1084,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "38bc9661-f4a1-4769-81a2-f5aaaf73c350",
       "status": "partial",
-      "statement": "Azure Operations Management is not a single resource: it is a family of services (Azure Monitor, Log Analytics workspaces, Automation accounts, Update Manager, Change Tracking and Inventory, VM Insights, alerts and action groups, and the operations-related data they hold). Each of these is an Azure Resource Manager resource type with its own built-in role definitions, so least privilege can be expressed per service and per resource. Azure RBAC assignments combine a role definition with a scope, and scopes nest from management group down to subscription, resource group and individual resource, so a team can be given, for example, Log Analytics Reader on one workspace or Automation Operator on one automation account rather than broad rights across the estate. Custom role definitions let you assemble only the specific data-plane and control-plane actions a duty needs, and deny assignments (where available) can block specific actions even where a broader role is inherited. The gap is that RBAC only constrains what the platform enforces; it cannot stop a role that includes write access to a workspace from also granting access to the data inside it, and it does not by itself prove that assignments are minimal. Achieving the minimum requires a documented role design, periodic access reviews, and monitoring of assignment changes, which are customer processes.",
+      "statement": "Azure Operations Management is a family of services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alert Processing, Action Groups, and the operations-related parts of Azure Resource Manager) rather than a single resource with its own authorisation model. Least privilege across it is expressed through Azure RBAC: built-in roles such as Monitoring Reader, Monitoring Contributor, Log Analytics Reader, Log Analytics Contributor, Automation Operator, Automation Contributor, and Reader/Contributor at resource-group scope, plus custom role definitions where the built-ins are too broad. Assignments can be scoped to management groups, subscriptions, resource groups, or individual resources, and deny assignments can block inherited grants. This supports least privilege, but the service does not enforce it: nothing prevents an owner from assigning broad roles, and several built-in operations roles (for example Contributor) are wider than an operations duty requires. Achieving minimum access depends on the customer designing role assignments and reviewing them, so the control is only partly met by the service's own capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Roles, permissions and security in Azure Monitor"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
           "rel": "reference",
-          "title": "What is Azure role-based access control"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
-          "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Azure deny assignments",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1094,22 +1113,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "fbceb3ce-5702-4a24-af96-7dda7107937d",
       "status": "partial",
-      "statement": "Azure Operations Management is a family of control-plane and agent-based services (Azure Monitor, Log Analytics, Automation, Update Manager, Azure Monitor Agent, Change Tracking, VM Insights) rather than a single network-deployable workload, so zoning depends on how each component is reached. Log Analytics workspaces and Automation accounts support Azure Private Link private endpoints, and public network access can be disabled on the workspace (publicNetworkAccessForIngestion and publicNetworkAccessForQuery set to Disabled) and on the Automation account (publicNetworkAccess set to false, with private endpoint links for the agent/DSC and webhook endpoints). Azure Monitor Agent and the Log Analytics agent can be forced through private links using the Azure Monitor Private Link Scope (AMPLS) with the agent's proxy/private-link mode, and data collection endpoints and data collection rules can be bound to the scope. Outbound paths from monitored VMs are then constrained by NSGs, Azure Firewall with FQDN rules for the AMPLS endpoints, and user-defined routes. The gap: segmentation of the monitored estate itself, and monitoring of the allowed paths, is delivered by the customer's network design and Azure Firewall/NSG logging, not by the Operations Management services; and several sub-services (for example some Automation runbook hybrid worker scenarios, alert webhooks to external endpoints, and legacy agents) still require egress to public endpoints unless explicitly proxied. Treat this as partial: the service supplies the private-endpoint and public-access controls, but zone definition, authorisation and monitoring of inter-zone flows remain customer-built.",
+      "statement": "Azure Operations Management is a family of control-plane and agent-based services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Azure Monitor Agent, Azure Automation Hybrid Runbook Workers) rather than a single deployable workload, so zoning is assembled from several mechanisms. Log Analytics workspaces and Azure Automation accounts support Azure Private Link private endpoints, and public network access can be disabled on the workspace (publicNetworkAccessForIngestion and publicNetworkAccessForQuery set to Disabled) and on the Automation account, which forces ingestion, query and job traffic onto the private endpoint. Azure Monitor Private Link Scope (AMPLS) groups workspaces and Application Insights components behind a single private endpoint, and the AMPLS access mode can be set to Private Only so agents and clients cannot fall back to public endpoints. Outbound agent traffic to the data collection endpoint can be constrained with data collection rules and private-link data collection endpoints. Segmentation between zones is then expressed with NSGs and Azure Firewall on the subnets hosting agents, hybrid workers and private endpoints, with flow logs and firewall logs feeding back into the workspace for monitoring. The gap: the service itself does not define zones or enforce east-west policy; that remains a customer design task, and some agent paths (for example the legacy Log Analytics agent and certain Update Manager and diagnostics extensions) still require service-tag egress rather than private endpoints.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/how-to/private-link-security",
           "rel": "reference",
-          "title": "Azure Automation private link support"
+          "title": "Azure Automation private link",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-data-collection-endpoint",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/azure-monitor-private-link-scope",
           "rel": "reference",
-          "title": "Data collection endpoints in Azure Monitor"
+          "title": "Azure Monitor Private Link Scope",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+          "title": "Azure Private Link for Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1119,7 +1141,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Operations Management is a suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alerts, Service Health) rather than a single service, so controls map across several ISM domains. Key ones: ISM-1810/1811 (event logging, centralised), ISM-0580/0582 (log retention and protection), ISM-1405 (time sync), ISM-1685/1686 (patching), ISM-1586 (change management), ISM-1623 (privileged access), ISM-1173 (backups), ISM-1526 (monitoring privileged activity), plus Privacy Act APP 8/11 and SOCI Act incident reporting. Azure supports these via diagnostic settings, immutable storage, Azure Policy and Defender for Cloud, but configuration, retention and sovereignty remain customer responsibilities.",
+      "summary": "Azure Operations Management is a suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Service Health/Advisor) rather than a single service, so controls apply to both the telemetry/automation plane and the data it holds. Key Australian obligations: ISM event logging, monitoring, audit and patch management controls (ACSC, ISM-0580/1227/1405/1586/1490/1511 etc.); Privacy Act 1988 APP 8, 11 and 12 where logs contain personal information; ASD Essential Eight patch-application and centralised logging maturity; and SOCI Act critical infrastructure obligations for incident reporting and system information. Note that ISM control IDs and applicability must be confirmed against the current ISM release, and that service capability does not evidence compliance.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1127,84 +1149,24 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/overview",
           "rel": "reference",
-          "title": "Azure Monitor diagnostic settings"
+          "title": "Azure Monitor overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/overview",
           "rel": "reference",
-          "title": "Log Analytics data retention and archive"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/update-manager/overview",
-          "rel": "reference",
-          "title": "Azure Update Manager overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/change-tracking/overview-monitoring",
-          "rel": "reference",
-          "title": "Change tracking and inventory"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
-          "rel": "reference",
-          "title": "Azure Monitor alerts"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/immutable-storage",
-          "rel": "reference",
-          "title": "Immutable storage for Azure Blob"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/overview",
-          "rel": "reference",
-          "title": "Azure Policy overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
-          "rel": "reference",
-          "title": "Microsoft Defender for Cloud"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
-          "rel": "reference",
-          "title": "Azure Monitor Private Link Scope"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
-          "rel": "reference",
-          "title": "Customer-managed keys for Azure Monitor"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/security-baseline",
-          "rel": "reference",
-          "title": "Azure security baseline for Azure Monitor"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-australia",
-          "rel": "reference",
-          "title": "Microsoft ISM (Australia) compliance offering"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-ism-australia",
-          "rel": "reference",
-          "title": "ISM Australia compliance offering (Azure)"
+          "title": "Azure Automation overview"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
           "title": "OAIC Australian Privacy Principles"
-        },
-        {
-          "href": "https://www.cisc.gov.au/",
-          "rel": "reference",
-          "title": "Cyber and Infrastructure Security Centre (SOCI Act)"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Operations Management is not a single service but a suite of management capabilities: Azure Monitor (metrics, logs, alerts, Application Insights), Log Analytics workspaces, Automation accounts (runbooks, update management, configuration), Azure Update Manager, Change Tracking and Inventory, Azure Backup and Site Recovery, and Service Health/Advisor. It is used alongside Defender for Cloud, Microsoft Sentinel, Azure Policy, Entra ID, Key Vault, Private Link and Azure Arc. Security relies on RBAC and Privileged Identity Management, managed identities instead of stored credentials, workspace-level access control and table plans, private endpoints and network restrictions, TLS and customer-managed keys, agent authentication and hybrid worker hardening, and monitoring of the management plane itself. Note that these are documented capabilities; they do not by themselves demonstrate ISM compliance.",
+      "summary": "Azure Operations Management is an umbrella of monitoring and management capabilities rather than a single service: Azure Monitor (metrics, logs, alerts, Application Insights, VM insights), Log Analytics workspaces, Automation (runbooks, update management, change tracking, configuration), Azure Update Manager, Azure Backup and Site Recovery, and Service Health/Advisor. It is used alongside Defender for Cloud, Microsoft Sentinel, Azure Policy, Entra ID, Key Vault, Private Link and Azure Arc. Security relies on RBAC and PIM for privileged runbook and workspace access, managed identities instead of stored credentials, private endpoints and network restrictions on workspaces and automation accounts, customer-managed keys, agent and hybrid worker hardening, and alerting on control-plane changes. Note that ISM compliance depends on configuration, not the service alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/overview",
@@ -1219,22 +1181,37 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
           "rel": "reference",
-          "title": "Configure Azure Private Link for Azure Monitor"
+          "title": "Private Link for Log Analytics"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/automation-security-overview",
           "rel": "reference",
-          "title": "Azure Automation security overview"
+          "title": "Automation account security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/update-manager/overview",
+          "rel": "reference",
+          "title": "Azure Update Manager"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Operations Management is a suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alerting), not a single service with one SLA. Each component carries its own published SLA — typically 99.9% availability for Monitor/Log Analytics query and ingestion, Automation jobs, and alerting — and these are service-availability commitments, not RTO/RPO guarantees. No Microsoft SLA states a recovery time or recovery point objective; RTO/RPO remain the customer's design responsibility. Resilience depends on regional pairs, workspace replication options, and customer-configured redundancy. Assess each component's SLA separately and document that DR objectives must be met by architecture, not by the SLA.",
+      "summary": "Azure Operations Management is a suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, Alerting) rather than a single service, so no single SLA covers it. Each component carries its own SLA in the Microsoft Licensing/Service Level Agreements documents — typically 99.9% availability for Azure Monitor and Log Analytics query/ingestion, Automation, and Alerting, with some features excluded or offered at lower commitments. These SLAs are financial remedies for availability of the control plane/data plane, not guarantees of RTO or RPO. Microsoft publishes no RTO/RPO for these services; resilience depends on your design (workspace redundancy, multi-region, export/backup). Treat SLAs as one input, not evidence of ISM availability or DR compliance.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
           "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/overview",
+          "rel": "reference",
+          "title": "Azure Monitor overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "rel": "reference",
+          "title": "Log Analytics data retention and archive"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
@@ -1244,22 +1221,22 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/overview",
           "rel": "reference",
-          "title": "Azure reliability and business continuity overview"
+          "title": "Azure reliability and business continuity guidance"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Operations Management is a family of services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, alerts) rather than one billable resource, so cost control is per-component. Key levers: Log Analytics workspace commitment tiers and daily caps, table-level retention and Basic/Auxiliary plan selection, data collection rule filtering to cut ingestion, Automation account runbook/job limits and hybrid worker sizing, alert rule and action group rationalisation, and deleting or disabling unused solutions and diagnostic settings. Deallocation applies only to the underlying VMs and hybrid worker hosts, not to the management services themselves. Security implications centre on losing audit and telemetry evidence if caps or retention are cut, so scope reductions to non-security data and keep security logs exempt.",
+      "summary": "Azure Operations Management is a bundle of monitoring and management services (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights, alerts). Cost levers: (1) Log Analytics data ingestion and retention — set per-table retention, use the Basic/Auxiliary plans for high-volume low-query data, and configure daily caps; (2) Automation accounts — use the free 500 job-minutes, delete unused runbooks/schedules, and use hybrid workers only where needed; (3) Update Manager and Change Tracking are free for Azure VMs but depend on Log Analytics ingestion; (4) alerts — prefer metric alerts over log-search alerts, and use action groups with rate limits; (5) VM Insights/Container Insights — scope to required VMs and use data collection rules to filter. Deallocation of VMs is a compute cost lever, not an Operations Management one, but stopping VMs reduces monitored data. Security implications: daily caps can silently drop security telemetry, so exclude security tables; reducing retention may breach ISM event-log retention expectations; deleting runbooks removes automation identity and audit trail; disabling diagnostic settings removes evidence. Cost controls should be governed by change management and monitored for gaps.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/cost-logs",
           "rel": "reference",
-          "title": "Azure Monitor Logs cost and usage options"
+          "title": "Azure Monitor Logs cost and usage"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
           "rel": "reference",
-          "title": "Configure data retention and archive in Log Analytics"
+          "title": "Configure data retention and archive"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap",
@@ -1267,24 +1244,29 @@
           "title": "Set a daily cap on a Log Analytics workspace"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/cost-optimization",
+          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-intro",
           "rel": "reference",
-          "title": "Cost optimization in Azure Monitor"
+          "title": "Azure Automation overview and pricing"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/automation/automation-manage-account",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Manage an Azure Automation account"
+          "title": "Azure Monitor alerts overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/vm/vminsights-enable-overview",
+          "rel": "reference",
+          "title": "Enable VM Insights overview"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Operations Management is a suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights) rather than one tunable service, so performance work is per-component. Key levers: Log Analytics workspace design (table plans, retention, commitment tiers, DCR-based collection filtering, workspace consolidation), query efficiency (summarised views, time ranges, saved queries), agent/AMA collection scoping, Automation runbook and hybrid worker scaling, and alert rule tuning to cut evaluation load. Security implications centre on data residency and RBAC scoping: commitment tiers and table plans change retention and access surface, DCRs are an access-control boundary, and hybrid workers widen the attack surface. None of this proves a live deployment meets an ISM control.",
+      "summary": "Azure Operations Management is a suite (Azure Monitor, Log Analytics, Automation, Update Manager, Change Tracking, VM Insights) rather than one tunable service, so performance is tuned per component. Key levers: Log Analytics workspace design (table plans, retention, commitment tiers, DCR-based collection filtering, workspace/table-level transformations), query efficiency (summarised queries, materialised views, query packs, avoiding broad time ranges), agent/AMA collection scoping, Automation runbook and hybrid worker scaling, and alert rule design (log search alert frequency, dimensions, splitting). Security implications centre on data residency and RBAC scoping, since tuning often means broadening data access or moving data between workspaces; commitment tiers and table plans change retention and therefore evidentiary availability for ISM logging controls. None of this proves a live deployment meets ISM controls.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/cost-logs",
           "rel": "reference",
-          "title": "Azure Monitor Logs cost and usage options"
+          "title": "Azure Monitor Logs cost and table plans"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-collection-rule-overview",
@@ -1292,19 +1274,19 @@
           "title": "Data collection rules overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspaces-design",
           "rel": "reference",
-          "title": "Log Analytics data export"
+          "title": "Log Analytics workspace design"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/query-optimization",
+          "rel": "reference",
+          "title": "Optimise log queries"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/automation/automation-hybrid-runbook-worker",
           "rel": "reference",
           "title": "Automation hybrid runbook workers"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-processing-rules",
-          "rel": "reference",
-          "title": "Alert processing rules"
         }
       ]
     }

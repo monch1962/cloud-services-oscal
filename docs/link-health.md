@@ -131,28 +131,34 @@ links has not made citations support their claims, and reaching that needs a
 different lever from a reachability audit — the model should cite the page that
 states the claim, or record a gap.
 
-## Documentation roots are a per-provider judgement, and Microsoft's was wrong
+## Documentation roots help at corpus scale, and a three-service A/B nearly fooled us
 
-The derived root (D9, G1) helps where documentation is a stable directory tree. It
-hurts where it is not, and Microsoft's is not: measured twice.
+The derived root (D9, G1) constrains where the model goes looking. The claim that it
+hurts on Microsoft's tree looked strong on three services and was wrong:
 
 | service | with a root | root removed |
 |---|---|---|
-| `communication` | 56 dead | **45** |
-| `redhatopenshift` | 49 dead | **39** |
-| `applicationinsights` | — (no root) | **5** from 49 |
+| `communication` | 56 dead | 45 |
+| `redhatopenshift` | 49 dead | 39 |
+| `applicationinsights` | — (no root) | 5 from 49 |
 
-Widening the root to the product directory first (`/en-us/azure/storage/` rather
-than a subfolder) moved the five worst Azure services from 263 dead citations to
-179, but the service with **no** root at all did best — it went from 49 to 5. So the
-constraint itself was the problem, not its depth: a model told "cite only inside
-this product tree" invents leaves inside that tree, which is exactly Microsoft's
-failure mode, and the repair round inherits the same constraint.
+Acting on that, `derive_docs_roots.py` emitted no root for `learn.microsoft.com` and
+all 87 Azure services were re-assessed (5,421 calls). The corpus-wide result reverses
+the sample:
 
-`derive_docs_roots.py` therefore emits **no root for `learn.microsoft.com`**: 78 of
-87 Azure services are unconstrained, 8 have only shared roots, 2 point at non-Learn
-hosts. AWS (101) and Google (19) keep theirs. Write-time verification and the repair
-round still apply to every provider, because those are the parts that worked.
+| Azure, all 87 services | Microsoft URLs | dead | share |
+|---|---|---|---|
+| with roots (committed corpus) | 2,325 | 859 | 36.9% |
+| no Microsoft roots (this re-run) | 3,348 | **1,456** | **43.5%** |
+
+Removing the constraint let the model write 1,023 more Microsoft citations and 597
+more dead ones. The three-service result was sampling variance: each re-run cites
+different pages, and a service re-run twice will differ from itself by tens of dead
+links regardless of policy. The lesson is not "roots are good" but **a corpus-wide
+policy cannot be settled by a per-service A/B** — it needs a corpus-wide measurement,
+which is what the link audit exists to provide.
+
+The exclusion is therefore removed: 83 Azure roots, 101 AWS, 19 GCP.
 
 ## What this does not license
 

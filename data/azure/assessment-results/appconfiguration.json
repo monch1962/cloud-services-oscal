@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:03:46Z",
+    "generated": "2026-12-09T11:02:18Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,12 +23,13 @@
       "control-id": "ism-0263",
       "uuid": "f8b10052-42c7-48d4-a4ac-32bf69a8ec28",
       "status": "not-supported",
-      "statement": "Azure App Configuration offers no mechanism of its own to decrypt and inspect TLS traffic; it is a TLS endpoint, not an inspection point. Inspection would have to be performed by Azure Firewall with TLS inspection enabled on the path from the workload to the service, which requires the firewall to hold a CA certificate trusted by the clients and the clients to be configured to trust it. That is a customer-built architecture, not a capability of App Configuration, and it is awkward here because the recommended posture is a private endpoint, which bypasses firewall-based inspection entirely. The service also does not expose a documented option to terminate TLS at a customer-controlled proxy in front of it. Treat this control as unmet by the service itself and address it at the network layer if it is required.",
+      "statement": "Azure App Configuration does not decrypt or inspect TLS traffic passing through it, and it is not a gateway in the sense this control describes. It is a TLS endpoint: it terminates inbound TLS for its own API and, when private endpoints are used, that termination happens at the private endpoint network interface. There is no documented option to make the service act as an inspecting intermediary, and no setting that exposes decrypted payloads for inspection. Inspection of TLS to this service must be performed by a separate egress gateway such as Azure Firewall with TLS inspection enabled, where the firewall presents its own certificate to the client and re-originates the connection. That arrangement is a property of the network path, not of App Configuration, and it requires the client to trust the inspection certificate; App Configuration's own documentation does not describe or support this pattern for its traffic.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Azure Firewall TLS inspection"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -39,27 +40,25 @@
       "control-id": "ism-0348",
       "uuid": "d0e08c9d-7ed1-41d6-bd0d-91c89ce76dac",
       "status": "partial",
-      "statement": "Azure App Configuration offers soft delete (a configurable retention window, 1-90 days, during which a deleted store can be recovered) and purge protection, which blocks permanent purge of a store until the retention period expires. Customer-managed keys in Key Vault can be revoked or deleted to render key-value contents unreadable (cryptographic erasure), and immutable/read-only locks on key-values prevent alteration before disposal. Deletion events for stores and key-values are recorded in the Azure Activity Log and can be routed to a Log Analytics workspace via a diagnostic setting, giving an auditable record of what was deleted and when. However, the service does not itself define or execute a sanitisation procedure, does not sanitise the underlying storage media, and does not produce a disposal-specific audit report. The organisation must document its own sanitisation process and use these features as the technical evidence trail within it.",
+      "statement": "Azure App Configuration gives you the building blocks for a disposal record but not a sanitisation process. Soft delete retains deleted key-values for a configurable retention window (1-90 days) and purge protection blocks permanent removal until that window expires, so every deletion is a two-stage event you can observe. Diagnostic settings can stream audit events, including key-value writes and deletes and key vault key operations, to a Log Analytics workspace, a storage account or an event hub, and you can alert on purge activity. What the service does not supply is the procedure itself: the retention period, who may purge, how purge events are reviewed, and how the log is retained and protected are all customer decisions. Note also that soft delete and purge protection are per-store settings that must be enabled at creation or explicitly turned on, and that the audit log records control-plane and data-plane operations rather than the physical destruction of the underlying media, which Microsoft manages.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-customer-managed-keys",
-          "rel": "reference",
-          "title": "Use customer-managed keys for Azure App Configuration"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
           "rel": "reference",
-          "title": "Soft delete and purge protection in Azure App Configuration"
+          "title": "Soft delete and purge protection in Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-logging",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-alert-on-data-plane-events",
           "rel": "reference",
-          "title": "Enable diagnostic logging for Azure App Configuration"
+          "title": "Alert on App Configuration data plane events",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,22 +69,25 @@
       "control-id": "ism-0400",
       "uuid": "60f5795c-3988-4279-8b71-b7ca482b4975",
       "status": "partial",
-      "statement": "Azure App Configuration is a regional, resource-level service: each configuration store is a separate resource with its own endpoint, its own data plane and its own access assignments, so a store per environment is the natural isolation boundary and no data is shared between stores unless a customer deliberately copies keys across them. Isolation strength then depends entirely on the surrounding Azure constructs, which App Configuration does not create or enforce. Separate subscriptions give the strongest boundary, including separate quotas, billing and policy scope; management groups only group subscriptions for policy and RBAC inheritance and do not separate data planes; resource groups separate lifecycle and RBAC scope but share the subscription's limits and any subscription-wide role assignments. Virtual network isolation is only available on the Premium tier, where private endpoints and network access rules can restrict a store to specific subnets, and the Free and Standard tiers expose a public endpoint with no network restriction. Managed identities scope access per store but do not segregate environments by themselves. Nothing in the service prevents a principal holding roles on two environments' stores from reading both, so segregation rests on RBAC design and subscription separation rather than on the service.",
+      "statement": "App Configuration is a regional, resource-group-scoped key-value store; it has no built-in notion of environments. Segregation is achieved entirely through the Azure constructs you place around each store: separate subscriptions (strongest boundary, distinct billing, policy and RBAC scope), separate management groups (governance and policy inheritance only, not a data boundary), separate resource groups (RBAC and policy scope, but a shared subscription quota and shared subscription-level role assignments), separate virtual networks with private endpoints and public network access disabled (network isolation of the data plane, but only meaningful if the client also resolves privately), and separate managed identities per environment (prevents one workload's token reaching another environment's store). None of these stop a principal that is deliberately granted access across scopes, and none prevent a developer copying key-values between stores. App Configuration also offers no native promotion or environment-linking feature, so separation is a deployment discipline rather than a service guarantee.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Using private endpoints for Azure App Configuration"
+          "title": "Use private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
           "rel": "reference",
-          "title": "What is Azure App Configuration?"
+          "title": "What is Azure App Configuration?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,22 +98,19 @@
       "control-id": "ism-0430",
       "uuid": "8e40f69a-9e82-4c8c-b032-52065da42848",
       "status": "partial",
-      "statement": "Azure App Configuration has no per-user access model of its own; access is granted through Microsoft Entra ID role assignments (App Configuration Data Owner, Data Reader, Contributor) or through the service's own access keys. Removing a person's legitimate access is done by deleting their Entra role assignment, which takes effect promptly for new token acquisitions, but already-issued Entra access tokens remain valid until expiry (typically up to an hour), so access is not cut instantly. Access keys are shared secrets with no identity attached, so deleting or regenerating them removes access for everyone using them rather than for one person, and regeneration can take up to about 30 minutes to propagate to replicas. Disabling public network access or applying a deny policy blocks all callers, not a leaver. The service supports the same-day removal requirement only when combined with Entra ID governance processes and short token lifetimes; it does not enforce joiner/mover/leaver itself.",
+      "statement": "App Configuration has no per-user access model of its own: data-plane access is granted through Azure RBAC role assignments (App Configuration Data Owner, Data Reader, and the key-based Reader/Contributor roles) or through Entra ID authentication, and control-plane access through subscription/management-group roles. Removing a person's legitimate access is done by deleting their role assignments, which takes effect promptly, or by disabling their Entra ID account. The service does not provide a native time-bound or expiry-based assignment, so the same-day requirement depends on the customer operating a joiner/mover/leaver process and periodic access reviews; Entra ID access reviews and PIM can supply expiry but are separate services. Note also that shared access keys and read-only keys are not tied to a user identity, so revoking one person's access does not remove key-based access unless the keys are rotated.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "Best practices for Azure App Configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
-          "rel": "reference",
-          "title": "Disable public network access"
+          "title": "Disable access key authentication",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -122,16 +121,19 @@
       "control-id": "ism-0445",
       "uuid": "6f3dc156-cfae-4f89-aea7-1a37b0eba709",
       "status": "partial",
-      "statement": "Azure App Configuration has no accounts of its own; identity comes from Microsoft Entra ID, and the built-in roles (Owner, Contributor, Reader, App Configuration Data Owner, App Configuration Data Reader, App Configuration Reader, App Configuration Operator, App Configuration Data Reader, plus the Kubernetes/feature-management related roles) are assigned to Entra identities. The service therefore supports the control only in the sense that a dedicated privileged identity can be granted App Configuration Data Owner or Contributor while ordinary users hold only App Configuration Data Reader or Reader. Nothing in App Configuration enforces that separation: it does not detect or block a privileged identity being used for routine work, and the same identity can hold roles across many services. Enforcement depends on Entra ID governance (PIM, separate admin accounts, conditional access) and on customer process, so the control is only partly supported by this service.",
+      "statement": "Azure App Configuration is a managed configuration store with no servers or operating systems of its own, so the only privileged access to it is through Azure control-plane and data-plane roles. Azure RBAC does let an organisation give a person a separate identity for administrative work: a dedicated account or, more commonly, a separate privileged Entra ID identity or PIM-eligible assignment that holds Owner, Contributor, App Configuration Data Owner or App Configuration Data Reader only for the time it is needed. Microsoft documents privileged access through Entra ID roles, PIM and conditional access, and App Configuration honours those assignments. What the service itself does not do is create or enforce the separation of accounts: nothing in App Configuration prevents a privileged identity from also being used for ordinary work, and the organisation must build that discipline through identity governance, PIM activation rules and access reviews. The control is therefore only partly met by the service's own capabilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -142,15 +144,13 @@
       "control-id": "ism-1030",
       "uuid": "61e1b4f1-e77b-4190-bca5-e8a642b3fb39",
       "status": "not-applicable",
-      "statement": "App Configuration is a managed configuration store reached over HTTPS through Azure's shared front-end and backbone; it is not a network gateway, and no firewall ruleset sits in front of it that a network intrusion detection or prevention system could be placed inside of. The service offers no NIDS or NIPS capability, no traffic mirroring or packet capture, and no inline inspection hook. Network controls that do exist are access controls rather than inspection: private endpoints place the store on a customer virtual network, network rules restrict which subnets and public IP addresses may reach it, and Azure Firewall or a third-party NVA can log and filter traffic from customer workloads to the store. Those are workload-side controls and do not satisfy a requirement framed around a gateway's outermost firewall.",
+      "statement": "Azure App Configuration is a managed configuration store reached over HTTPS through Azure's front-end infrastructure. It has no gateway, no firewall ruleset of its own, and no network segment boundary inside which a network intrusion detection or prevention system could be placed. The service offers IP and virtual network filtering and private endpoints, but these are access controls, not a firewall ruleset with an associated inspection point. There is no traffic path in this service where a NIDS or NIPS would sit immediately inside an outer firewall. Network inspection for traffic to the service, if required, belongs to the customer's hub network, Azure Firewall, or a third-party NVA, and is assessed against those components rather than against App Configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -161,12 +161,18 @@
       "control-id": "ism-1139",
       "uuid": "c81dd169-7fb8-46c2-aa24-f5c8edc6f1fb",
       "status": "partial",
-      "statement": "App Configuration lets you set a minimum TLS version on the resource, and the documented options are TLS 1.2 and TLS 1.3, so older protocol versions can be refused at the service boundary. TLS 1.3 is supported and can be selected as the minimum, which is the closest the service gets to a latest-version-only posture. The limitation is that the setting is a floor, not a pin: when TLS 1.2 is the minimum, clients may still negotiate 1.2, and the service does not offer a mode that rejects everything below 1.3 while also refusing 1.2. Achieving a strict latest-version-only outcome depends on setting the minimum to 1.3 and on client support, and on the customer verifying negotiated versions in their own environment. The service also does not report per-request negotiated TLS versions to the customer for audit.",
+      "statement": "App Configuration lets you set a minimum TLS version on the store, and the documented options are TLS 1.2 and TLS 1.3, with TLS 1.2 as the default. Setting the floor to TLS 1.3 is the closest the service gets to requiring only the newest protocol version, and it is a per-store setting applied through the resource configuration. The limitation is that the control asks for the latest version only, and the service's documented ceiling is TLS 1.3; there is no separate switch that refuses TLS 1.2 once 1.3 is set beyond the minimum-version property itself, and clients that cannot negotiate 1.3 will fail rather than downgrade. Older protocol versions below the configured floor are rejected. Note that the minimum TLS version property is not available on the free tier.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-security-controls",
+          "rel": "reference",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-restrict-access",
           "rel": "reference",
-          "title": "Set minimum TLS version for an App Configuration store"
+          "title": "Restrict access to App Configuration",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -176,13 +182,20 @@
     {
       "control-id": "ism-1175",
       "uuid": "731da40d-9261-4182-a9df-eb45113f6913",
-      "status": "not-supported",
-      "statement": "App Configuration has no concept of a privileged user account that it could block from the internet, email or web services. Authentication to the data plane uses Entra ID identities or access keys, and authorisation uses Azure RBAC roles such as Owner, Contributor, App Configuration Data Owner and Data Reader; the service enforces who may read or write configuration but cannot restrict what those identities do elsewhere, including their internet or email access. Preventing privileged accounts from reaching the internet is a function of the identity provider's conditional access policies, endpoint protection and network egress controls on the administrator's device, not of this service. Disabling public network access and using private endpoints does reduce exposure of the configuration data to internet-originated requests, but that is a property of the endpoint, not a restriction on the account.",
+      "status": "partial",
+      "statement": "App Configuration does not itself govern whether a privileged account can browse the internet; that is enforced by the customer's network and identity controls. What the service contributes is removing the need for privileged users to reach it over the internet: with private endpoints in place and publicNetworkAccess set to Disabled, administrators and applications access configuration data from inside the VNet only. Combined with Azure Bastion for administrative sessions from a management VNet, and with Azure Firewall or NSG rules denying outbound web access from privileged-user subnets, the service fits a design where privileged accounts have no internet path. The service cannot enforce this on its own, and note that Entra ID authentication and Azure Portal use of App Configuration are online services, which the control's own carve-out may cover; that determination is the organisation's to make.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Azure role-based access control for App Configuration"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
+          "rel": "reference",
+          "title": "Disable public network access",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -193,16 +206,19 @@
       "control-id": "ism-1263",
       "uuid": "d9f3aca6-662b-48ab-b2ed-deb1386f245b",
       "status": "partial",
-      "statement": "App Configuration is a managed configuration store, not a server application with its own account database, so there is no service-native notion of a per-application privileged account. What the service does offer is fine-grained data-plane authorisation: App Configuration Data Owner and App Configuration Data Reader can be scoped to a single configuration store or even to individual key-values, letting an administrator create a distinct Entra identity per application that holds write access only to that application's keys. That supports the intent, but the uniqueness and separation of those identities is a property of Entra ID and of how the customer provisions them; App Configuration neither creates accounts nor prevents one identity from being reused across applications. Treat as partial, with the account lifecycle handled outside the service.",
+      "statement": "App Configuration is a platform service, not a server application, so there is no per-application local account to make unique. The closest equivalent is the separation of administrative identities per configuration store or per application: Azure RBAC assignments can be scoped to an individual App Configuration resource rather than the resource group or subscription, and the service-specific roles (App Configuration Data Owner, App Configuration Data Reader, App Configuration Reader) can be granted to a distinct group or identity for each store. Microsoft Entra ID supports separate privileged identities per workload. However, App Configuration does not itself require or enforce a unique account per store; a single Contributor or Data Owner assignment at subscription scope reaches every store in the subscription. Meeting the intent depends on the organisation scoping role assignments narrowly and governing identities, so the service supports but does not satisfy the control on its own.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/rest-api-authorization-azure-ad",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-security-controls",
+          "rel": "reference",
+          "title": "Azure App Configuration security controls",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -212,13 +228,19 @@
     {
       "control-id": "ism-1369",
       "uuid": "c1a38cbd-ae7c-4c02-ad75-e805f8c23de1",
-      "status": "not-supported",
-      "statement": "Azure App Configuration does not expose any control over the TLS cipher suites used for connections to the data plane or management plane. Cipher suite selection is made by the Azure front-end infrastructure and by the client, and the customer cannot restrict the store to AES-GCM suites or exclude CBC-mode suites. There is no per-resource cipher suite policy, no custom TLS policy comparable to what some other Azure services offer, and no documented list of enabled suites that the customer can modify. Because the customer cannot constrain the negotiated suite, they cannot demonstrate through the service that AES-GCM is the only mode in use. The only lever available is on the client side, where the caller's own TLS stack can be configured to prefer or require AES-GCM suites, which is a customer-side measure rather than a service capability.",
+      "status": "partial",
+      "statement": "App Configuration terminates TLS on Microsoft-managed front-end infrastructure, and the cipher suites offered are determined by that shared platform rather than by any per-store setting. Microsoft documents that its front ends prefer TLS 1.3 with AES-GCM suites and support AES-GCM suites for TLS 1.2, and that non-AES-GCM and CBC-mode suites are being retired across Azure services. However, App Configuration does not expose a control to restrict the store to AES-GCM suites only, and it does not publish a per-service cipher suite list for the data plane. You therefore cannot demonstrate from the service configuration alone that only AES-GCM is negotiated; assurance depends on Microsoft's platform-wide cipher suite policy and on client-side configuration that offers only AES-GCM suites. This is a partial fit, not a control the service lets you enforce.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-restrict-access",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-security-controls",
           "rel": "reference",
-          "title": "App Configuration network and transport security settings"
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -229,17 +251,19 @@
       "control-id": "ism-1385",
       "uuid": "ee10307d-2ae4-4c00-a898-badf5cb2ba3f",
       "status": "partial",
-      "statement": "App Configuration has no administrative plane of its own to segregate; management is performed through the Azure control plane (portal, CLI, ARM), which is governed by Entra ID, conditional access and Azure's own management network rather than by App Configuration settings. The data plane can be pulled off the internet by disabling public network access and using private endpoints, so configuration reads and writes from administrative hosts travel over the private network. Administrative hosts themselves are not provided by this service: segregation of those hosts requires Azure Bastion, a dedicated management subnet, and jump-host design in the customer's network. App Configuration contributes the private-only data path and audit logging of control-plane changes, but cannot enforce where administrators connect from.",
+      "statement": "App Configuration has no administrative plane of its own that the customer hosts; administration happens through the Azure control plane (Portal, CLI, ARM, Entra ID), so segregation of administrative infrastructure is largely a property of the customer's Azure access design rather than of this service. The service does support the relevant building blocks: private endpoints and publicNetworkAccess set to Disabled keep data-plane administration off the internet, and Azure Bastion provides browser or native-client RDP/SSH to jump hosts without exposing them, so administrators reach tooling from a segregated management VNet. Role assignments such as App Configuration Data Owner and Data Reader, plus Entra ID Conditional Access and PIM, restrict who can administer the store. The gap is that the Azure Portal and ARM endpoints are Microsoft-hosted and cannot be placed behind the customer's Bastion or private network without additional controls such as a private-link access path for management or a restricted-access workstation model.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
-          "rel": "reference",
-          "title": "Private endpoints for App Configuration"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
           "rel": "reference",
-          "title": "Disable public network access"
+          "title": "Disable public network access",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -250,12 +274,13 @@
       "control-id": "ism-1416",
       "uuid": "6a09afc9-e8ac-4895-92fc-29de9a251f71",
       "status": "not-applicable",
-      "statement": "This control concerns host-based firewalls on workstations and servers. Azure App Configuration is a managed platform service: customers are not given an operating system, do not install agents or firewall software on it, and cannot define per-application inbound or outbound rules on the service. There is no host to which a software firewall could be applied. The equivalent restriction on reachability is expressed through the service's own network controls (public network access setting and private endpoints) and through NSGs and Azure Firewall applied to the customer subnets and hosts that connect to it, which are separate services and separate controls.",
+      "statement": "This control concerns software firewalls installed on workstations and servers to filter connections per application. App Configuration is a fully managed PaaS service: there are no customer-visible operating systems, no server instances and no host-based firewall for the customer to configure or assess. The equivalent filtering for the service is done at the network layer by network security groups on the private endpoint subnet and by Azure Firewall for traffic leaving the VNet, which are addressed under the segmentation control. Any host-based firewall obligation falls on the customer's own workstations and jump hosts, not on this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Disable public network access"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -266,22 +291,31 @@
       "control-id": "ism-1431",
       "uuid": "25414577-dee9-4758-b8b3-36c99bdb259a",
       "status": "partial",
-      "statement": "Azure App Configuration is a managed key-value configuration store reached over HTTPS; it does not itself call out to a backend service on the customer's behalf, so there is no downstream service for the customer to throttle from within App Configuration. The relevant DoS surface is inbound requests to the configuration store's endpoint. Microsoft's shared responsibility model and the Azure DDoS Protection documentation describe platform-level absorption of volumetric attacks, and Azure DDoS Protection (network protection) plus Azure Front Door or API Management in front of the endpoint can add scrubbing, rate limiting and caching. However, the ISM control is about a discussion with the provider covering capacity, cost exposure, notification thresholds, service shutdown thresholds, pre-approved actions and upstream traffic blocking. Those are contractual and operational arrangements, not service features; App Configuration documents no per-service DoS capacity commitments, no DoS cost model and no customer-configurable notification or shutdown thresholds. The customer must obtain these through their Microsoft account team and support agreement.",
+      "statement": "Azure App Configuration is a managed key-value configuration store; it does not itself call out to a backend service on the customer's behalf, so there is no downstream service for the customer to throttle from within App Configuration. The relevant DoS surface is inbound: the data plane (configuration reads via SDKs, REST, and the Azure portal) and the control plane. Microsoft documents platform-level DDoS protection for Azure's public infrastructure, and Azure DDoS Protection (Network/IP Protection tiers) can be applied to the virtual network resources that host clients, but App Configuration is a PaaS endpoint with no customer-attached DDoS plan, no Front Door or API Management fronting by default, and no customer-configurable rate limits or autoscale ceilings on its data plane. Throttling exists only as undocumented service-side request limits that return 429 responses. The discussion items in this control (capacity, cost exposure, notification thresholds, service shutdown thresholds, pre-approved actions, upstream blocking) are contractual and operational matters to be agreed with Microsoft through the account team and support plan; the service documentation does not supply them. Customers can front App Configuration with API Management or Front Door to impose their own rate limits and caching, but that is a customer-built architecture.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-network-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/faq",
           "rel": "reference",
-          "title": "Azure security design principles"
+          "title": "Azure App Configuration FAQ",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
           "rel": "reference",
-          "title": "What is Azure App Configuration?"
+          "title": "Azure App Configuration overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/rest-api",
+          "rel": "reference",
+          "title": "Azure App Configuration REST API",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -292,17 +326,25 @@
       "control-id": "ism-1436",
       "uuid": "54c4ca28-a31c-46c5-aaa6-a566f11940e3",
       "status": "partial",
-      "statement": "App Configuration is a shared, multi-tenant platform service, so the customer cannot physically or logically segregate the underlying service from other Azure services. What the customer can do is segregate their own configuration stores: use separate App Configuration instances per workload or environment, place critical stores in a dedicated subscription or resource group with distinct network rules, and restrict each store to private endpoints or selected virtual networks so that a store serving a critical service is not reachable from the same network paths as internet-facing, higher-risk workloads. Private endpoint and network access restriction settings are documented and enforceable per store. This achieves logical separation of the customer's configuration data and its access paths, but it does not isolate the service from attacks targeting the Azure platform itself, and Microsoft does not offer a dedicated or single-tenant App Configuration tier for that purpose.",
+      "statement": "App Configuration stores are separate Azure resources with their own endpoints, access keys, managed identities, RBAC assignments, private endpoints and network access rules, so a store used for critical configuration can be placed in its own subscription, resource group and virtual network with private-only access, isolated from stores serving less sensitive or more exposed workloads. Private endpoint and private DNS support keep the data plane off the public internet, and disabling public network access removes the shared public endpoint as an attack path. However, the service does not provide dedicated capacity or a dedicated front-end per store: all stores share Microsoft's multi-tenant App Configuration infrastructure, and there is no customer control over the underlying compute or network path. Segregation is therefore achievable at the identity, network and resource-boundary level, not at the infrastructure level, and the shared platform remains a common dependency for every store.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
+          "rel": "reference",
+          "title": "Azure App Configuration role-based access control",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Using private endpoints for Azure App Configuration"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
           "rel": "reference",
-          "title": "Best practices for Azure App Configuration"
+          "title": "Azure App Configuration best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -312,18 +354,20 @@
     {
       "control-id": "ism-1508",
       "uuid": "bd7bbff7-8831-4655-8ee7-c581329a0e8a",
-      "status": "partial",
-      "statement": "Privileged access to an App Configuration store can be constrained by assigning the data-plane owner role at the narrowest scope (a single store rather than the subscription), by using custom roles that omit write or delete on key-values, and by keeping control-plane roles such as Contributor separate from data-plane roles. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification, maximum activation duration and access reviews, and PIM for Groups or PIM for Azure resources covers both control-plane and App Configuration data-plane roles. The service does not itself enforce separation of duties or time-bound access; those depend on PIM configuration and on the customer not granting standing Owner or Contributor at subscription scope.",
+      "status": "implemented",
+      "statement": "Privileged access to an App Configuration store is expressed through Azure RBAC roles. The App Configuration Data Owner role grants full data-plane control (read, write and delete of key-values and feature flags) without granting the ability to manage the store itself, while Contributor and Owner cover control-plane administration. Because assignments can be made at management group, subscription, resource group or resource scope, privileged rights can be confined to the smallest set of stores that an administrator needs. Custom roles can be defined to remove actions such as delete or to limit write access to particular key-value paths. Disabling local authentication (the store's access keys) forces all privileged data access through Entra ID identities with an explicit role assignment, so no one holds standing shared credentials. Privileged access can also be made eligible rather than permanent through Privileged Identity Management, subject to the licensing and configuration described under the just-in-time control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Azure Active Directory"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "title": "Disable access key authentication in App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -334,22 +378,18 @@
       "control-id": "ism-1509",
       "uuid": "617d652b-6984-492f-9b7a-ccc44e37264d",
       "status": "partial",
-      "statement": "App Configuration writes control-plane and data-plane operations to the Azure Activity Log, which records who changed or read configuration data, key values and feature flags, and to resource logs that can be routed to a Log Analytics workspace, storage account or event hub via a diagnostic setting. Entra ID sign-in and audit logs, and PIM activation records, capture privileged role assignment and activation events. Centralisation is therefore achievable, but it is not on by default: the customer must create the diagnostic setting and the Entra ID export, and must ensure the destination is in a controlled subscription. App Configuration itself does not aggregate or retain these events for central analysis, and the Activity Log is retained by the platform for a limited period only, so the control depends on customer configuration and is only partly satisfied by the service.",
+      "statement": "App Configuration writes control-plane and data-plane operations to the Azure Activity Log, which records role assignment changes and resource modifications, and to resource logs that can be routed to a Log Analytics workspace, storage account or event hub via a diagnostic setting. Entra ID sign-in and audit logs, including PIM activation events, are held separately in Entra ID and must be exported through Entra diagnostic settings. Nothing is enabled by default: until a diagnostic setting is created, App Configuration resource logs are not retained beyond the short-lived activity log, and the Activity Log itself is only kept for 90 days. Centralisation therefore depends on the customer configuring export to a central workspace or SIEM. Note also that reading configuration values through the data plane is logged only when the appropriate logging category is enabled, and key-based authentication produces no per-identity record.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-integrate-azure-managed-service-identity",
+          "rel": "reference",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration-reference",
-          "rel": "reference",
-          "title": "Azure App Configuration monitoring data reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-data",
-          "rel": "reference",
-          "title": "Export Microsoft Entra logs to Azure Monitor"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -360,17 +400,25 @@
       "control-id": "ism-1511",
       "uuid": "889722fe-1382-4edb-b67e-f150b4476e8a",
       "status": "partial",
-      "statement": "The service lets you choose a soft-delete retention period between one and seven days, which is the only retention lever it exposes, and that window is far shorter than most business continuity requirements for configuration data. There is no tiering by business criticality, no long-term retention and no retention policy object. Meeting this control means deciding, per store, how long configuration must remain recoverable, then exporting key-values to storage or a backup vault with a matching retention policy, and documenting that decision. App Configuration supports the recovery side of the requirement for short outages and accidental deletion; it does not support retention aligned to business criticality on its own.",
+      "statement": "App Configuration supports the mechanics needed to align retention with business criticality, but the policy decisions and the retention enforcement are yours. Soft delete retention is configurable between 1 and 7 days only, which is short for most business continuity requirements; longer retention must be achieved by exporting configuration to storage or a vault with a retention policy you define. Snapshots can be retained as long as you keep them, and infrastructure as code (Bicep, ARM templates, Terraform) in a version-controlled repository gives you a durable, reviewable record of configuration structure and values that can be redeployed. Key Vault references mean secret material is backed up under Key Vault's own retention, not App Configuration's. The service does not classify data by criticality or enforce a retention schedule; that mapping and the export cadence must be designed and evidenced by the organisation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-key-value",
           "rel": "reference",
-          "title": "Geo-replication and disaster recovery"
+          "title": "Keys and values, including Key Vault references",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-snapshots",
+          "rel": "reference",
+          "title": "Snapshots in Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
           "rel": "reference",
-          "title": "Soft-delete retention period"
+          "title": "Soft delete and purge protection in Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -381,22 +429,19 @@
       "control-id": "ism-1574",
       "uuid": "3289aede-13da-42cd-9f1e-2d57e7fe5d03",
       "status": "partial",
-      "statement": "Azure App Configuration stores key-values as portable data that can be exported and imported in bulk using the CLI, REST API or the import/export feature, and the ARM/Bicep/Terraform representations of a store can be captured for migration. Customer-managed key encryption means the customer retains the key material in Key Vault, so data remains recoverable independently of the service. Soft delete retention supports recovery during decommissioning. What the service does not do is put any of this into a contract: the portability, export and decommissioning terms must be negotiated into the organisation's agreement with Microsoft (or its licensing partner) and reflected in the organisation's own exit and backup procedures. The technical capability exists; the contractual documentation is a customer and procurement action, so this is only partly supported by the service itself.",
+      "statement": "App Configuration supports the technical side of portability but not the contractual side. Configuration can be exported and imported in bulk through the CLI and the Azure portal, and the service exposes a documented REST API, so key-values can be backed up and moved to another store or another provider without loss. Customer-managed key encryption means you retain the key material in your own Key Vault, which supports decommissioning on your terms. However, the ISM requirement is that these arrangements are documented in contractual arrangements with the provider, and no Azure service configuration setting can satisfy that: the data-portability, export-on-exit and deletion-at-termination terms must be negotiated into the Microsoft agreement or the relevant Microsoft online services terms. The service's capabilities only make those terms feasible to honour; they do not evidence them.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-customer-managed-keys",
           "rel": "reference",
-          "title": "Customer-managed keys for Azure App Configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
-          "rel": "reference",
-          "title": "Soft delete and purge protection"
+          "title": "Use customer-managed keys with App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-import-export-data",
           "rel": "reference",
-          "title": "Import and export App Configuration data"
+          "title": "Import and export App Configuration data",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -406,18 +451,20 @@
     {
       "control-id": "ism-1579",
       "uuid": "56ed3f9e-969c-4cda-a82b-48e99c37e106",
-      "status": "partial",
-      "statement": "App Configuration is a managed key-value store and does not expose autoscale rules, throughput units or provisioned capacity that a customer can scale in response to demand spikes; scaling of the underlying service is handled by Microsoft and is not customer-configurable or visible. The documented levers are tier choice (Free, Standard, Premium) and geo-replication, which add capacity and read replicas but are changed by the customer, not automatically. There is no documented provider mechanism that dynamically scales the store in response to a genuine spike, so the provider's scaling behaviour cannot be directly verified from the service. What can be verified is the customer's own consumption: request volume, throttling responses (HTTP 429) and latency via Azure Monitor metrics and diagnostic logs, which show whether the current tier is adequate. Capacity planning should therefore treat the tier and replica count as fixed inputs and use monitoring evidence to justify changes.",
+      "status": "not-applicable",
+      "statement": "Azure App Configuration is a managed key-value configuration store; it does not expose autoscale rules, throughput units, or any customer-tunable capacity that scales in response to demand. There is no scaling dimension to discuss or verify with the provider, and the service does not publish a dynamic-scaling capability for customers to test. Capacity planning for this service is therefore about choosing the right tier (Standard versus Premium with replicas) and about request throttling limits, not about elastic scale-out. If the organisation's online service depends on other Azure components that do autoscale, those components are where this control should be assessed.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/faq",
           "rel": "reference",
-          "title": "Resiliency and disaster recovery for Azure App Configuration"
+          "title": "Azure App Configuration FAQ",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
+          "title": "What is Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -428,17 +475,25 @@
       "control-id": "ism-1580",
       "uuid": "6d7a17cf-b064-4e24-82c9-315c24b5e86c",
       "status": "partial",
-      "statement": "App Configuration offers a Standard tier with zone redundancy, which spreads the service's replicas across availability zones in a region so that a zone failure does not take the store offline; this is enabled at creation time and cannot be turned on for an existing store. The Free tier has no zone redundancy and no SLA. Geo-replication (Premium tier) creates additional replicas in other Azure regions, giving regional redundancy, but failover to a replica is not automatic: the customer must promote a replica, and applications must be pointed at the new endpoint. So zone-level resilience within a region can be automatic, while cross-region transition is a manual, customer-driven operation. Whether the application itself transitions between zones also depends on the client and DNS behaviour, which App Configuration does not control. Testing: create a zone-redundant store, confirm the zone-redundancy property in the resource, and review the service health and replica status; for geo-replication, rehearse a replica promotion in a non-production subscription and measure client recovery.",
+      "statement": "Azure App Configuration offers a Premium tier with geo-replication, letting you create replicas in additional Azure regions and read from them, and the service supports zone-redundant deployment of replicas in regions that have availability zones. However, the failover behaviour is not automatic in the sense the control describes: the service does not transparently redirect clients between zones or regions on its own. Clients must be configured to use the replica endpoints (for example via the provider's multi-endpoint failover support in the SDKs, or by pointing at a front door or traffic manager), and the failover decision and timing are yours. The Standard tier is single-region with no zone or region redundancy. So the platform can host zone- and region-distributed replicas, but automatic transition between availability zones is a client and architecture responsibility, not a service capability.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-geo-replication",
           "rel": "reference",
-          "title": "Resiliency and disaster recovery for Azure App Configuration"
+          "title": "Enable geo-replication",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/faq",
           "rel": "reference",
-          "title": "Azure App Configuration FAQ (zone redundancy, tiers)"
+          "title": "Azure App Configuration FAQ",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/geo-replication",
+          "rel": "reference",
+          "title": "Geo-replication in Azure App Configuration",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -448,18 +503,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "f78b79b0-e478-4a3d-bcd8-71ed65746ddc",
-      "status": "implemented",
-      "statement": "App Configuration emits platform metrics to Azure Monitor, including request counts, latency, throttling (HTTP 429) responses and replica-level request metrics, and supports diagnostic settings that route logs and metrics to Log Analytics, storage or Event Hubs. Azure Monitor alert rules can be created on these metrics, for example on throttling rate or latency thresholds, and activity log alerts cover control-plane changes such as replica promotion or configuration changes. Resource health and service health alerts surface platform incidents affecting the store. Together these give continuous, near real-time visibility of the availability and load on the service, with alerting delivered through action groups. Testing: deliberately drive throttling or latency in a non-production store, confirm the alert fires and the action group notifies, and verify that diagnostic settings deliver records to the chosen destination.",
+      "status": "partial",
+      "statement": "Azure App Configuration emits platform metrics and activity log events into Azure Monitor, and you can create metric alerts and activity log alerts on them, including alerts on request volume, throttling (HTTP 429) responses, and server errors, plus availability-style signals derived from request outcomes. Diagnostic settings can route logs to Log Analytics, storage, or Event Hubs for retention and querying. What the service does not provide is a built-in, continuously evaluated availability or capacity dashboard with its own alerting; you must build the alert rules, thresholds, and notification routing yourself, and interpret the metrics. There is also no capacity metric in the autoscale sense, so capacity monitoring reduces to watching throttling and latency. The monitoring substrate exists and is documented, but the continuous real-time monitoring regime is a customer configuration.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-alert-on-metric",
-          "rel": "reference",
-          "title": "Create alerts for Azure App Configuration"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration-reference",
+          "rel": "reference",
+          "title": "Monitoring data reference for Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -470,17 +527,19 @@
       "control-id": "ism-1586",
       "uuid": "34d72cb5-a351-4157-b451-250ef5ddb7c6",
       "status": "partial",
-      "statement": "App Configuration can emit diagnostic logs to a Log Analytics workspace, a storage account, an event hub or a partner solution, and the documented categories cover data-plane requests (reads and writes of key-values, including which key was accessed and by which identity) plus authentication and HTTP request logs. These give a record of configuration data being read out of the service and written into it, which is the closest analogue to an import/export record. They do not constitute a complete data-transfer log: the service does not log the values transferred, does not record transfers made through any channel other than its own data plane, and retention and review are the customer's responsibility. Enabling the logs and building alerting or export review on top is required before this control can be considered met.",
+      "statement": "Azure App Configuration can emit diagnostic logs to a Log Analytics workspace, a storage account, an event hub, or a partner solution, and these include an audit trail of data-plane requests against the configuration store. With the audit log category enabled, each read, write, delete and key-list operation is recorded with the caller identity, the resource, the operation and the result, which gives you a record of configuration data leaving the store through the API. What the service does not provide is a purpose-built data transfer or exfiltration report: there is no native volume accounting per caller, no export-specific log category, and no built-in alerting on unusual read patterns. Detecting bulk export therefore depends on querying and alerting on the audit log in Log Analytics, or on network flow logs for the private endpoint path, both of which are customer-built analytics rather than a service feature.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/enable-diagnostic-setting",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-diagnostic-settings",
           "rel": "reference",
-          "title": "Enable diagnostic settings in Azure App Configuration"
+          "title": "Diagnostic settings in Azure App Configuration",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration-reference",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitoring Azure App Configuration data reference"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -491,22 +550,25 @@
       "control-id": "ism-1591",
       "uuid": "535a2b41-c565-4969-a01a-bc1bd8311b39",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest service-level levers are: removing the suspect's Entra role assignment, regenerating the store's access keys (which invalidates every client using key auth, with propagation to replicas taking up to roughly 30 minutes), and disabling public network access or restricting the firewall to private endpoints, which cuts off all public callers at once. Azure Policy can deny or audit configuration changes but is not an access-revocation mechanism for data-plane reads. None of these revoke an already-issued Entra access token; the holder keeps data-plane access until the token expires. There is no per-principal session revocation inside App Configuration, and no way to suspend one identity's access without touching its Entra assignment. Rapid containment therefore depends on Entra ID (conditional access, token revocation) and on network controls, with App Configuration supplying only the key-rotation and network-shutoff options.",
+      "statement": "For suspected malicious activity, several levers exist but none is a single instant kill switch for a specific user. Deleting the user's RBAC role assignment removes data-plane access quickly; disabling the Entra ID account or revoking sessions blocks further token acquisition. Setting the configuration store to disable public network access, or restricting it to private endpoints or selected networks, cuts off all public-path access at once but is a blunt, store-wide action and does not affect callers already inside an allowed network. Rotating or regenerating the two access keys invalidates key-based clients, though both keys must be regenerated and clients updated, and key rotation is not instantaneous for cached clients. Azure Policy deny assignments can block new configuration changes but do not remove existing access. The service has no native per-identity blocklist, so containment relies on Entra ID and RBAC actions taken by the customer.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
-          "rel": "reference",
-          "title": "Authorize access using Microsoft Entra ID"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
           "rel": "reference",
-          "title": "Best practices for Azure App Configuration"
+          "title": "Best practices for Azure App Configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
+          "rel": "reference",
+          "title": "Disable access key authentication",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
           "rel": "reference",
-          "title": "Disable public network access"
+          "title": "Disable public network access",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -517,22 +579,23 @@
       "control-id": "ism-1610",
       "uuid": "3e21941e-34bc-4177-a322-b533a52deed6",
       "status": "partial",
-      "statement": "Azure App Configuration has no break-glass account concept of its own; emergency access is inherited from the Entra ID identities and Azure RBAC role assignments that govern the configuration store. Microsoft documents emergency-access accounts in Entra ID (cloud-only, permanently assigned, excluded from conditional access and used only when normal privileged access fails), and PIM supports emergency activation of eligible role assignments with a shortened duration and no approval step. For App Configuration specifically, the practical break-glass path is a permanently eligible or permanently assigned Owner or App Configuration Data Owner at subscription or resource scope, plus recovery of soft-deleted stores and purge protection. The service provides no mechanism to document or test the emergency procedure, and no scheduled test or attestation of break-glass access; that documentation, testing and re-testing on infrastructure change is a customer governance process. Microsoft's guidance and the PIM audit history can support the test evidence, but the control is only partly met by the service.",
+      "statement": "Azure App Configuration has no break-glass account concept of its own. Emergency access to a configuration store is achieved through the Azure control plane: Entra ID accounts or groups assigned the Owner or App Configuration Data Owner roles, or a customer-managed access key. Microsoft documents emergency-access accounts for Entra ID tenants, and Privileged Identity Management can be configured so a nominated account holds a permanently active eligible assignment that bypasses approval and MFA prompts, but the design, documentation and periodic testing of that path remain customer responsibilities. Access keys are the one mechanism native to the store that works without Entra ID, which makes them a viable fallback, but they are all-or-nothing, cannot be scoped per key to read-only, and are not tied to an identity. Microsoft does not test the customer's emergency procedure; the organisation must exercise it and re-test after changes to identity configuration, role assignments or key rotation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Soft delete and purge protection in Azure App Configuration"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices#use-azure-managed-identities",
           "rel": "reference",
-          "title": "Configure Microsoft Entra Privileged Identity Management"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -543,17 +606,19 @@
       "control-id": "ism-1649",
       "uuid": "ecd4de5c-93e3-4e24-9490-a1a9ed6b4d46",
       "status": "partial",
-      "statement": "Just-in-time administration of App Configuration is delivered by Microsoft Entra Privileged Identity Management, not by the service itself. An administrator is made eligible for a role such as App Configuration Data Owner or Contributor, then activates it for a bounded period with justification, optional approval and MFA, after which the assignment expires. PIM settings control maximum activation duration, whether approval is required, whether justification and ticket information are mandatory, and whether permanent assignments are permitted; access reviews and alerts on out-of-band assignments support ongoing assurance. App Configuration has no native time-bound or break-glass mechanism of its own, and PIM does not cover access via shared access keys, so local authentication should be disabled for JIT to be meaningful.",
+      "statement": "App Configuration has no just-in-time mechanism of its own; it relies on Microsoft Entra Privileged Identity Management. PIM can make Azure RBAC role assignments on a configuration store eligible rather than active, so a user must activate the role, with justification, MFA and approval if configured, before any data-plane or control-plane operation succeeds. This requires Microsoft Entra ID P2 licensing, the store to be in scope for PIM for Azure resources, and the customer to convert standing assignments into eligible ones and set activation policy (maximum duration, approver, MFA, justification). Two gaps remain: PIM governs role activation, not individual requests, so once activated the role's full permissions apply for the activation window; and access via the store's local authentication keys bypasses RBAC and therefore PIM entirely, so local authentication must be disabled for JIT to be meaningful. The service also cannot enforce time-bound access on its own.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "Disable access key authentication in Azure App Configuration"
+          "title": "Disable access key authentication in App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -564,11 +629,13 @@
       "control-id": "ism-1689",
       "uuid": "e605680e-2ec0-4e89-b7bb-5b7b66951228",
       "status": "not-applicable",
-      "statement": "This control concerns privileged accounts being barred from logging on to unprivileged operating environments. Azure App Configuration is a fully managed platform service: customers do not operate servers, virtual machines or an operating system for it, and there is no logon to an unprivileged environment that a privileged App Configuration identity could perform. Access to the service is through the Azure control plane, the data plane REST/SDK endpoints and the portal, all authorised by Entra ID tokens and RBAC, not by interactive operating-system logon. The subject matter of the control does not exist here, so it is not applicable to App Configuration; the equivalent concern for customer workloads would be addressed against the compute services they run.",
+      "statement": "This control concerns privileged accounts being barred from logging on to unprivileged operating environments, which presupposes operating systems that accounts can log on to. Azure App Configuration is a fully managed PaaS configuration service: customers do not deploy, access or log on to any host, virtual machine or operating system behind it, and there are no local administrator accounts. Access to the service is through the Azure control plane and the App Configuration data plane using Microsoft Entra ID tokens or, where enabled, access keys. Because no unprivileged operating environment exists within the service's scope, the control's subject matter is absent and the requirement cannot be assessed against App Configuration; it would be addressed at the identity and endpoint level in the customer's own environment.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "What is Azure App Configuration?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -579,17 +646,19 @@
       "control-id": "ism-1707",
       "uuid": "d530836e-3a47-4a42-8b9b-9b9556269eca",
       "status": "partial",
-      "statement": "Purge protection, once enabled, cannot be turned off or bypassed by anyone, including subscription owners and global administrators, so no privileged account can force-purge a soft-deleted store inside the retention window. That is a genuine technical barrier. However, the control also asks that privileged accounts be kept away from deleting backups, and App Configuration has no backup objects with their own access boundary. Anyone holding Contributor or Owner on the store can delete it, and anyone with the purge-protection setting unenabled can purge. Separation depends on RBAC design, on enabling purge protection at creation, and on keeping the authoritative copy of configuration in a separate service with its own role model, such as an immutable storage account or a recovery vault where backup operator roles are distinct from resource administration.",
+      "statement": "Within App Configuration, role-based access control separates data-plane roles (Reader, Data Owner, Data Reader) from control-plane roles, and purge protection, once enabled, cannot be turned off by anyone — including subscription Owners — until the retention window lapses. That does constrain privileged users from permanently destroying configuration. However, a subscription Owner or Contributor can still delete the store itself, and can remove a CanNotDelete resource lock, so the lock is a guardrail against accident rather than a barrier against a determined privileged account. Stronger separation requires the backup copy to live elsewhere under a different administrative boundary: immutable blob policies or a Recovery Services vault with immutability, where the backup administrator role is held separately from App Configuration administrators. App Configuration alone cannot prevent a privileged account from deleting the resource.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-purge-protection",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Purge protection behaviour and irreversibility"
+          "title": "Azure role-based access control for Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-purge-protection#permissions",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Permissions required to purge"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -600,17 +669,13 @@
       "control-id": "ism-1735",
       "uuid": "b3069824-cecc-43d6-9a1c-9795e5249a35",
       "status": "not-applicable",
-      "statement": "This control concerns physical destruction of storage media that cannot be sanitised. Azure App Configuration is a managed configuration store; customers have no visibility of, or access to, the physical media on which data resides, and no media is ever handed to the customer for disposal. Media destruction is therefore a Microsoft datacentre responsibility, not a capability of this service. The nearest customer-side equivalent is cryptographic erasure by deleting or revoking the customer-managed key in Key Vault, which makes retained ciphertext unrecoverable, but that is not media destruction and should not be recorded as satisfying this control. Organisations relying on this control should obtain Microsoft's media destruction attestations through the compliance offerings rather than through App Configuration configuration.",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure App Configuration is a managed configuration store; customers never hold or dispose of the media on which its data resides, and Microsoft is responsible for end-of-life destruction of datacentre hardware. There is no customer-facing media object in this service to sanitise or destroy. The nearest customer-side action is cryptographic erasure: values encrypted with a customer-managed key in Key Vault become unreadable if that key is disabled and deleted, and the store's contents can be purged after the soft delete retention window. Those are data-level disposal actions, not media destruction, so they are recorded under the sanitisation control rather than here.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-customer-managed-keys",
           "rel": "reference",
-          "title": "Customer-managed keys and key revocation"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
-          "rel": "reference",
-          "title": "Microsoft compliance offering: ACSC ISM"
+          "title": "Use customer-managed keys with App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -621,17 +686,18 @@
       "control-id": "ism-1781",
       "uuid": "ae769375-56b3-440f-99f3-686126495714",
       "status": "partial",
-      "statement": "All access to App Configuration over the public endpoint is HTTPS-only; the service does not accept plaintext HTTP for data or control operations. For traffic that should not traverse the public internet, the store supports private endpoints, which place a private IP in the customer's virtual network and let clients reach the service over the private link, and it supports network access rules including selected virtual networks and IP ranges, with public access able to be disabled. Private endpoint traffic stays on the Microsoft backbone and within the customer's network path. The gap is that the service does not let the customer specify which cryptographic algorithms protect that traffic, so the customer cannot prove ASD-approved cryptography from the service configuration alone; they must rely on the platform's TLS implementation and on client-side configuration. Network security groups do not apply to the App Configuration resource itself, since it is a platform service without a customer-managed subnet; NSGs only govern traffic in the customer's own subnets and the private endpoint's subnet.",
+      "statement": "All access to App Configuration over the public endpoint uses HTTPS, and the store can be restricted so that public network access is disabled and access occurs only through a private endpoint inside a virtual network, which keeps configuration traffic off the public internet entirely. Private endpoints use a private IP from the customer subnet and are supported for the data plane, and the service also supports disabling shared access key authentication so that only Entra ID-authenticated, TLS-protected requests are accepted. The gap is that the service does not encrypt or tunnel traffic at the application layer beyond TLS, and it does not offer an option to require IPsec or a customer-managed tunnel; encryption of the private-endpoint path relies on the underlying Azure network fabric. There is also no network security group attached to the service itself, so filtering must be done on the client subnet or via the private endpoint's subnet controls.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Using private endpoints for Azure App Configuration"
+          "title": "Use private endpoints for App Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-restrict-access",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
           "rel": "reference",
-          "title": "Restrict network access to App Configuration"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -641,18 +707,20 @@
     {
       "control-id": "ism-1852",
       "uuid": "d6ac4b3e-3e8f-4dc7-b677-41d9b47e7d35",
-      "status": "partial",
-      "statement": "For non-privileged users, App Configuration offers the App Configuration Data Reader role, which permits reading key-values and nothing more, and it can be assigned at store scope so a user sees only the configuration they need. Where feature flags or key-values are separated into distinct stores or key prefixes, scoping assignments per store gives finer granularity; key-level restriction is not an RBAC capability, so separation must be designed into the store layout. Disabling access-key authentication ensures unprivileged callers cannot bypass RBAC with a shared key. The platform cannot determine what each user's duties require, and it does not restrict read access to individual keys within a store, so least privilege for unprivileged access is only partly supported by the service.",
+      "status": "implemented",
+      "statement": "Unprivileged users are served by the App Configuration Data Reader role, which permits reading key-values and feature flags but not creating, modifying or deleting them, and by the Reader role for visibility of the store's metadata without data access. These roles can be assigned at management group, subscription, resource group or individual store scope, so a developer or application team can be limited to reading only the configuration stores relevant to their workload. Custom roles can restrict reads further, for example to specific key prefixes, and Entra ID access reviews or PIM can be used to keep assignments current. Where applications rather than people need read access, a managed identity with the Data Reader role at store scope gives the same least-privilege outcome without any credential. The service does not itself enforce per-key authorisation beyond what RBAC and custom role definitions express, so granularity below the store or key-prefix level relies on customer role design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Azure Active Directory"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview-managed-identity",
           "rel": "reference",
-          "title": "Disable access key authentication in Azure App Configuration"
+          "title": "Use managed identities to access App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -663,17 +731,19 @@
       "control-id": "ism-2124",
       "uuid": "bbdc9a13-9a0e-4482-8557-59ea5945c320",
       "status": "partial",
-      "statement": "Microsoft's administrative access to the App Configuration platform is Microsoft-managed and not something a customer can constrain to approved source addresses or time windows; the customer cannot approve individual Microsoft access sessions. What the customer can control is who reaches the store and from where: private endpoints with public network access disabled keep the data plane off the internet, network rules restrict access to approved virtual networks and addresses, and Entra ID conditional access policies can impose named locations and sign-in conditions on administrative and data-plane access. Those controls govern your own users and workloads, not the provider's internal access. There is no customer-configurable time-window restriction on provider access, and no just-in-time approval workflow for Microsoft engineers, so the provider-side portion of this control is not supported by the service.",
+      "statement": "App Configuration is a managed data-plane service, so there is no service-provider remote management session into your environment to constrain by tool, source address or time window. The equivalent controls are on the customer side of the boundary: private endpoints and public network access settings restrict which source addresses can reach the store, and Azure RBAC plus conditional access on the calling identity constrain who and when. Microsoft's own support and engineering access to the platform is governed by Microsoft's published personnel and access controls, not by organisation-approved windows, and the service offers no mechanism for an organisation to approve or schedule provider access. If your assessment treats Microsoft as a service provider with standing access to the platform hosting your data, that residual access cannot be limited to organisation-approved tools, addresses or windows through any App Configuration feature.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Using private endpoints for Azure App Configuration"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-security-controls",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
           "rel": "reference",
-          "title": "Azure App Configuration security controls"
+          "title": "Azure App Configuration best practices",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -684,17 +754,18 @@
       "control-id": "ism-2125",
       "uuid": "722b0dd1-4c53-4244-87a1-8036569eb17d",
       "status": "partial",
-      "statement": "Microsoft's own administrative access to App Configuration is governed by customer lockout, which can be enabled at subscription level so that Microsoft support engineers cannot access customer data without an explicit, time-bound approval granted by the customer; every lockout request and approval is recorded in the Azure Activity Log in the customer's subscription. Customer-initiated support requests and the resulting access are also logged there. However, the independent logging requirement is only partly met: the Activity Log entries are written by the Azure platform into the customer's subscription, but the customer cannot prevent Microsoft from modifying or deleting platform-generated records, and the completeness of provider-side access logging is not something the customer can verify. Timely analysis requires the customer to route these events to a SIEM or Log Analytics workspace with alerting; App Configuration provides no detection or analysis capability of its own.",
+      "statement": "Microsoft's own administrative access to App Configuration is governed by customer lockout: by default Microsoft engineers have no standing access to customer data, and any just-in-time request must be approved by the customer, is time-bound, and is recorded in the Azure Activity Log under the customer's own subscription. That record is written to the customer's tenant and cannot be edited or deleted by Microsoft support personnel, which satisfies the tamper-resistance requirement for provider access. However, the analysis half of the control is not provided: App Configuration raises no alert on a lockout request, so detection of anomalous or unexpected approval activity depends on the customer exporting the Activity Log and building alerting. Customers who enable the Customer Lockout exemption or grant standing access lose the approval gate entirely.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -705,17 +776,19 @@
       "control-id": "ism-2138",
       "uuid": "152df2a0-9c27-4811-ad97-6ad0772683df",
       "status": "partial",
-      "statement": "Azure App Configuration does not create application registrations, service principals or OAuth permission grants in your tenant when you create a store, and it does not request delegated or application permissions on your behalf. The consent surface is therefore whatever your own administrators grant: the Azure App Configuration data-plane access model uses Azure RBAC role assignments (App Configuration Data Owner, Data Reader, and the Key/Feature/Snapshot variants) on the configuration store, and those assignments are visible and auditable through Entra ID and Azure activity logs. Microsoft's own first-party service principal for the resource provider is a platform component, not a customer consent. The service gives you no built-in periodic review, expiry or automatic revocation of role assignments or consents; that review must be run as a customer process using Entra ID access reviews, entitlement management or exported role assignment reports. So the service supports the review but does not perform it.",
+      "statement": "Azure App Configuration does not create application registrations, service principals or OAuth consents in the customer tenant when you create a configuration store. The data-plane and control-plane access model is built on Azure RBAC: callers authenticate as a user, a managed identity or a service principal that the organisation itself registers, and authorisation comes from role assignments such as App Configuration Data Reader or Data Owner. The only first-party identity involved is the resource provider, which is consented once when the subscription registers the Microsoft.AppConfiguration namespace; that consent is tenant-wide and not something the service re-requests or reviews. Because the service neither creates nor manages consents, the six-monthly review, revocation of unused applications and trimming of excessive permissions are entirely customer processes. The service gives you no inventory of which principals hold App Configuration roles, so you must derive that from Azure RBAC role assignment exports and Entra ID sign-in and audit logs.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Azure Active Directory"
+          "title": "Authorize access to Azure App Configuration using Azure Active Directory",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-security-controls",
           "rel": "reference",
-          "title": "Azure App Configuration security controls"
+          "title": "Azure App Configuration security controls",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -726,22 +799,25 @@
       "control-id": "ism-2143",
       "uuid": "c73aea4a-5272-45a1-bb45-bedda89dc2cc",
       "status": "partial",
-      "statement": "App Configuration supports Microsoft Entra ID authentication with per-store role assignments (for example Configuration Data Reader and Configuration Data Owner), so each application or workload can be given its own managed identity or service principal with access limited to the store for its own environment, and no credential needs to be embedded in code. The service also supports Entra ID-based access keys, which can be disabled per store, and local authentication can be turned off so that only Entra ID tokens are accepted. The limits are that the service does not create identities, does not enforce one identity per workload, and does not detect a shared identity or a shared key used across environments; that discipline sits with the customer's identity governance. Access keys, where enabled, are store-level shared secrets that grant full data access and are not attributable to an individual workload, so leaving them enabled undermines uniqueness. Key Vault references let secrets be stored separately, but App Configuration only resolves the reference at read time and does not manage the secret's lifecycle.",
+      "statement": "App Configuration supports Microsoft Entra ID authentication with built-in and custom roles, so each application can be given its own managed identity and a scoped data-plane role (for example read-only on a single store) rather than a shared key. Access keys and read-only keys exist per store and are shared secrets by design: they grant full or read-only access to the whole store, cannot be scoped to a key or label, and are not attributable to a caller, so they should be disabled where identities are used. The service does not enforce uniqueness of credentials across environments; that depends on you creating a distinct identity per environment and not reusing one. Labels and key prefixes inside a single store are a naming convention only and provide no credential separation, so a single shared store with dev/test/prod labels does not satisfy this control.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-azure-managed-service-identity",
+          "rel": "reference",
+          "title": "Use managed identities to access App Configuration",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "Disable access key authentication in Azure App Configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/use-key-vault-references-dotnet-core",
-          "rel": "reference",
-          "title": "Use Key Vault references in an ASP.NET Core app"
+          "title": "Disable access key authentication",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -752,17 +828,25 @@
       "control-id": "ism-2146",
       "uuid": "408e1985-addd-43d5-a936-80c42f37ab3f",
       "status": "partial",
-      "statement": "App Configuration is a credential store as much as a configuration store, so it is often where static secrets live. The service supports revocation indirectly: Key Vault references let you keep the secret in Key Vault and store only a reference, so rotating or disabling the secret in Key Vault takes effect without editing configuration. Access keys for the store itself can be disabled, and the store can be set to Entra ID-only authentication so that shared-key access is refused entirely. Microsoft Entra managed identities and workload identity federation remove the need for stored client secrets when applications read configuration. What the service does not do is detect unused credentials, expire them, or revoke them for you; disabling keys and rotating referenced secrets is a customer action, and any static secrets stored directly as key-values remain your responsibility to find and remove.",
+      "statement": "App Configuration supports keyless authentication for workloads: a managed identity or service principal obtains an Entra ID token and the store authorises it through RBAC, so no static secret needs to live in application code. The service also stores secrets in Key Vault references rather than in the store itself, which keeps long-lived credentials out of configuration data. However, the service does not issue, rotate or revoke the credentials of the principals that call it, and it cannot detect that a client secret or connection string is no longer needed. Revocation is done in Entra ID (removing the credential or the role assignment) or by disabling local authentication on the store. Note that if local authentication is left enabled, the store exposes access keys that act as static shared credentials; disabling it forces Entra ID authentication and removes that class of credential.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "Disable access key authentication in Azure App Configuration"
+          "title": "Disable access key authentication in Azure App Configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview-managed-identity",
+          "rel": "reference",
+          "title": "Use managed identities to access App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/use-key-vault-references-dotnet-core",
           "rel": "reference",
-          "title": "Use Key Vault references in App Configuration"
+          "title": "Use Key Vault references",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -772,18 +856,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "618161e1-fe4e-4f7a-aa41-c8115429588c",
-      "status": "not-supported",
-      "statement": "Azure App Configuration does not issue or manage user sessions, refresh tokens or sign-in artefacts, so it has nothing of its own to revoke. Authentication is delegated to Microsoft Entra ID, and revocation of Entra refresh tokens, session cookies and sign-in state happens in Entra ID (revoke sign-in sessions, continuous access evaluation, Conditional Access), not in this service. Within App Configuration the only credential-like artefacts are the store's access keys and any Entra role assignments; regenerating keys invalidates key-based clients but is not a session revocation, and removing a role assignment does not invalidate an Entra access token already issued. The service cannot detect device compliance or high-risk sign-in, and cannot act on those signals. Meeting this control requires Entra ID configuration and monitoring outside App Configuration.",
+      "status": "partial",
+      "statement": "App Configuration does not issue its own sessions or refresh tokens; authentication artefacts belong to Microsoft Entra ID, so revocation of tokens and sessions is performed there (revoke refresh tokens, disable the account, or use continuous access evaluation), not in App Configuration. Within the service, the relevant artefacts are the access keys and read-only keys, which can be regenerated to invalidate key-based clients, and access key authentication can be disabled entirely so that only Entra ID identities can read configuration. The gap is that App Configuration has no visibility into device compliance or sign-in risk and cannot itself react to a high-risk sign-in; that response must come from Entra ID Conditional Access. Key regeneration also affects every client using the key, not one compromised identity.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "Authorize access using Microsoft Entra ID"
+          "title": "Disable access key authentication",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Microsoft Entra Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -794,17 +880,19 @@
       "control-id": "ism-2151",
       "uuid": "e160222a-41d0-4789-bb4e-53ed770d47e7",
       "status": "partial",
-      "statement": "Azure App Configuration has no backup artefact of its own that can be made immutable. Soft delete retains a deleted store for a configurable retention window (one to seven days) and purge protection blocks early permanent removal, but this is a deletion-recovery window on the live resource, not a stored backup with a retention period, and it can be purged once the window lapses. Immutability has to come from where the configuration is actually kept: if key-values are exported to a storage account with version-level immutability or a time-based retention policy, or held in an Azure Backup recovery vault with immutability enabled, that copy can be locked against change and deletion. Those are separate services and must be configured and evidenced separately. App Configuration itself cannot satisfy this control.",
+      "statement": "Azure App Configuration's own soft delete keeps a deleted store recoverable for a configurable retention window (1 to 7 days) and purge protection blocks permanent removal until that window expires, but this is a recovery window, not an immutability mechanism with a retention period you set. Nothing in the service lets you lock a stored copy of configuration against modification or deletion for a defined retention duration. To get technically enforced immutability you must export configuration to a separate store: Azure Blob Storage with immutable blob policies (time-based retention or legal hold) on a versioning-enabled container, or a Recovery Services vault with immutability enabled for backup items. Those are separate services with their own configuration and cost; App Configuration alone cannot satisfy this control.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-purge-protection",
-          "rel": "reference",
-          "title": "Enable purge protection"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
           "rel": "reference",
-          "title": "Soft delete and purge protection in Azure App Configuration"
+          "title": "Soft delete and purge protection in Azure App Configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -815,20 +903,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "795c3277-7a9a-4221-8d23-6e47ae9ce491",
       "status": "partial",
-      "statement": "Azure App Configuration emits control-plane and data-plane audit events through Azure Resource Manager and the configuration store's own audit stream: key-value and feature-flag writes, key and snapshot changes, read operations on secrets-referencing keys, and authentication events. These can be routed with diagnostic settings to a Log Analytics workspace, a storage account, or an event hub, and Azure Monitor activity logs capture resource-level changes such as configuration store creation, access key regeneration, private endpoint changes and role assignments. Protection against alteration is achievable by sending logs to an immutable storage account with a time-based retention or legal hold policy, and by restricting who holds the data receiver roles. Retention is a customer configuration choice, not a service default. The gap: App Configuration does not itself centralise or protect logs; collection, immutability and retention all depend on the customer configuring diagnostic settings, a destination and retention policy, and on the customer monitoring that the settings remain in place.",
+      "statement": "Azure App Configuration emits control-plane and data-plane audit events through Azure Resource Manager and its own audit stream, and diagnostic settings can route them to a Log Analytics workspace, a storage account, or Event Hubs for central collection. Key and feature flag changes, configuration store creation and deletion, access key regeneration, and read/write of key-values can be captured. Protection against modification or deletion of the collected logs is not provided by App Configuration itself: it depends on the destination. A storage account with immutable blob policy or a workspace with appropriate retention and resource locks must be configured separately, and the customer must set the retention period. App Configuration's own audit retention is short and is not a substitute for central retention. So the service supports collection and export, but tamper-resistant retention is a property of the chosen sink, not of this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/enable-diagnostic-settings",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure App Configuration",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
-          "rel": "reference"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -839,22 +926,19 @@
       "control-id": "ism-principle-det-02",
       "uuid": "4e4311bc-8a26-45d2-9d4b-271b7b52b094",
       "status": "partial",
-      "statement": "Azure App Configuration exposes control-plane and data-plane activity through Azure Activity Log (configuration store create/update/delete, key-value and feature flag writes, access key regeneration, private endpoint and networking changes) and, when diagnostic settings are enabled, resource logs for data-plane requests including key-value reads and writes. These can be routed to a Log Analytics workspace, where Microsoft Sentinel analytics rules and Defender for Cloud alerts can surface anomalies, and Activity Log alert rules can fire on specific operations such as access key regeneration or deletion of a configuration store. However, App Configuration has no built-in anomaly detection of its own: nothing in the service analyses its own traffic and raises an alert. Detection depends entirely on the customer enabling diagnostic settings, writing or enabling analytics rules, and triaging them in a timely manner. Sentinel and Defender for Cloud are separate services with their own configuration and cost, and Defender for Cloud does not provide a dedicated threat-detection plan for App Configuration, so coverage is generic control-plane and identity-based rather than service-specific.",
+      "statement": "Azure App Configuration exposes control-plane and data-plane activity through Azure Activity Log (configuration store create/update/delete, key-value and feature-flag writes, access key regeneration, private endpoint and networking changes) and, when diagnostic settings are enabled, resource logs for data-plane requests including key and feature flag reads. These can be routed to a Log Analytics workspace, where Microsoft Sentinel analytics rules and Defender for Cloud alerts can surface suspicious patterns, and Activity Log alert rules can fire on specific operations such as access key regeneration or deletion of a configuration store. What the service itself does not do is analyse behaviour: it emits telemetry only. Detection depends entirely on the customer enabling diagnostic settings, forwarding to a SIEM, authoring or tuning analytics, and staffing triage. There is no native anomaly detection, no built-in alerting on unusual read volume or unusual caller identity, and no default-on alerting for key-value exfiltration patterns. Sentinel and Defender for Cloud are separate services with their own costs and configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration-reference",
           "rel": "reference",
-          "title": "Azure App Configuration monitoring data reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
-          "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Azure App Configuration monitoring data reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -866,22 +950,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "6f540ffc-dc1c-4ce7-8e21-898d3735461b",
       "status": "partial",
-      "statement": "App Configuration does not establish or maintain behavioural baselines itself. What it does provide is the raw material: Entra ID sign-in and audit logs for authentication to the configuration store (including managed identity and service principal access), Activity Log records of administrative operations, and optional resource logs of data-plane key-value and feature flag access. These can be used to build baselines in Microsoft Sentinel or Log Analytics, for example expected callers, expected source IP ranges, normal volumes of key-value reads, and typical times of access key rotation. Entra ID Protection contributes risk detections for the identities used to reach the store, but only where those identities are interactive or otherwise covered by its risk signals; workload identities and managed identities are not baselined by Identity Protection. Establishing and maintaining the baseline, and deciding what counts as anomalous for a given configuration store, is entirely a customer responsibility built on exported telemetry rather than a service capability.",
+      "statement": "App Configuration does not establish or maintain baselines of identity, credential or remote access activity. It provides the raw material from which a customer can build one: Entra ID sign-in logs for the identities that authenticate to the configuration store (including managed identities and service principals), Activity Log records of who performed which control-plane operation, and resource logs of data-plane key-value reads and writes. Entra ID Protection risk detections apply to those identities and can be surfaced through Sentinel, but they are generic to the identity, not specific to App Configuration access. Establishing a baseline of normal read patterns per application identity, normal key rotation cadence, and normal administrative change windows is a customer analytics exercise in Sentinel or Log Analytics; Microsoft does not document any baseline or anomaly model for this service. Access key usage is a particular blind spot: key-based authentication is not attributable to an individual identity, so baseline and anomaly work on key-authenticated access is materially weaker than for Entra ID-authenticated access.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID"
+          "title": "Authorize access using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration-reference",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-integrate-azure-managed-service-identity",
           "rel": "reference",
-          "title": "Azure App Configuration monitoring data reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
-          "rel": "reference",
-          "title": "What is Identity Protection"
+          "title": "Use managed identities to access App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -891,18 +972,20 @@
     {
       "control-id": "ism-principle-det-05",
       "uuid": "c28e924c-c9ac-47da-9eba-7883c7037dba",
-      "status": "not-supported",
-      "statement": "Azure App Configuration provides no mechanism to evaluate, test or refine detection effectiveness, and no threat-intelligence integration. It emits telemetry and nothing more; whether the resulting detections work is a property of the Sentinel rules, Defender for Cloud policies and alert rules the customer builds on top of that telemetry, not of App Configuration. There is no built-in detection content for the service to tune, no simulation or attack-path testing capability, and no way for the service to ingest strategic or sector-specific threat intelligence. Any evaluation of detection effectiveness, purple-team exercise, rule tuning, or threat-intelligence enrichment must be designed and run by the customer in Sentinel, Defender for Cloud or an external platform, using App Configuration logs as one input among many. This is a genuine gap at the service level and should be treated as a customer-owned process rather than something the service can be configured to satisfy.",
+      "status": "partial",
+      "statement": "Effectiveness evaluation and refinement of detection is a customer process, not a service capability. App Configuration contributes only by producing consistent, structured telemetry that can be replayed and tuned against: Activity Log, resource logs and Entra ID sign-in logs in a Log Analytics workspace allow analytics rules to be tested, false positives measured, and coverage gaps identified. Microsoft does not document any detection content, threat intelligence feed or sector-specific intelligence specific to App Configuration, and the service does not consume threat intelligence itself. Sentinel does ship Microsoft-provided analytics rules and threat intelligence connectors, and Defender for Cloud provides posture and workload signals, but mapping those to App Configuration-specific attack paths (for example bulk key-value harvesting, access key exfiltration, or tampering with feature flags to disable a security control) is customer-authored work. There is no documented mechanism in the service for measuring detection coverage or for feeding ISM-relevant threat intelligence into detection logic.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/monitor-app-configuration",
           "rel": "reference",
-          "title": "Monitor Azure App Configuration"
+          "title": "Monitor Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-custom",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
           "rel": "reference",
-          "title": "Create custom analytics rules to detect threats"
+          "title": "Microsoft Sentinel overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -913,22 +996,24 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "dde9eb4b-a5f5-417f-ba17-df4e5856d1cd",
       "status": "partial",
-      "statement": "Azure App Configuration encrypts stored key-values and metadata at rest by default with service-managed AES-256 keys, and customers can instead supply their own key held in Azure Key Vault or Managed HSM, which also lets them revoke access by disabling the key. In transit, the service accepts HTTPS only and supports a configurable minimum TLS version, with TLS 1.2 as the floor and TLS 1.3 available. The gap is that the customer cannot choose the symmetric cipher suite used on the wire, and the service does not expose the exact key-protection module or algorithm details for the platform-managed keys beyond the documented AES-256 statement. Whether the resulting configuration meets ASD-approved algorithm requirements is therefore a customer assessment against the ISM cryptographic guidelines, not something the service asserts. Note also that App Configuration is a configuration store, not a general data store, so the scope of data covered is key-values, feature flags and Key Vault references.",
+      "statement": "Azure App Configuration encrypts stored key-values and configuration data at rest by default with AES-256, using platform-managed keys that Microsoft rotates; customers can instead supply their own key held in Azure Key Vault or Managed HSM, which gives control over key lifecycle and the ability to revoke access to the data by disabling the key. In transit the service endpoint is HTTPS-only and supports a configurable minimum TLS version, so the transport leg can be brought to an ASD-approved standard. The gap is that the service does not let you choose the at-rest algorithm or key length, and it does not expose the cipher suite set for negotiation; you can only constrain the TLS floor. Encryption of data in transit between the service and its own backend storage is Microsoft-managed and not customer-configurable. Whether the resulting configuration meets ASD-approved cryptography must be assessed against the specific algorithms and key sizes in use, which the service does not fully expose.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-customer-managed-keys",
           "rel": "reference",
-          "title": "Use customer-managed keys with App Configuration"
+          "title": "Use customer-managed keys with App Configuration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Encryption at rest in Azure App Configuration"
+          "title": "Azure App Configuration data encryption",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-restrict-access",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
           "rel": "reference",
-          "title": "Restrict network access to App Configuration"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -939,17 +1024,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "5a43ce3a-c322-4655-b506-4cdccb7fece3",
       "status": "partial",
-      "statement": "Azure App Configuration is a managed key-value store reached over HTTPS, so the boundary between security domains is the service's public endpoint. A private endpoint (privatelink.azconfig.io) with public network access disabled moves all access onto a private IP inside the consumer's VNet, and network security groups on the endpoint subnet can restrict which sources may reach it. Azure Firewall can govern egress from workloads to the service, but it cannot inspect the payload of the TLS session without the decryption discussed under ism-0263. What the service does not provide is any inspection or verification of the content of configuration data crossing the boundary: values are returned as-is to any principal holding the right data-plane role. Verification therefore depends on the customer's own authorisation model (RBAC, managed identities) and on network controls outside the service.",
+      "statement": "Azure App Configuration is a managed key-value store reached over HTTPS on a public endpoint by default. Its documented options let you remove that public path and force traffic through a controlled boundary: disabling public network access, attaching private endpoints so clients resolve a private IP inside a chosen VNet and subnet, and using private DNS zones so name resolution stays internal. Network security groups on the client and private-endpoint subnets, and Azure Firewall with fully qualified domain name rules, can then constrain and inspect egress from workloads toward the service. What the service itself does not do is inspect or verify the content of that traffic: it terminates TLS and serves configuration data, and it has no inline proxy or content-inspection function. Inspection has to be provided by the network layer you route through, and any client that can reach the endpoint can read every key it is authorised for, so authorisation and network control must be combined.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Using private endpoints for Azure App Configuration"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
           "rel": "reference",
-          "title": "Best practices for Azure App Configuration"
+          "title": "Best practices for Azure App Configuration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -960,17 +1047,25 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "2786bbf0-444f-4f04-8e05-77ccd3c37df7",
       "status": "partial",
-      "statement": "App Configuration offers no scheduled backup, no backup policy and no restore-testing capability. What it does provide is point-in-time recovery of a deleted store: soft delete keeps the configuration for a set retention period and a restore returns the store with its key-values intact. That covers accidental deletion only, not corruption, bad edits or regional loss, and it is not a proven, validated backup regime. A defensible position requires exporting configuration to version control or storage on a schedule, or protecting it through Azure Backup, and then periodically performing an actual restore into a test store and recording the result. Those processes are customer-built; the service supplies the restore primitive but not the backup lifecycle or the validation.",
+      "statement": "App Configuration provides point-in-time snapshots of key-values, which give you a consistent, restorable copy of configuration at a moment you choose, and soft delete with purge protection allows recovery of a whole store within the retention window. Neither is a scheduled backup: the service has no built-in backup schedule, no retention policy engine and no restore-validation feature. Regular, proven backups require you to build the process — for example a scheduled export of key-values (including Key Vault references as references, not secret values) to Blob Storage or a Recovery Services vault, with periodic test restores into a scratch store and recorded evidence. Azure Backup does not offer a native workload for App Configuration, so vault-based backup of the configuration data itself is not available. Treat this as customer-built process on top of native export and snapshot capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-snapshots",
           "rel": "reference",
-          "title": "Resilience and disaster recovery for App Configuration"
+          "title": "Snapshots in Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
           "rel": "reference",
-          "title": "Recover a deleted App Configuration store"
+          "title": "Soft delete and purge protection in Azure App Configuration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-overview",
+          "rel": "reference",
+          "title": "Azure Backup overview and supported workloads",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -980,22 +1075,26 @@
     {
       "control-id": "ism-principle-pro-12",
       "uuid": "279169e8-10b4-44ed-91fd-c0a7e09a4fc8",
-      "status": "partial",
-      "statement": "Azure App Configuration supports least privilege through Azure RBAC: built-in roles range from Owner, Contributor and Reader down to the data-plane roles App Configuration Data Owner, App Configuration Data Reader and App Configuration Data Reader (which grants read of key-values only). Assignments can be scoped to a management group, subscription, resource group or the individual configuration store, and custom role definitions can be authored with a narrow set of actions and dataActions. Disabling local authentication (the store's authentication mode set to Azure AD only) removes shared access keys so that every caller must hold an RBAC role. The service itself cannot decide what a person's duties require: role design, assignment review and removal of standing access remain customer processes, so the control is only partly met by the platform.",
+      "status": "implemented",
+      "statement": "Azure App Configuration is an Azure Resource Manager resource, so every data-plane and control-plane operation is authorised through Azure RBAC. The service ships built-in roles that separate duties: Owner, Contributor and Reader at the management plane, plus data-plane roles such as App Configuration Data Owner, App Configuration Data Reader and App Configuration Data Reader with no control-plane rights. Assignments can be scoped to a management group, subscription, resource group or the individual configuration store, so a team can be given read-only key-value access to one store without any ability to create, delete or reconfigure stores. Custom role definitions can be built from the App Configuration resource provider operations to narrow access further, for example read-only access to specific key-value operations. The service also supports disabling local authentication keys so that access is only possible through Entra ID identities carrying an RBAC assignment, which removes a shared-secret path around role-based authorisation. Least privilege is achievable, but it depends on the customer designing assignments and avoiding broad Contributor grants.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access to Azure App Configuration using Azure Active Directory"
+          "title": "Authorize access to Azure App Configuration using Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-access-key-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/security-baseline",
           "rel": "reference",
-          "title": "Disable access key authentication in Azure App Configuration"
+          "title": "Azure security baseline for App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1006,17 +1105,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "f3f316c1-a101-43db-ba29-d362cd664e70",
       "status": "partial",
-      "statement": "Azure App Configuration is a managed PaaS configuration store, so the customer does not own its host network or operating system and cannot place it in a customer-defined zone directly. What the service does offer is a documented choice of network reachability: public network access can be disabled entirely, and private endpoints (Azure Private Link) can expose the store only on a private IP inside a chosen virtual network subnet, with private DNS zones resolving the service name to that address. This lets the store sit in a private zone alongside the workloads that consume it, and lets you keep separate stores per environment or trust tier. The gap is that zone-to-zone traffic control is not enforced by App Configuration itself: segmentation, permitted paths and monitoring must be built from virtual network design, NSGs, Azure Firewall and diagnostic logging around the private endpoint. App Configuration also has no outbound connections of its own to govern.",
+      "statement": "App Configuration is a managed PaaS data-plane service, so the customer does not own the underlying hosts or their network placement; zone segmentation is achieved by controlling how the configuration store is reached. The service supports Private Link private endpoints, which place a private IP in a chosen subnet and VNet, and a publicNetworkAccess setting that can be set to Disabled so the store is reachable only through private endpoints. Private DNS zones (privatelink.azconfig.io) resolve the store name to the private address. Inbound paths are then governed by the subnet's NSG and by Azure Firewall for egress from spokes to the hub, with VNet peering or hub-and-spoke topology defining the zones. What the service itself does not provide is zone classification, traffic inspection or logging of denied flows; those depend on NSG flow logs, Firewall logs and the customer's topology design. Note also that disabling public access affects the data plane only, and that some management operations and Azure Portal access still traverse Microsoft's control plane.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "Using private endpoints for Azure App Configuration"
+          "title": "Using private endpoints for Azure App Configuration",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-disable-public-access",
           "rel": "reference",
-          "title": "Disable public network access"
+          "title": "Disable public network access",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1026,7 +1127,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure App Configuration is a managed key/value store for application settings and feature flags. From an Australian cloud security perspective, the controls that bite are: ISM (ACSC) on data classification, access control, cryptography, key management, logging and supplier arrangements; Privacy Act 1988 / APPs (OAIC) where personal information or credentials are held; PSPF and the hosting certification expectations for government workloads; and sector rules such as APRA CPS 234 and AESCSF. App Configuration can support several of these through Entra ID RBAC, private endpoints, customer-managed keys and diagnostic logging, but it is not a secret store and does not itself evidence compliance.",
+      "summary": "Azure App Configuration is a managed key-value store for application settings and feature flags. From an Australian cloud-security perspective the relevant instruments are the ACSC ISM (controls on configuration management, secrets handling, access control, cryptography, logging and supplier arrangements), the Privacy Act 1988/APPs where settings may hold personal information, the PSPF and Essential Eight for government use, and the SOCI Act for critical infrastructure. App Configuration can support several of these through Entra ID authorisation, private endpoints, customer-managed keys and diagnostic logging, but it is not a secrets vault and does not itself evidence compliance.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1034,9 +1135,9 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
           "rel": "reference",
-          "title": "Azure App Configuration documentation"
+          "title": "Azure App Configuration overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
@@ -1046,22 +1147,17 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-customer-managed-keys",
           "rel": "reference",
-          "title": "App Configuration customer-managed keys"
+          "title": "Customer-managed keys for App Configuration"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
           "rel": "reference",
-          "title": "App Configuration private endpoints"
-        },
-        {
-          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
-          "rel": "reference",
-          "title": "OAIC Australian Privacy Principles"
+          "title": "Private endpoints for App Configuration"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure App Configuration is a managed service for centralising application settings and feature flags outside application code, with key-value storage, labels for environment separation, point-in-time snapshots, and feature-management filters. It is typically paired with App Service, AKS, Functions, Container Apps and Key Vault (for secrets, via references). Security rests on Microsoft Entra ID with RBAC data-plane roles, managed identities, private endpoints with public access disabled, network ACLs, customer-managed keys via Key Vault, and audit logging to Azure Monitor. Note that App Configuration is not an ISM-evaluated service and stores configuration, not classified data; it does not itself enforce ISM controls, and any control claims require validation in your own deployment.",
+      "summary": "Azure App Configuration is a managed service for centralising application settings and feature flags, letting apps pull configuration at runtime rather than baking it into code. Key features: key-value store with labels for environment separation, feature management (flags, filters, targeting), Key Vault references so secrets stay in Key Vault, point-in-time snapshots, and change events via Event Grid. It is commonly paired with App Service, AKS, Functions, Container Apps, Azure Spring Apps and Key Vault, using the App Configuration provider libraries. Security: Entra ID with managed identities and RBAC data-plane roles, private endpoints and private DNS to remove public exposure, network ACLs and IP restrictions, disable local auth keys, customer-managed keys via Key Vault, TLS 1.2+, and Defender for Cloud. Note it is not a secret store — secrets belong in Key Vault.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
@@ -1071,7 +1167,7 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
           "rel": "reference",
-          "title": "Authorize access using Microsoft Entra ID"
+          "title": "Authorize access with Entra ID and RBAC"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",
@@ -1084,14 +1180,14 @@
           "title": "Customer-managed keys"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-security-controls",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-key-value",
           "rel": "reference",
-          "title": "Security controls / regulatory compliance"
+          "title": "Keys and values / Key Vault references"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure App Configuration is covered by the standard Microsoft SLA for the service, which commits to a monthly availability percentage for reads and writes to configuration data (with a lower commitment for the Standard tier's replica/geo features and exclusions for customer-caused faults, maintenance and free tier). The SLA is an availability commitment only: it says nothing about RTO or RPO, and it does not constitute a disaster recovery guarantee. App Configuration offers geo-replication (replicas in additional regions) and point-in-time restore of configuration snapshots, which can support recovery objectives, but the achievable RTO/RPO depend on your architecture, failover automation and restore testing. Treat the SLA as one input to availability design, not evidence that ISM availability, backup or DR controls are met.",
+      "summary": "Azure App Configuration is covered by the standard Microsoft SLA for the service, which commits to a monthly availability percentage for reads and writes to configuration data (with a lower commitment for the Free tier, which carries no SLA). That SLA addresses availability only. It does not commit to any recovery time or recovery point objective, and it is not a disaster recovery guarantee: it provides service credits, not restoration of your data. App Configuration is a regional service; Microsoft's documented geo-replication and replica features (Premium tier) let you place read replicas in other regions, and you can enable soft delete and purge protection to recover deleted key-values. RTO and RPO are therefore design decisions you make and evidence yourself, not values Microsoft warrants.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1099,29 +1195,24 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
-          "rel": "reference",
-          "title": "Azure App Configuration overview"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-geo-replication",
           "rel": "reference",
-          "title": "Geo-replication in Azure App Configuration"
+          "title": "Azure App Configuration geo-replication"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-point-time-snapshot",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-soft-delete",
           "rel": "reference",
-          "title": "Point-in-time snapshot in Azure App Configuration"
+          "title": "Azure App Configuration soft delete"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/faq",
           "rel": "reference",
-          "title": "Azure reliability documentation"
+          "title": "Azure App Configuration FAQ"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure App Configuration is billed on a fixed daily fee per Standard tier store plus per-request and per-replica charges; the Free tier has no charge but limited quota and no SLA. There is no deallocate or scale-to-zero concept: the only true cost stop is deleting the store (or letting a Free store idle), and data is lost on deletion unless exported. Cost levers are: choose Free tier for non-production, consolidate many small stores into fewer stores using key prefixes and labels, reduce request volume by caching values in the application or using the provider's local cache, and avoid unnecessary replicas. Security implications: consolidation widens the blast radius of a single store's access policies and increases reliance on per-key RBAC and private endpoints; caching moves configuration out of the service's audit and change control, so stale or tampered cached values may persist; deleting a store removes its audit history and any keys stored as Key Vault references remain but lose their configuration linkage. None of these options alone satisfies ISM change-management or logging controls; they must be paired with export, monitoring and access review.",
+      "summary": "Azure App Configuration is billed per store (a daily fee per Standard tier store) plus per-request charges for reads and writes; the Free tier store is free with a request quota. There is no compute to deallocate or scale down: cost control means deleting unused stores, consolidating many small stores into fewer, using the Free tier for non-production, and reducing request volume through caching and longer client refresh intervals. Security implications: deleting a store destroys its configuration and any keys/feature flags, so export and back up first; the Free tier lacks SLA, geo-replication and private endpoint support, so it is unsuitable for protected workloads; caching configuration in the app reduces calls to the service but moves sensitive values into local memory, so protect the cache accordingly.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
@@ -1134,19 +1225,14 @@
           "title": "Azure App Configuration FAQ (pricing tiers and limits)"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-enable-rbac",
+          "href": "https://azure.microsoft.com/en-us/pricing/details/app-configuration/",
           "rel": "reference",
-          "title": "Authorise access to Azure App Configuration using Microsoft Entra ID"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
-          "rel": "reference",
-          "title": "Best practices for Azure App Configuration"
+          "title": "Azure App Configuration pricing"
         }
       ]
     },
     "performance": {
-      "summary": "Azure App Configuration performance tuning centres on reducing request volume and latency rather than scaling a throughput dial. Options: use the Standard tier (Free tier has strict daily request and storage quotas and no SLA); enable the built-in client-side caching in the App Configuration provider libraries (key-value and feature-flag refresh intervals, cache expiration, replica discovery) so applications read from memory instead of per-request; use geo-replication (replicas) to serve reads from a region near the workload and to fail over; use snapshots to serve immutable, versioned key-value sets with a single request; batch key-value retrieval with key/label filters and wildcards instead of many single-key calls; use Event Grid change notifications to refresh on change rather than polling; and use managed identity plus Private Endpoint to avoid token and network overhead. Security implications: longer cache and refresh intervals widen the window in which a revoked or changed setting (including feature flags used as kill switches) is not honoured, so keep security-relevant flags short-lived; replicas and snapshots multiply the copies of configuration data, so each replica endpoint must be covered by private endpoints, firewall rules and RBAC, and snapshot immutability can preserve secrets past rotation; caching in memory moves sensitive values into application memory and dumps. App Configuration has no provisioned throughput or scale-unit control, so capacity cannot be reserved; the service is not a high-frequency secret store, and secrets should remain in Key Vault with references. These are documented capabilities only; no live deployment is asserted.",
+      "summary": "Azure App Configuration is a low-volume configuration store, so performance tuning is mostly about reducing request volume and latency rather than scaling compute. Options: (1) use the Standard tier, since the Free tier has tight daily request and storage quotas; (2) enable the replica feature to create read replicas in other regions so reads are served locally and latency drops; (3) use the provider libraries' caching (e.g. .NET provider refresh interval, or a local cache) so apps do not poll on every request; (4) use key-value snapshots and labels to reduce payload size and filter reads; (5) batch reads with key filters and wildcards instead of many single-key calls; (6) use Event Grid change notifications to push refresh rather than polling; (7) use private endpoints and co-locate clients in the same region to cut network latency. Security implications: replicas multiply the endpoints that must be governed by private endpoints, firewall rules and RBAC; caching extends the window in which a revoked or rotated secret remains in use, so cache TTLs should be short and key rotation coordinated; snapshots and labels can expose configuration if RBAC is too broad; Event Grid subscriptions need their own access control; and private endpoints require DNS and network changes that must be validated. App Configuration does not offer a throughput or scale-unit setting, so there is no capacity knob to tune.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/overview",
@@ -1159,24 +1245,9 @@
           "title": "Geo-replication"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-snapshots",
-          "rel": "reference",
-          "title": "Snapshots"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/howto-best-practices",
           "rel": "reference",
           "title": "Best practices"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-key-value",
-          "rel": "reference",
-          "title": "Keys and values / batch retrieval"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-app-configuration-event",
-          "rel": "reference",
-          "title": "Event Grid change notifications"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-private-endpoint",

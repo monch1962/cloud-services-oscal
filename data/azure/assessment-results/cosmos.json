@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:32:00Z",
+    "generated": "2026-12-09T11:39:59Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "626679d0-25ca-47c4-98a0-7e87bdaa35ec",
       "status": "not-supported",
-      "statement": "Azure Cosmos DB does not offer a gateway through which its own traffic can be decrypted and inspected. Clients connect directly to the account endpoint over TLS, and the service terminates TLS at its front end; there is no documented option to hand the plaintext session to a customer-controlled inspection device. Azure Firewall's TLS inspection works by acting as a man-in-the-middle for outbound HTTP/S, which requires the client to trust a firewall-issued certificate and the protocol to be one the firewall can parse. Cosmos DB SDKs pin and validate the service certificate and use a non-HTTP protocol, so inserting a TLS-inspecting proxy in the path is not a supported configuration and will break connectivity. The realistic compensating position is to rely on private endpoints and network isolation so the traffic never crosses an untrusted boundary, and to use diagnostic logs for visibility, rather than claiming decryption and inspection of the database session.",
+      "statement": "Cosmos DB requires TLS on all connections and does not permit plaintext access, but it offers no mechanism for a gateway to decrypt and inspect that traffic. Azure Firewall's TLS inspection feature does not support Cosmos DB: the service uses mutual TLS with client certificates for data-plane authentication, and the firewall cannot present a trusted certificate to the client or re-originate the client certificate, so the connection fails or is passed through uninspected. There is no documented Cosmos DB setting to hand TLS termination to an inspecting proxy. The only practical inspection point is inside the client application or an application-level proxy the customer builds, which is outside the service. This control cannot be met by Cosmos DB's own capabilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Secure access to data in Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection-configuration",
           "rel": "reference",
-          "title": "Azure Firewall TLS inspection concepts"
+          "title": "Azure Firewall TLS inspection configuration and limitations",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,22 +46,25 @@
       "control-id": "ism-0348",
       "uuid": "f0310d5e-8efa-4939-82da-8f44a97e3248",
       "status": "partial",
-      "statement": "Cosmos DB gives you no media to sanitise: data lives on Microsoft-managed storage, and the platform handles physical media destruction under its own certified processes, which you inherit rather than perform. What you can do natively is control logical destruction and evidence it. Deleting a container or database removes the data, and the account's diagnostic settings can route control-plane and data-plane logs to a Log Analytics workspace, a storage account or an event hub, so deletions are recorded and can be alerted on. Continuous backup with point-in-time restore keeps deleted items recoverable for the retention window, which is a recovery control rather than a sanitisation one. The gap is that no Cosmos DB feature produces a per-record certificate of destruction, and the sanitisation procedure itself, including who authorises deletion and how logs are reviewed, remains a customer process. Treat the service as supporting the procedure, not satisfying it.",
+      "statement": "Cosmos DB gives you several documented mechanisms that bear on sanitisation, but none of them is a sanitisation process in itself. Account-level and container-level soft delete with purge protection (continuous backup accounts) keeps deleted items recoverable for the retention window, so deletion is reversible and auditable rather than destructive. Customer-managed keys in Azure Key Vault let you revoke or delete the key, which renders the encrypted data unreadable (cryptographic erasure) without any media handling. Immutability policies on containers prevent modification or deletion of records for a defined period, which supports retention but works against sanitisation until it expires. Deletion activity can be recorded by sending control-plane and data-plane logs to a Log Analytics workspace via diagnostic settings, and by querying the Azure Activity Log for account, database and container deletions. What is missing is a documented sanitisation procedure and evidence that media was sanitised: Cosmos DB is a managed, replicated, multi-tenant service, so you cannot observe or attest to physical media sanitisation, and the provider's own media handling is covered by their compliance attestations, not by anything you configure. Treat these as supporting evidence for a procedure you write and maintain.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/continuous-backup-restore-introduction",
           "rel": "reference",
-          "title": "Continuous backup with point-in-time restore"
+          "title": "Continuous backup with point in time restore",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Azure Cosmos DB",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-resource-logs",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB data by using diagnostic settings"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-ism-restrcited-australia",
-          "rel": "reference",
-          "title": "Microsoft compliance offering: ACSC ISM"
+          "title": "Monitor Azure Cosmos DB data by using diagnostic settings",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,22 +75,31 @@
       "control-id": "ism-0400",
       "uuid": "1c2e8a3b-c41e-49fe-a637-9536deb863ba",
       "status": "partial",
-      "statement": "Cosmos DB has no environment concept of its own: an account is just an account, and nothing in the service distinguishes a test account from a production one. Segregation is therefore built from Azure's surrounding constructs. Separate subscriptions give the strongest boundary, since accounts, keys, role assignments, networking and Azure Policy scope all follow the subscription; management groups let you apply policy and access at scale but do not themselves separate data planes. Resource groups separate lifecycle and RBAC scope but share the subscription's limits and any subscription-level role assignment. Separate virtual networks with private endpoints, combined with public network access disabled, keep data-plane traffic apart. The limits: a principal with subscription Owner or a Cosmos DB account key can reach every account in that subscription regardless of resource group or network, and cross-subscription access is only as good as the identity and policy design above it. The service supports the building blocks; the segregation itself is a customer architecture decision that must be verified in deployment.",
+      "statement": "Cosmos DB has no environment concept of its own: an account is just an account, and nothing in the service distinguishes a test account from a production one. Segregation is therefore built from Azure's surrounding constructs. Separate subscriptions give the strongest boundary, since accounts, keys, role assignments, networking and quotas all sit inside the subscription and can be governed by distinct management group policy. Resource groups alone are a naming and RBAC convenience, not a security boundary: a principal with rights at subscription scope reaches every group, and data-plane keys travel with the account regardless of grouping. Virtual network integration (private endpoints, service endpoints, firewall rules) can keep a test network from reaching a production account, but only if the account's public network access is disabled and the rules are maintained. Managed identities scope credential use per environment, yet a single account can still be written to by any identity granted a data-plane role. The service supports the building blocks; the isolation itself is a customer design and must be verified, not assumed.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Resource organisation design area"
+          "title": "Configure IP firewall for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Cosmos DB"
+          "title": "Configure Azure Private Link for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/resource-model",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Cosmos DB resource model"
+          "title": "Azure Cosmos DB role-based access control",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
+          "rel": "reference",
+          "title": "Azure management groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,22 +110,19 @@
       "control-id": "ism-0430",
       "uuid": "9a6f504f-02cb-460a-b31b-5ea979cf642e",
       "status": "partial",
-      "statement": "Cosmos DB offers several documented ways to cut off access, but none of them is a per-user revocation mechanism. Disabling public network access, or restricting the account to selected virtual networks and private endpoints, blocks all data-plane traffic from outside the permitted networks and can be reversed quickly, but it is account-wide and does not distinguish one user from another. Regenerating the primary and secondary keys invalidates every client using key-based auth at once, which is effective but disruptive and cannot be scoped. Azure Policy deny effects can prevent new or modified resources but do not remove existing access. Removing a user's data-plane role assignment through the account's identity and access management, or removing their Microsoft Entra ID sign-in, is the closest thing to a per-user removal, and Entra ID revocation is not instantaneous for already-issued tokens. The service itself has no notion of a user's legitimate requirement ending, so the trigger and the joiner-mover-leaver process must be built by the customer.",
+      "statement": "Cosmos DB has no per-user access model to suspend. Data-plane access is granted through Entra ID role assignments (data plane RBAC) or through account keys, and control-plane access through Azure RBAC. Removing a user's legitimate access is done by deleting their Cosmos DB data-plane role assignments and Azure RBAC assignments, which take effect promptly, or by disabling the Entra ID account. Account keys are shared secrets with no identity attached, so they cannot be scoped to a user; rotating or regenerating a key removes access for everyone holding it, not for one person. Disabling public network access, firewall rules and Private Endpoint restrictions are network-level controls that cut off all clients rather than a named user, and Azure Policy deny effects only block new or changed resources, not existing access. The service therefore supports same-day removal, but the identity-to-access mapping and the process for identifying who holds which key remain customer responsibilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-security",
           "rel": "reference",
-          "title": "Security baseline for Azure Cosmos DB"
+          "title": "Security baseline for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
           "rel": "reference",
-          "title": "Configure Azure Private Link for Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
-          "rel": "reference",
-          "title": "Role-based access control in Azure Cosmos DB"
+          "title": "Configure role-based access control with Microsoft Entra ID for your Azure Cosmos DB account",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -122,17 +133,18 @@
       "control-id": "ism-0445",
       "uuid": "77c926fc-af26-40e9-886f-b07b1ccc8bd2",
       "status": "partial",
-      "statement": "Cosmos DB's own control plane is governed by Azure RBAC, and the provider defines service-specific roles alongside the generic Owner, Contributor and Reader: the Cosmos DB Account Reader role (read-only visibility of account metadata and keys-related properties), the Cosmos DB Operator role (manage accounts, databases and containers but not data access), and the data-plane roles Cosmos DB Built-in Data Reader and Cosmos DB Built-in Data Contributor, which are assigned through the account's own role definitions rather than subscription RBAC. Microsoft Entra ID can hold separate privileged and unprivileged identities, and Privileged Identity Management can make role activation time-bound and approval-gated. However, nothing in Cosmos DB or Azure RBAC forces a person to hold a distinct account for privileged work; the same Entra ID identity can be granted both Contributor at subscription scope and ordinary day-to-day access. Separation depends on the customer's identity governance, conditional access policy and joiner-mover-leaver process, so the service supports the control but does not enforce it.",
+      "statement": "Cosmos DB has no account model of its own. Human identities reach the control plane through Microsoft Entra ID, so a dedicated privileged account is achievable only if the organisation provisions separate Entra identities and assigns the Cosmos DB roles to those identities rather than to day-to-day accounts. The service-specific roles that matter here are the Cosmos DB Account Reader, DocumentDB Account Contributor, Cosmos DB Operator and the data-plane roles (Cosmos DB Built-in Data Reader and Cosmos DB Built-in Data Contributor), plus Owner, Contributor and Reader inherited from the subscription. Nothing in Cosmos DB enforces that a privileged identity is used solely for privileged duties; that separation is a directory governance decision. Assigning Owner or Contributor at subscription scope also grants control over every other resource in the subscription, which is broader than any Cosmos DB duty requires.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Cosmos DB role-based access control"
+          "title": "Azure Cosmos DB role-based access control",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -143,12 +155,19 @@
       "control-id": "ism-1030",
       "uuid": "86816558-e65f-4eff-998a-1d1159e90d73",
       "status": "not-applicable",
-      "statement": "This control concerns a network intrusion detection or prevention system placed inside the outermost firewall for gateways, inspecting traffic against firewall rules. Cosmos DB is a managed PaaS data service: customers do not operate a gateway with a firewall ruleset in front of it, and there is no customer-visible traffic path on which a NIDS or NIPS could be inserted. Cosmos DB's own network controls (IP firewall, service endpoints, private endpoints, and network security perimeter) restrict which networks may reach the account, but they are access controls, not an intrusion detection or prevention system generating alerts against a firewall ruleset. Microsoft does not offer a NIDS/NIPS inspection point for Cosmos DB traffic, and the service does not produce that class of alert. The requirement's subject matter does not exist in this service; network-level intrusion detection would have to be addressed at the customer's own gateway or egress infrastructure, which is outside Cosmos DB's scope.",
+      "statement": "Cosmos DB is a managed database service, not a network gateway, and it does not host or front a firewall ruleset for other traffic. There is no network segment inside a perimeter firewall where a network intrusion detection or prevention system would sit for Cosmos DB traffic. The service does offer network-level controls of its own — IP firewall rules, service tags, private endpoints and virtual network integration, and a documented option to restrict access to the Azure platform — but these are access controls, not an inline NIDS/NIPS generating alerts against firewall rule violations. If an organisation needs NIDS/NIPS coverage for traffic to its own gateways, that is delivered by Azure Firewall with IDPS, Network Watcher/NSG flow logs, or a third-party NVA in the customer's virtual network, not by Cosmos DB.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Configure IP firewall rules for Azure Cosmos DB"
+          "title": "Configure IP firewall rules for Azure Cosmos DB",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/idps-protection-overview",
+          "rel": "reference",
+          "title": "Azure Firewall IDPS",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -159,17 +178,19 @@
       "control-id": "ism-1139",
       "uuid": "73e1ebbb-6ffb-4580-a610-f5499c42f53a",
       "status": "partial",
-      "statement": "Cosmos DB accounts expose a minimum inbound TLS version setting, which can be raised to TLS 1.2; Microsoft documents TLS 1.2 as the minimum supported version for the service and does not offer a TLS 1.3 option for account endpoints. Because the ISM expects the newest TLS version available, and the service's ceiling is 1.2, the control cannot be fully satisfied by configuration alone. The organisation should record a documented risk acceptance or exception for TLS 1.2 as the highest version the service supports, and confirm that clients and SDKs negotiate 1.2 rather than falling back. Note also that some data-plane paths, such as certain SDK and gateway connections, are governed by the same endpoint setting, so verifying the effective negotiated version per client is part of the assessment.",
+      "statement": "Cosmos DB accounts expose a minimum TLS version setting, and Microsoft documents TLS 1.2 as the minimum supported for the SQL, MongoDB, Cassandra, Gremlin and Table APIs; TLS 1.3 is not offered as a selectable minimum for Cosmos DB data-plane endpoints. Because the newest TLS version available is 1.2, an organisation that requires the latest version cannot fully satisfy this control through Cosmos DB configuration alone. You can set the minimum to TLS 1.2 to prevent downgrade to older versions, and Microsoft states that older versions are being retired. The residual gap is that TLS 1.3 is not configurable, so the control is only partly supported and should be recorded as a known limitation with a risk acceptance or a compensating control such as restricting clients to modern stacks.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/self-service-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Azure Cosmos DB portal settings reference"
+          "title": "Secure access to data in Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/tls-support",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/sql/tls-support",
           "rel": "reference",
-          "title": "TLS support in Azure Cosmos DB"
+          "title": "TLS support in Cosmos DB",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -180,17 +201,19 @@
       "control-id": "ism-1175",
       "uuid": "907c4d5c-546c-48b9-83b9-58c4a157321c",
       "status": "partial",
-      "statement": "Cosmos DB does not authenticate privileged users with a separate account type and cannot itself stop an administrator from browsing the web. What it can do is remove the need for privileged users to reach it over the internet: with public network access disabled and a private endpoint in place, data-plane access requires network proximity to the private IP, so a privileged operator on a segregated management host can administer the account without any internet path to the database. Control-plane (ARM) access cannot be network-restricted this way, so blocking privileged identities from the internet depends on Entra ID Conditional Access (named locations, compliant/private-access devices) and on routing management hosts' egress through Azure Firewall with FQDN rules. Those are separate services; Cosmos DB contributes the private-only data path and nothing more.",
+      "statement": "Cosmos DB does not authenticate privileged users directly and cannot itself stop an administrator from browsing the web; it relies on Entra ID, where Conditional Access can block or restrict access for privileged accounts, including requiring compliant or private-network locations. Within the service, disabling local (key-based) authentication with disableLocalAuth and using Entra ID data-plane RBAC removes standing shared secrets, and private-endpoint-only access means privileged data-plane calls must originate from inside the VNet. The internet, email and web-service restriction itself is a tenant and endpoint control, not a Cosmos DB capability, so the service contributes only the network and identity constraints around its own access paths.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Disable public access with private endpoints"
+          "title": "Private endpoint access for Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
           "rel": "reference",
-          "title": "Entra ID Conditional Access"
+          "title": "Configure RBAC with Entra ID for Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -201,17 +224,19 @@
       "control-id": "ism-1255",
       "uuid": "70eb9435-0f54-46ed-802f-f08dcf9bad0e",
       "status": "partial",
-      "statement": "Cosmos DB supports Microsoft Entra ID authentication for both the data plane and control plane, and its native role-based access control (data plane RBAC) lets you define custom role definitions scoped to a database or container, granting only specific actions such as read, create, replace or delete items, or execute on stored procedures. Built-in role definitions cover common patterns (owner, reader, contributor). This gives duty-based restriction of who can read, insert, modify and remove data. However, several mechanisms named in the control are absent: there is no row-level security, no column-level security, no database views and no Dynamic Data Masking in Cosmos DB. Item-level restriction must be enforced in application code or via a stored procedure/partition-key design, not by the database engine. Legacy account keys and resource tokens also bypass RBAC entirely unless disabled, so the control depends on those being turned off.",
+      "statement": "Cosmos DB has no database users in the SQL-Server sense and no row-level security, column-level security, views or Dynamic Data Masking. Access is controlled at the account, database and container level through Microsoft Entra ID (or local keys), with built-in data-plane roles (owner, contributor, reader) and custom role definitions that can be scoped to specific containers and restricted to individual data actions such as read, create, replace, delete or execute stored procedures. That gives duty-based separation at container granularity, and the account keys can be disabled so all access is identity-based. It does not give per-row or per-column restriction: any principal with read on a container reads every item and every property in it. Restricting individual fields or rows must be done in the application or by splitting data across containers.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-connect-role-based-access-control",
+          "rel": "reference",
+          "title": "Configure role-based access control with Microsoft Entra ID",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Role-based access control in Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/security-identity-model",
-          "rel": "reference",
-          "title": "Security identity model for Azure Cosmos DB"
+          "title": "Role-based access control in Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -222,17 +247,18 @@
       "control-id": "ism-1263",
       "uuid": "f9dc6152-b339-4f35-a56b-7984eb282cd1",
       "status": "partial",
-      "statement": "Cosmos DB is a managed platform service, so there is no server operating system or application instance for a customer to administer with a per-server account; the closest analogue is the database account, whose administration is performed through Azure RBAC role assignments and, for data-plane operations, through the account's native role definitions. Microsoft Entra ID can issue distinct identities per account and per team, and Cosmos DB data-plane roles can be scoped to a single account, which supports keeping administrative identities unique to each database account. The service does not, however, create or require a dedicated administrative identity per account, and subscription-scope assignments such as Contributor or Cosmos DB Operator apply across every account in the subscription. Achieving unique per-application privileged accounts is therefore a matter of how the customer structures role assignments and identity lifecycle, not a capability the service enforces.",
+      "statement": "Cosmos DB is a managed platform service, so there are no server applications or server operating systems to administer in the traditional sense; the closest analogue is a database account and its data-plane access. The provider does define distinct roles that can be bound to distinct identities per account: Cosmos DB Account Reader for metadata, DocumentDB Account Contributor and Cosmos DB Operator for account management, and the Cosmos DB Built-in Data Reader and Data Contributor roles for data access, the latter assignable at account, database or container scope. Using these to give each account or application its own dedicated administrative identity is supported. The service does not itself require or enforce uniqueness of privileged accounts across accounts; that depends on how role assignments are made in Entra ID and on avoiding broad subscription-scope assignments.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
-          "rel": "reference",
-          "title": "Configure role-based access control for Azure Cosmos DB"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Cosmos DB role-based access control"
+          "title": "Azure Cosmos DB role-based access control",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/security-identity-model",
+          "rel": "reference",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -243,17 +269,19 @@
       "control-id": "ism-1268",
       "uuid": "a92e65ba-31d8-4355-9fd1-54f60ce9e962",
       "status": "partial",
-      "statement": "Need-to-know can be approximated in Cosmos DB through least-privilege data plane role definitions scoped to a single database or container, combined with Entra ID group-based assignment and disabling key-based access so every request carries an identity. Separate databases or accounts can isolate data sets. However, the specific mechanisms the control names are largely unavailable: there are no database views, no row-level or column-level security, and no native data tokenisation or masking. Always Encrypted is not offered for Cosmos DB; the client-side encryption feature encrypts individual properties with customer-managed keys held in Key Vault, which can protect sensitive fields from operators but is not a tokenisation or masking service and requires application changes. Field-level restriction therefore relies on application logic or on splitting sensitive data into separate containers with separate role assignments.",
+      "statement": "Minimum privilege is supported: custom Cosmos DB data-plane role definitions can be scoped to a database or container and limited to named data actions, and control-plane access is governed by Azure RBAC. Need-to-know beyond container scope is not natively enforceable. There are no database views, no row-level security and no Dynamic Data Masking in Cosmos DB, and no Always Encrypted equivalent: data is encrypted at rest with service-managed or customer-managed keys, but the service decrypts it for any authorised reader, so field-level confidentiality cannot be enforced by the database. Tokenisation or field-level encryption must be implemented in the client application before writing items. Separating data into distinct containers or accounts is the only native way to narrow what a principal can see.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-always-encrypted",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-encryption-at-rest",
           "rel": "reference",
-          "title": "Client-side encryption in Azure Cosmos DB"
+          "title": "Encryption at rest in Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Role-based access control in Azure Cosmos DB"
+          "title": "Role-based access control in Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -264,17 +292,19 @@
       "control-id": "ism-1273",
       "uuid": "403ec508-cb86-49a1-ae6c-c0df53afb4fe",
       "status": "not-supported",
-      "statement": "Cosmos DB has no environment concept of its own: there is no development, test, staging or production tier inside the service, and no built-in segregation between them. Segregation is achieved entirely through Azure constructs the customer arranges: separate subscriptions or management groups per environment, separate resource groups, separate Cosmos DB accounts, separate virtual networks with private endpoints and firewall rules, and separate Entra ID identities and role assignments per environment. Because the service itself does not enforce or model environment separation, and the control asks for segregation of database servers by environment, the service cannot be said to support the control directly; it is a customer architecture decision built on general Azure isolation primitives rather than a Cosmos DB capability.",
+      "statement": "Cosmos DB has no concept of a database server, so the control's named mechanism (separate servers per environment) does not exist. Environment segregation is achievable only through Azure constructs around the account: separate subscriptions or management groups per environment, separate resource groups, separate Cosmos DB accounts with independent keys and identity assignments, separate virtual networks with private endpoints and firewall rules, and distinct Entra identities and role assignments per environment. Microsoft documents these as customer design choices, not as a service feature, and nothing in the service prevents a single account from hosting production and non-production containers side by side. Because the segregation depends entirely on how the organisation structures subscriptions, networks and identities, the service itself cannot be said to satisfy the control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org",
           "rel": "reference",
-          "title": "Resource organisation and environment separation in Azure"
+          "title": "Resource organisation and subscription design",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Cosmos DB"
+          "title": "Configure private endpoints for Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -285,12 +315,13 @@
       "control-id": "ism-1369",
       "uuid": "44b9cc92-0945-4e17-9e9b-67fc13fb36c7",
       "status": "partial",
-      "statement": "Microsoft documents the cipher suites used for TLS connections to Cosmos DB endpoints, and these include AES-GCM suites negotiated as part of the standard TLS handshake. The service does not provide a customer-facing control to restrict the account to AES-GCM suites only; suite selection is determined by the platform's TLS configuration and by what the client offers. So the service can support AES-GCM in practice, but the organisation cannot enforce it at the account level and must rely on documented platform behaviour plus client-side cipher suite restriction. Where a client or intermediary negotiates a non-GCM suite, the service will not prevent it. This makes the control only partly addressable through Cosmos DB configuration, and evidence should come from client TLS policy and from Microsoft's published cipher suite documentation.",
+      "statement": "Cosmos DB terminates TLS on Microsoft-managed front-end infrastructure, and the cipher suites negotiated are chosen by that infrastructure rather than by any account-level setting. Microsoft documents that its front ends prefer AEAD suites including AES-GCM variants, but there is no Cosmos DB configuration that pins the cipher suite list or excludes non-GCM suites for a given account. You therefore cannot demonstrate through service configuration that AES-GCM is always used; you can only rely on Microsoft's platform defaults and any published cipher suite documentation. This is a genuine gap for a strict reading of the control. Compensating measures are limited to keeping clients on modern TLS stacks and monitoring Microsoft's service updates; if the requirement is absolute, it must be raised with Microsoft or accepted as a residual risk.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/tls-support",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/sql/tls-support",
           "rel": "reference",
-          "title": "TLS support in Azure Cosmos DB"
+          "title": "TLS support in Cosmos DB",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -301,22 +332,19 @@
       "control-id": "ism-1385",
       "uuid": "f5e979d9-a0b7-4fef-b619-513d377ec08c",
       "status": "partial",
-      "statement": "Cosmos DB has no administrative plane of its own to segregate: there is no host, no SSH/RDP, and no database-level superuser session. Administrative actions are Azure Resource Manager operations (control plane) and data-plane operations authorised by Entra ID RBAC or account keys. Segregation is therefore achieved around the service: disable public network access and reach the account only via a private endpoint from a dedicated management subnet; restrict control-plane access with Entra ID Conditional Access and PIM rather than network location, since ARM is always internet-facing; and use Azure Bastion to reach any jump host or build agent that runs management tooling, so those hosts have no public IP and no inbound RDP/SSH. Cosmos DB cannot itself enforce that administrators only connect from a segregated zone — a principal with valid Entra ID credentials and the right role can call the ARM or data plane from anywhere unless Conditional Access or a private-endpoint-only data plane blocks it.",
+      "statement": "Cosmos DB has no administrative plane of its own that can be placed in a segregated management network: control-plane operations go to the Azure Resource Manager endpoint over the internet and are governed by Entra ID, RBAC and Conditional Access rather than by network placement. Data-plane administration (creating databases, changing throughput, reading keys) can be confined to a private endpoint with public network access disabled, and Azure Bastion can be used to reach jump hosts in a management subnet from which those operations are performed, so no operator needs a public RDP or SSH path. What Cosmos DB cannot do is force administrative actions through that path, because ARM remains internet-reachable by design; restricting it requires tenant-level Conditional Access named locations or a customer-built proxy, which is outside the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
-          "rel": "reference",
-          "title": "Private endpoint access for Cosmos DB"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Cosmos DB RBAC"
+          "title": "Azure Cosmos DB RBAC",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -327,12 +355,13 @@
       "control-id": "ism-1416",
       "uuid": "4401ba52-10cf-4bc6-8565-27dc4eed2df5",
       "status": "not-applicable",
-      "statement": "Cosmos DB is a managed platform service; customers are not given workstations or servers to run a host firewall on, and the service exposes no operating system on which a software firewall could be installed. The equivalent filtering for the database is done at the network layer around it — NSG rules on the client and private-endpoint subnets, Azure Firewall policy for egress, and the account's own IP and virtual network rules — not by a software firewall on a Cosmos DB host. The control's subject matter (a software firewall on customer-managed workstations and servers) does not exist inside this service; it applies to the client hosts and jump hosts that connect to it, which are assessed separately.",
+      "statement": "This control concerns host-based firewalls on workstations and servers. Cosmos DB is a managed platform service: customers are not given an operating system, cannot install agents or host firewall rules, and have no server to protect. The equivalent restriction of inbound and outbound connections is expressed at the network layer through private endpoints, public network access settings, IP firewall rules and NSGs on the client subnets, which are assessed under the segmentation control. Any host firewall obligation falls on the customer's own workstations and jump hosts, not on this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-manage-database-account-firewall",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Cosmos DB firewall and network rules"
+          "title": "Cosmos DB IP firewall rules",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -343,27 +372,25 @@
       "control-id": "ism-1431",
       "uuid": "f92eb470-39e0-49c8-95bb-ca38e2f9501b",
       "status": "partial",
-      "statement": "Cosmos DB itself is a managed, multi-tenant data plane with no customer-facing ingress you can throttle at the service boundary; the throttling levers sit in front of it. Documented options: Azure API Management policies (rate-limit, rate-limit-by-key, quota) on any API that fronts Cosmos DB; Azure Front Door rate limiting and WAF rules; Application Gateway WAF; and for the data plane, Cosmos DB's own provisioned throughput or autoscale RU/s ceilings, which cap how much work a client can push and return 429s rather than degrading the backend. Server-side capacity is Microsoft-managed and not customer-configurable. Cost exposure from a flood is mainly RU consumption on provisioned or autoscale accounts plus egress and any front-door/APIM request charges; autoscale has a maximum RU/s you set, which bounds spend. Availability monitoring is via Azure Monitor metrics, alerts and activity logs, but thresholds and notification routing are customer-configured. Microsoft does not offer per-customer contractual DoS capacity figures, pre-agreed shutdown thresholds, or pre-approved action lists; those must be negotiated through your account team and captured in the shared responsibility agreement. Upstream scrubbing is Microsoft's, not something you can arrange directly.",
+      "statement": "Cosmos DB itself is a managed, multi-tenant data plane that Microsoft operates; the customer cannot see or negotiate its raw capacity, and Microsoft does not publish per-account DoS capacity figures. What the platform does document is the set of levers that bound the impact of a flood of requests: per-container and per-database throughput limits (provisioned RU/s or autoscale max RU/s), server-side rate limiting that returns 429 with a retry-after hint once those limits are reached, partition-key based distribution, and the option to front the account with Azure Front Door, API Management or Application Gateway for WAF and rate limiting. Cost exposure is documented in the sense that consumption is capped by the throughput ceiling and by autoscale maximums, and Azure DDoS Protection is included at no extra charge for virtual networks, but Microsoft does not provide DoS-specific cost modelling for Cosmos DB. Availability alerting is customer-configured (Azure Monitor metrics, activity log, service health), not a provider notification service for DoS events. Thresholds for disabling functionality and pre-approved response actions are customer decisions that must be written into the shared-responsibility agreement; upstream traffic scrubbing is a Microsoft edge and Azure DDoS Protection arrangement, not something exposed per Cosmos DB account. Treat this as a discussion item to close with Microsoft under the shared-responsibility model rather than a control the service satisfies.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/api-management/rate-limit-policy",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/troubleshoot-request-rate-too-large",
           "rel": "reference",
-          "title": "Azure API Management rate-limit policy"
+          "title": "Troubleshoot 429 Too Many Requests",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-autoscale",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/request-units",
           "rel": "reference",
-          "title": "Configure autoscale throughput in Azure Cosmos DB"
+          "title": "Request units in Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-cosmos-db",
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/standard-premium/concept-rate-limit",
-          "rel": "reference",
-          "title": "Front Door rate limiting"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -374,22 +401,25 @@
       "control-id": "ism-1436",
       "uuid": "9f6d0f1b-08f7-4145-a4b0-f9d1e8a50810",
       "status": "partial",
-      "statement": "Cosmos DB does not provide network or resource isolation between workloads inside one account: all containers in an account share the account's throughput, endpoints and firewall, so a flood aimed at one container can consume RU/s that other containers need. Segregation is achievable by design rather than by a service control. Documented options: separate Cosmos DB accounts (or at minimum separate databases with dedicated throughput) for critical versus internet-facing workloads; separate virtual networks and private endpoints per account; per-account firewall and network security group rules; and distinct front-door or API Management instances so a targeted public endpoint does not share an ingress path with the critical service. Partition-level isolation is not customer-controllable. Whether this satisfies the control depends on how you architect the accounts and network boundaries, not on a Cosmos DB feature that segregates critical from targeted services automatically.",
+      "statement": "Cosmos DB accounts are logically isolated resources with their own endpoints, keys and throughput, and the service supports network-level separation: firewall IP rules, virtual network service endpoints, private endpoints, and disabling public network access so an account is reachable only from a selected network. That lets a critical account be placed on a private path and kept apart from accounts serving internet-facing or higher-exposure workloads, and separate accounts also prevent one workload's request flood from consuming another's throughput. However, the underlying compute and storage are shared Microsoft infrastructure, so physical and infrastructure-level segregation is not available to the customer, and the service does not itself classify or segregate traffic by criticality. Achieving the control depends on the customer designing separate accounts, separate virtual networks or subnets, and separate fronting layers (Front Door, Application Gateway with WAF) for critical versus exposed services, and on confirming with Microsoft what isolation the platform provides beneath that.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Configure IP firewall for Azure Cosmos DB"
+          "title": "Configure IP firewall for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Cosmos DB"
+          "title": "Configure private endpoints for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-manage-database-account",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/network-security",
           "rel": "reference",
-          "title": "Manage Azure Cosmos DB accounts"
+          "title": "Network security for Azure Cosmos DB",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -400,22 +430,25 @@
       "control-id": "ism-1508",
       "uuid": "2ae797a8-99ca-46a6-804e-07ae7897aa20",
       "status": "partial",
-      "statement": "Privileged access to a Cosmos DB account is expressed through Azure RBAC roles that can change account configuration, networking, keys and replication, and through data-plane roles that can read or write all data. Azure RBAC supports custom role definitions with explicit Actions, NotActions, DataActions and NotDataActions, and assignment at management group, subscription, resource group or account scope, so privileged rights can be confined to the smallest set of accounts. Privileged Identity Management can make eligible, rather than permanent, the Owner, Contributor, Cosmos DB Account Contributor and Cosmos DB Operator assignments, with approval, justification, ticket reference, MFA at activation and a bounded activation window. Two gaps remain: PIM does not govern Cosmos DB data-plane role assignments, and account keys grant full data access outside RBAC entirely, so key rotation and restricted key access must be handled separately. The controls exist; whether privileged access is actually minimal depends on assignment design and key custody.",
+      "statement": "Privileged access to a Cosmos DB account can be narrowed in several documented ways. Management-plane privilege is granted through Azure RBAC roles scoped as tightly as a single account, and custom role definitions can be written to allow only specific control-plane operations (for example read account properties but not delete or regenerate keys). Data-plane privilege is granted through Cosmos DB's native RBAC with custom role definitions that list only the permitted data actions, scoped to account, database or container. Key-based access is the main risk: account keys and connection strings confer full data-plane rights and are not constrained by RBAC, so the documented option is to set the account to Entra-only authentication (disable local auth) and to control key regeneration through the Contributor-level roles. The service supplies the mechanisms but does not itself decide who is privileged; role design, separation of duties and review remain customer responsibilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-security",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/disable-local-auth",
           "rel": "reference",
-          "title": "Azure Cosmos DB security baseline"
+          "title": "Disable key-based (local) authentication",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
+          "rel": "reference",
+          "title": "Configure RBAC for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
-          "rel": "reference",
-          "title": "Configure PIM"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -425,18 +458,26 @@
     {
       "control-id": "ism-1509",
       "uuid": "0c845e54-c02e-49cb-8119-64a9c6f604ff",
-      "status": "implemented",
-      "statement": "Privileged operations on a Cosmos DB account are recorded in the Azure Activity Log as control-plane events (account creation, key regeneration, firewall and private endpoint changes, role assignment changes, failover, throughput changes) and can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting. Data-plane privileged activity — SQL role definition and role assignment changes, and data access itself — is captured in the Cosmos DB data-plane diagnostic logs, which must be enabled explicitly and sent to the same central destination. Entra ID sign-in and audit logs for the identities holding those roles are collected separately through Entra ID diagnostic settings. Centralisation is therefore achievable natively, but it depends on the customer enabling each diagnostic setting and forwarding to a workspace that is not writable by the operators being monitored; the service does not centralise anything by default.",
+      "status": "partial",
+      "statement": "Cosmos DB emits control-plane privileged activity to the Azure Activity Log automatically, including account creation, key regeneration, firewall and private endpoint changes, and role assignment changes, and these can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting. Data-plane privileged operations are not covered by default: key-based requests carry no identity, so they cannot be attributed to a person. To log privileged data-plane events the account must have diagnostic settings sending the DataPlaneRequests, QueryRuntimeStatistics and ControlPlaneRequests categories to a destination, and the account should use Entra ID identities with data-plane role assignments (Cosmos DB Built-in Data Reader/Contributor) rather than keys so that each request records a principal. Centralisation is achieved by forwarding to a workspace in a central subscription, but the organisation must build that pipeline and the retention and alerting on top of it; the service does not deliver a consolidated privileged access log by itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Configure role-based access control with Microsoft Entra ID",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-azure-cosmos-db",
+          "rel": "reference",
+          "title": "Monitor Azure Cosmos DB",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-resource-logs",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB data by using diagnostic settings"
+          "title": "Monitor Azure Cosmos DB with Azure Monitor resource logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -447,17 +488,19 @@
       "control-id": "ism-1511",
       "uuid": "98f9e7fe-ba47-4809-8750-177b756b3f2b",
       "status": "partial",
-      "statement": "Cosmos DB lets you choose continuous backup at 7 or 30 days retention, or periodic backup with a configurable interval and retention, so retention can be aligned to business requirements at account creation. The constraint is that the choice is largely fixed per account and the maximum retention is 30 days, so longer business continuity requirements cannot be met natively and need export to storage or Azure Backup. Backup policy is set per account, so accounts holding more critical data can be given the longer tier. Documenting the mapping from data criticality to backup tier is a customer governance activity.",
+      "statement": "Cosmos DB lets you choose a backup mode and retention per account: continuous backup at 7 or 30 days (or a higher tier on request), or periodic backup with snapshot intervals and retention you configure, and backup policy can be set through ARM templates and Bicep so it is version-controlled. That supports aligning retention to business criticality. The service does not itself map accounts to business criticality, enforce a minimum retention, or provide backup reporting against continuity objectives; those decisions and any assurance evidence are yours. Note also that changing backup mode or reducing retention is a privileged action that can shorten the recoverable window, so retention settings should be locked down and monitored.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/configure-periodic-backup-restore",
           "rel": "reference",
-          "title": "Configure periodic backup in Azure Cosmos DB"
+          "title": "Configure periodic backup policy",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/online-backup-and-restore",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/continuous-backup-restore-policy",
           "rel": "reference",
-          "title": "Online backup and on-demand data restore in Azure Cosmos DB"
+          "title": "Configure continuous backup retention",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -468,22 +511,19 @@
       "control-id": "ism-1574",
       "uuid": "a13f6622-9e9c-4a10-b306-12a653ff7951",
       "status": "partial",
-      "statement": "Cosmos DB supports portable data movement through several documented mechanisms: the native online and offline data migration tools, the change feed for streaming changes out, and continuous or periodic backup with restore into a new account. Data can also be exported to JSON via tools such as the Azure Data Factory or the Cosmos DB migration utility, and stored in a customer-controlled storage account. Encryption at rest uses service-managed or customer-managed keys, and customer-managed keys can be revoked to render data unreadable at decommissioning. What the service does not do is put any of this into your contract. The availability of export paths, the retention period for backups, and the terms on which data is returned or deleted at service termination are commercial and contractual matters that must be negotiated and documented in the agreement with Microsoft, typically through the Microsoft Products and Services Agreement or an enterprise agreement, not configured in the portal. The technical capability is present; the contractual documentation is a customer and procurement responsibility.",
+      "statement": "Cosmos DB supports the technical side of this: data can be exported in a portable form using the built-in migration tool or the change feed, and continuous backup accounts allow point-in-time restore into a new account, which supports migration and decommissioning. However, the control requires that this be documented in contractual arrangements with the provider, and no service configuration can satisfy that. Whether the contract records your right to export data, the format, the notice period before account deletion, and the provider's obligations on return or destruction of data at decommissioning is a matter for your agreement with Microsoft and your own procurement process. The service's documented behaviour (for example, that a deleted account's data is not recoverable after the retention window, and that soft delete and purge protection govern how long deleted items persist) is useful input to that contract text, but the obligation itself sits outside the service. Note also that immutability policies can block deletion of records until they expire, which affects decommissioning timelines and should be reflected in the contract.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/change-feed-design-patterns",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/continuous-backup-restore-introduction",
           "rel": "reference",
-          "title": "Change feed in Azure Cosmos DB"
+          "title": "Continuous backup with point in time restore",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/migration-choices",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/migrate-data",
           "rel": "reference",
-          "title": "Options to migrate data to Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/periodic-backup-restore-introduction",
-          "rel": "reference",
-          "title": "Periodic backup and restore in Azure Cosmos DB"
+          "title": "Migrate data to Azure Cosmos DB",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -494,17 +534,19 @@
       "control-id": "ism-1579",
       "uuid": "fbe2f1c4-e8bc-4e54-a5f4-a3036e677a74",
       "status": "partial",
-      "statement": "Cosmos DB supports autoscale throughput, where a container or database scales between a configured maximum and a floor of one tenth of that maximum in response to demand, and serverless, which scales automatically with consumption. Provisioned throughput can also be adjusted manually or by script. These mechanisms let the provider's dynamic scaling be exercised and measured, but the ISM requirement is about discussing and verifying that scaling with the provider as part of capacity planning, which is a customer governance activity rather than a service feature. The service supplies the evidence: throughput and request-unit metrics, throttling (429) counts, and the ability to run load tests against a non-production account to confirm that autoscale responds to a genuine spike. Note that autoscale reacts to sustained load rather than instantaneous bursts, and that partition hot spots can throttle even when overall throughput is available. Testing: drive a synthetic load ramp with a tool such as Azure Load Testing, record the RU/s the account reaches and the throttling observed, and compare against the agreed capacity baseline.",
+      "statement": "Cosmos DB offers autoscale throughput on databases and containers, which scales request units between a minimum and maximum in response to demand, and serverless for bursty workloads. These are documented provider capabilities, but the service does not itself demonstrate that scaling responds to genuine demand spikes; that verification is a customer planning activity. The service exposes metrics such as normalised RU consumption, throttled requests (429s), and provisioned versus consumed throughput that can be used to evidence scaling behaviour. Testing: run a controlled load test against a non-production account with autoscale enabled, record RU consumption and throttle counts, and confirm the service scaled within the configured range and that the scaling event is visible in metrics and the activity log. Where a workload exceeds the autoscale maximum, the service throttles rather than scaling further, so the maximum must be set from measured demand.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-cosmos-db",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB"
+          "title": "Monitor Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/provision-throughput-autoscale",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/provisioned-throughput-autoscale",
           "rel": "reference",
-          "title": "Autoscale throughput in Azure Cosmos DB"
+          "title": "Autoscale throughput in Azure Cosmos DB",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -514,18 +556,26 @@
     {
       "control-id": "ism-1580",
       "uuid": "8fc768e1-08bf-4f05-bdf2-93f0dbd2790e",
-      "status": "partial",
-      "statement": "Cosmos DB offers zone redundancy, which spreads replicas of an account's data across availability zones within a region and lets reads and writes continue if a zone is lost. It is enabled at account creation (or by converting an existing account) and is available for the SQL, MongoDB, Cassandra and Gremlin APIs on provisioned and serverless throughput in supported regions; the account must also have strong consistency or bounded staleness for zone redundancy to be selectable. Automatic failover between zones is handled by the platform, so no customer-built transition logic is needed. The gap is that zone redundancy is not universal: it depends on the region pair and API, is not available for every account type, and multi-region accounts with single-write or multi-write configurations still require the customer to choose the topology. Testing: use the portal or CLI to confirm the zone-redundancy flag on the account, then run a controlled zone-failure exercise (for example, Service Fabric chaos or a simulated zone outage in a non-production account) and observe that the account remains writable and that the failover event appears in the activity log and service health.",
+      "status": "implemented",
+      "statement": "Cosmos DB supports zone redundancy at the account level: when enabled, the service keeps replicas of each partition across availability zones within a region and fails over automatically without customer intervention. For accounts using the standard (non-zone-redundant) model, the service also offers multi-region replication with automatic failover between paired or chosen regions, which covers region-level loss rather than zone-level loss. Zone redundancy must be selected at account creation for some configurations, so the design decision is made up front. Testing: verify the account's zone-redundancy setting via the control plane, then use the service's documented fault-injection capability to force a zone or region failover and observe that reads and writes continue and that the failover event appears in the activity log and service health. Note that the service's own automatic transition is what satisfies the control; the customer's test confirms it is enabled, not that a live deployment is compliant.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/high-availability",
           "rel": "reference",
-          "title": "High availability in Azure Cosmos DB"
+          "title": "High availability in Azure Cosmos DB",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/tutorial-failover-region",
+          "rel": "reference",
+          "title": "Trigger a region failover in Azure Cosmos DB",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db",
           "rel": "reference",
-          "title": "Reliability in Azure Cosmos DB"
+          "title": "Reliability in Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -535,18 +585,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "344cb2e6-f620-471e-94d5-334a4e17578d",
-      "status": "partial",
-      "statement": "Cosmos DB emits platform metrics and resource logs to Azure Monitor, including normalised request units consumed, provisioned versus consumed throughput, throttled requests, availability, replication latency, storage usage and per-partition metrics. Metric alerts, activity log alerts and log search alerts can be configured on these signals, and Azure Monitor managed Grafana or workbooks can provide near real-time dashboards. Diagnostic settings must be enabled by the customer to route logs to a Log Analytics workspace, and alert rules must be authored and maintained. The service therefore provides the telemetry and alerting primitives, but continuous real-time monitoring as an operational practice, including on-call response and review of alert coverage, is a customer responsibility. Testing: deliberately exceed the autoscale maximum or issue a burst of requests to trigger throttling, confirm the alert fires and notifies the intended recipients, and verify metric latency against the monitoring interval chosen.",
+      "status": "implemented",
+      "statement": "Cosmos DB emits platform metrics continuously to Azure Monitor, including availability, normalised RU consumption, throttled requests, replication latency, and storage usage, with no customer agent required. Azure Monitor alert rules can fire on these metrics, and activity log alerts cover control-plane events such as failovers and throughput changes. Diagnostic settings can route logs and metrics to Log Analytics for retention and querying. Testing: create alert rules against the capacity and availability metrics, then deliberately induce the condition in a test account (for example, drive RU consumption above a threshold or force a failover) and confirm the alert fires and is delivered to the configured action group. Also confirm metric retention and that alerts are reviewed by an accountable owner, since the service provides the telemetry but not the monitoring process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor metric alerts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-cosmos-db",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB"
+          "title": "Monitor Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -557,17 +609,19 @@
       "control-id": "ism-1586",
       "uuid": "b1126bb3-6e9d-48f7-8e0c-21cdf1b02a59",
       "status": "partial",
-      "statement": "Cosmos DB produces data plane and control plane logs that can be sent to a Log Analytics workspace, a storage account, or an event hub through diagnostic settings. The DataPlaneRequests category records each request with the client IP address, the account, database and collection, the operation type, the response status and the request charge, which gives a record of reads and writes against the account. ControlPlaneRequests records management operations such as account or throughput changes. What these logs do not give you is a record of bulk import or export: there is no native log of data movement through the data migration tool, the change feed, or a copy to another account, and no byte-level accounting of what left the account. To record imports and exports you need to correlate DataPlaneRequests with the client IP and user agent, and pair it with activity logs and any export pipeline you build yourself. The logging capability is native; the complete import/export record is not.",
+      "statement": "Cosmos DB does not produce a record of data imports and exports. What it does provide is control-plane and data-plane diagnostic logging through diagnostic settings: ControlPlaneRequests, DataPlaneRequests, QueryRuntimeStatistics, PartitionKeyStatistics and MongoRequests, sent to a Log Analytics workspace, storage account or event hub. DataPlaneRequests records the operation type, resource, client IP address, status code and request charge for each request, which lets a customer reconstruct read and write activity per account and per client. It does not record the volume or content of data returned, and bulk operations through the SDK are not itemised. Building an import/export record therefore requires customer-side querying and retention of these logs, plus application-level logging for data volumes. The raw telemetry is native; the transfer record is not.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-cosmos-db-reference",
           "rel": "reference",
-          "title": "Azure Cosmos DB monitoring data reference"
+          "title": "Azure Cosmos DB monitoring data reference",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-resource-logs",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB data by using diagnostic settings"
+          "title": "Monitor Azure Cosmos DB with resource logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -578,17 +632,25 @@
       "control-id": "ism-1591",
       "uuid": "ae0fb8e3-6a1d-42ec-a2f9-ece2d36d762d",
       "status": "partial",
-      "statement": "For a detected compromise, the fastest documented levers are regenerating the account keys, which immediately invalidates all key-based clients, and disabling public network access or tightening the firewall to private endpoints only, which stops external data-plane traffic. Both are reversible within minutes. The limits matter: key regeneration is all-or-nothing and does not stop a principal that authenticates with its own Microsoft Entra ID identity and holds a data-plane role assignment, so that assignment must be removed separately. Revoking a compromised Entra ID principal's sessions and tokens is handled by Microsoft Entra ID, not by Cosmos DB, and there is a propagation delay before cached tokens stop working. Azure Policy deny effects do not withdraw existing access. Detection of malicious activity is also outside the service; it depends on customer-configured logging and alerting.",
+      "statement": "When malicious activity is detected, the fastest account-wide cut-off is to disable public network access or set the firewall to deny, which blocks all data-plane traffic through the public endpoint immediately and is reversible in the portal or by API. Regenerating the primary and secondary keys invalidates every key-based client at once, but Entra ID-authenticated clients are unaffected and must be handled by removing their data-plane role assignments or revoking their tokens. Deleting a key is not supported; keys can only be regenerated, and regeneration is reversible only in the sense that new keys are issued. Azure Policy deny assignments can block control-plane changes but do not stop data-plane reads and writes. There is no single 'suspend account' switch that preserves the data and can be undone in one step, so a rapid response depends on a pre-built runbook combining network denial, key rotation and role assignment removal.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-rotate-keys",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Rotate keys in Azure Cosmos DB"
+          "title": "Configure IP firewall rules for Azure Cosmos DB",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/rotate-keys",
+          "rel": "reference",
+          "title": "Rotate keys for an Azure Cosmos DB account",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Secure access to data in Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -599,22 +661,31 @@
       "control-id": "ism-1610",
       "uuid": "3f8fb9b7-7c4d-4bc0-af99-cc60e8fad907",
       "status": "partial",
-      "statement": "Cosmos DB itself has no break-glass account construct; emergency access is assembled from Microsoft Entra ID and Azure platform features. Entra ID emergency access accounts (cloud-only, permanently assigned, excluded from Conditional Access and from PIM) can hold the control-plane roles needed to recover a Cosmos DB account, and Entra ID PIM supports time-bound emergency activation of eligible role assignments with approval and justification. Customer Lockout (deny assignments on the account's resource group) blocks Microsoft support engineers from accessing the account's data plane unless the customer grants time-limited consent, which is the documented customer-side control over provider access. Data-plane recovery also depends on keys: regenerating account keys or rotating customer-managed keys in Key Vault is the documented path when credentials are lost. What the service cannot do is document or test the procedure for you: the runbook, the scheduled test of each path, and the re-test after infrastructure change are customer obligations, so the control is only partly met by the platform.",
+      "statement": "Cosmos DB supplies the mechanisms an emergency access method would rely on, but the documented-and-tested procedure itself is a customer obligation. On the data plane, the account's primary and secondary keys are the ultimate break-glass credential: they grant full control of every database and container and cannot be scoped or expired, so they should be held offline in a sealed store and rotated after any use. Microsoft Entra ID break-glass accounts with directory roles (Cosmos DB Account Reader, DocumentDB Account Contributor) cover the control plane, and PIM can be configured so those roles are eligible rather than permanently active, with emergency activation bypassing approval and justification prompts. Customer Lockout can be enabled on the account to require explicit customer approval before Microsoft support engineers obtain data-plane access. What the service does not provide is the procedure, the test record, or any trigger tied to infrastructure change; those must be written, rehearsed and evidenced by the organisation, including verifying that key rotation and lockout approval paths still work after changes to identity configuration or account topology.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/access-secure-data",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/customer-lockout-overview",
           "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Customer Lockout for Azure Cosmos DB",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/customer-managed-keys",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-security",
           "rel": "reference",
-          "title": "Configure customer-managed keys for Azure Cosmos DB"
+          "title": "Azure Cosmos DB database security",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Secure access to data in Azure Cosmos DB",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -625,17 +696,19 @@
       "control-id": "ism-1649",
       "uuid": "818455fa-495b-4aa5-9bbe-68c0daeec754",
       "status": "partial",
-      "statement": "Just-in-time administration is achievable for the Cosmos DB management plane using Privileged Identity Management. Azure RBAC role assignments for Owner, Contributor, Cosmos DB Account Contributor and Cosmos DB Operator can be configured as eligible rather than active, with activation requiring justification, approval, MFA and a maximum duration, and with notifications and access reviews available. This means an administrator holds no standing rights over the account until they activate. The gap is the data plane: Cosmos DB data-plane role assignments are not managed by PIM, so a user with a standing data-plane role has continuous access to data with no activation step. There is also no JIT mechanism for account keys. Organisations needing JIT for data access must build it themselves, for example by scripting data-plane role assignment creation and removal around a change window, or by fronting data access with an application that enforces its own approval flow. PIM alone does not deliver JIT administration of Cosmos DB data.",
+      "statement": "Just-in-time administration for Cosmos DB is delivered by Microsoft Entra Privileged Identity Management, not by the database service itself. PIM can make eligible, rather than permanent, the Azure RBAC roles that control a Cosmos DB account (for example Contributor or a custom key-management role), with approval, ticket justification, time-bound activation and MFA on activation, and it can require approval for the highest-privilege assignments. PIM also supports eligible assignment of Entra groups, which can then hold Cosmos DB data-plane role assignments, giving time-bound data-plane access. The limitation is that PIM governs Entra ID and Azure RBAC role assignments only: Cosmos DB's native data-plane role assignments are not PIM-eligible, and account keys, once issued, are not time-bound. So JIT covers administration of the account, not standing data-plane access or key possession.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-role-based-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Configure RBAC for Azure Cosmos DB"
+          "title": "Azure Cosmos DB data plane RBAC",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure PIM"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -646,12 +719,12 @@
       "control-id": "ism-1689",
       "uuid": "f2f7ecda-ed0c-4c46-a9df-bcae6cdd9c31",
       "status": "not-applicable",
-      "statement": "This control concerns preventing privileged accounts from being used to sign in to systems that are not themselves privileged operating environments. Cosmos DB is a fully managed platform service: customers are not given operating-system-level access, cannot log on to the underlying hosts, and do not run unprivileged operating environments inside the service. There is therefore no operating environment in Cosmos DB to which a privileged account could be directed, and the control's subject matter does not exist here. The related risk of a privileged identity being reused for routine work is addressed through Entra ID identity governance and conditional access, which sit outside this service.",
+      "statement": "This control concerns preventing privileged accounts from logging on to unprivileged operating environments. Cosmos DB is a fully managed service: customers are not given operating system access, there are no servers or hosts to log on to, and no local administrator accounts exist. The only administrative surfaces are the Azure control plane and the account's data plane, both reached with Entra ID identities or account keys. Because there is no unprivileged operating environment in this service, the control's subject matter does not arise. Where an organisation runs its own application hosts that connect to Cosmos DB, restricting which identities may be used on those hosts is a concern for that environment, not for Cosmos DB.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/security-baseline",
           "rel": "reference",
-          "title": "Azure security baseline for Azure Cosmos DB"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -662,17 +735,19 @@
       "control-id": "ism-1707",
       "uuid": "2fe3f4a6-74cd-4d6c-98e2-2e142b9710e2",
       "status": "partial",
-      "statement": "Cosmos DB backup data is managed by Microsoft and is not exposed as a resource that account-level privileged users can edit or delete, so a subscription Owner cannot directly delete the platform backups. But there is no separate backup administrator role in Cosmos DB, and a privileged user can delete the account itself, which removes the restore point set with it. Resource locks (CanNotDelete) on the account and its resource group reduce that risk but can be removed by anyone with lock management rights. Separation of backup administration from other privileged roles therefore depends on Azure RBAC design and Azure Backup vault roles, not on a Cosmos DB control.",
+      "statement": "Cosmos DB backup data is held in Microsoft-managed storage; no customer principal, privileged or otherwise, has a data-plane path to modify or delete those backups, and restore is a control-plane action that creates a new account. That satisfies the intent for the backups themselves. However, a privileged operator can still destroy recoverability by deleting the account and its backup policy, by shortening the retention period, or by switching backup mode, and the service offers no separate backup-administrator role that is isolated from account ownership. Separation therefore depends on RBAC design (custom roles, scoping, PIM) and on resource locks, not on a native backup-specific control.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Lock your Azure resources to protect them from deletion",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-role",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Backup built-in roles"
+          "title": "Azure Cosmos DB role-based access control",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -683,12 +758,13 @@
       "control-id": "ism-1735",
       "uuid": "8a489d84-fa11-42fc-99e2-aa572614e556",
       "status": "not-applicable",
-      "statement": "This control concerns physical media that cannot be wiped and must therefore be destroyed. Cosmos DB exposes no media to the customer: there are no disks, tapes or appliances you own, handle or dispose of, and the underlying storage is decommissioned by Microsoft under its own asset disposal processes. There is therefore no customer-held media in this service to destroy. The nearest customer-facing action is cryptographic erasure, where deleting a customer-managed key in Azure Key Vault renders the encrypted data unreadable, but that is a key lifecycle action against a cloud service, not the destruction of a physical medium, and it should not be recorded as satisfying this control. If your organisation runs its own export or backup media from Cosmos DB data, that media falls outside this service and must be handled under your own destruction procedures.",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. In Cosmos DB there is no customer-held media: storage is provisioned and managed by Microsoft across replicated infrastructure, and you never receive, hold, sanitise or dispose of disks, tapes or appliances. You therefore have no media of your own to destroy, and no destruction event to record. The provider's end-of-life handling of its own hardware is a matter for their compliance attestations and your contractual due diligence, not something you can configure or verify through the service. The nearest thing you control is cryptographic erasure by deleting or revoking the customer-managed key, which makes the data unrecoverable without any physical destruction, but that is a different mechanism from the one this control names and does not make the control applicable to you as a media-handling obligation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-encryption-at-rest",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-customer-managed-keys",
           "rel": "reference",
-          "title": "Data encryption at rest in Azure Cosmos DB"
+          "title": "Configure customer-managed keys for Azure Cosmos DB",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -699,22 +775,19 @@
       "control-id": "ism-1781",
       "uuid": "d273a41f-0370-450f-aced-4ee6c8ef615e",
       "status": "partial",
-      "statement": "Cosmos DB supports network isolation that keeps traffic off the public internet: private endpoints place the account on a customer virtual network, service endpoints restrict access to specified subnets, and the account firewall can be set to deny public access entirely. IP firewall rules and the portal/account settings govern which paths are reachable. However, the service does not itself guarantee that every communication path is encrypted with ASD-approved cryptography; that depends on the client, on whether private link is used for all paths including management and replication, and on the TLS version and suites negotiated. Network security groups apply to the customer subnet hosting the private endpoint, not to the Cosmos DB service, so NSG-based filtering is a customer-side control. Full satisfaction requires the organisation to enforce private-only access, verify client TLS configuration, and document that no unencrypted path remains.",
+      "statement": "All client-to-service traffic to Cosmos DB is carried over TLS, and the account can enforce a minimum TLS version so that plaintext or legacy-protocol connections are refused. Private endpoints and service endpoints keep traffic on the Microsoft backbone or your virtual network rather than the public internet, which reduces exposure but does not by itself change the encryption. The service does not offer IPsec or a customer-selectable cipher suite, so the cryptography used is whatever Microsoft's TLS front end negotiates. Encryption of data in transit is therefore supported and enforceable at the protocol-version level, but not at the algorithm level. To meet the control you should combine the minimum TLS setting with disabling public network access and requiring Entra ID authentication, and document the reliance on Microsoft's TLS implementation.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
-          "rel": "reference",
-          "title": "Configure IP firewall for Azure Cosmos DB"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure Azure Private Link for Azure Cosmos DB"
+          "title": "Configure private endpoints for Cosmos DB",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-vnet-service-endpoint",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Configure virtual network service endpoints for Azure Cosmos DB"
+          "title": "Secure access to data in Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -725,17 +798,19 @@
       "control-id": "ism-1852",
       "uuid": "5814e012-1964-4230-a93c-5c2fff9c326b",
       "status": "partial",
-      "statement": "For unprivileged users, Cosmos DB data-plane RBAC is the primary mechanism: built-in roles such as Cosmos DB Built-in Data Reader and Cosmos DB Built-in Data Contributor, or custom data-plane role definitions, can be assigned to individual identities and scoped to a single database or container rather than the whole account. This lets an application or analyst read one container without seeing others. Management-plane read access can be given with Cosmos DB Account Reader, which exposes account metadata but not data. The limitation is that data-plane role assignments are made through the Cosmos DB control plane (ARM or the data-plane role definition APIs), not through Entra ID group-based PIM, and they are not time-bound by default. Also, if the account still permits key or resource-token access, an unprivileged user holding a key has full access regardless of role assignment. Narrow data access therefore requires disabling local key authentication where feasible and issuing per-identity data-plane roles.",
+      "statement": "For unprivileged users, Cosmos DB's data-plane RBAC is the relevant mechanism: a built-in read-only role definition can be assigned to an identity for a single container, and custom definitions can be limited to read actions on items only, with no ability to change throughput, indexing or the account. Because assignments can be made at account, database or container scope, a user can be confined to the data they need. The management plane can likewise be limited to reader-type roles at resource-group scope. Two caveats: the service does not enforce least privilege on its own, so assignment hygiene and periodic access review are customer processes; and any identity holding an account key or connection string has full data access regardless of RBAC, so local authentication must be disabled for RBAC to be the effective control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-role-based-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Configure role-based access control for Azure Cosmos DB"
+          "title": "Azure Cosmos DB data plane RBAC",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/security/how-to-connect-role-based-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/security-baseline",
           "rel": "reference",
-          "title": "Connect using RBAC"
+          "title": "Azure security baseline for Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -746,17 +821,25 @@
       "control-id": "ism-2124",
       "uuid": "581e4474-56fe-45dc-8536-34942fdd0042",
       "status": "partial",
-      "statement": "Microsoft's own administrative access to the Cosmos DB platform is not something the customer approves per session: there is no customer-facing mechanism to restrict Microsoft support or engineering access to nominated source addresses, tools or time windows. What the service does offer is control over the customer-side paths that reach the account. The account firewall can be limited to approved public address ranges, private endpoints can remove public exposure altogether, and the portal, ARM and data-plane endpoints can be reached only from those networks. Customer administrators and applications then connect through Entra ID, RBAC and, where required, just-in-time elevation in PIM. Those measures constrain who reaches the data and from where, but they do not give the organisation an approval gate over the provider's remote management of the service itself.",
+      "statement": "Microsoft's own administrative access to the Cosmos DB platform is not something the customer can constrain to approved tools, source addresses or time windows. Microsoft personnel access is governed by the provider's locked-down administrative workstations, just-in-time elevation and customer approval workflows such as Customer Lockbox for support cases, but the customer cannot specify permitted source IP ranges or access windows for provider-side management. What the customer can control is access to their own account and data: the Cosmos DB firewall restricts data-plane traffic to approved public IP addresses or virtual networks, private endpoints remove public exposure, and network security perimeter features restrict which networks may reach the account. Those controls govern customer and workload traffic, not provider remote management. Conditional Access and PIM can time-bound and constrain customer administrators' sessions. The provider-access element of this control is therefore not satisfiable through Cosmos DB configuration and must be addressed contractually and through assurance reporting.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Configure IP firewall for Azure Cosmos DB"
+          "title": "Configure IP firewall for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure private endpoints for Azure Cosmos DB"
+          "title": "Configure private endpoints for Azure Cosmos DB",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -767,17 +850,25 @@
       "control-id": "ism-2125",
       "uuid": "c6f1ba34-5d1f-4649-b6b3-291c053e9805",
       "status": "partial",
-      "statement": "Microsoft support access to a Cosmos DB account is gated by Customer Lockout: with a read-only deny assignment on the resource group, support engineers cannot reach the account's data or control plane without a customer-approved, time-limited access request, and each request and approval is recorded in the Azure Activity Log under the Customer Lockbox category. That record can be exported to a Log Analytics workspace in a separate subscription or tenant that Microsoft personnel have no write access to, giving the organisation an independent copy it controls. The gap is that this covers provider access only when Customer Lockout is enabled and only for support-initiated access; platform-level operational activity performed by Microsoft under its own service operations is not exposed as per-request entries the customer can independently log. Timely analysis also depends on customer-built alerting on those log categories — the service provides the records, not the detection.",
+      "statement": "Two distinct provider-access paths exist and neither is fully independent of Microsoft by default. For Microsoft support engineers, Customer Lockout on the Cosmos DB account blocks data-plane access until the customer approves a request, and each request is surfaced in the Azure portal and recorded in the Activity Log, which the customer can route to its own workspace or storage account; this gives the organisation a record it controls, but the approval workflow and the underlying audit trail are Microsoft-operated infrastructure. For Microsoft personnel performing platform maintenance, there is no customer-visible per-access log. Separately, the organisation's own diagnostic logs (DataPlaneRequests, ControlPlaneRequests) capture requests made with customer credentials, including those by a provider acting as a guest identity, and these can be sent to an immutable storage account with a time-based retention or legal hold policy so they cannot be altered or deleted. Timely analysis requires the customer to build alerting on those logs; the service provides the data, not the detection.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Design a Log Analytics workspace architecture",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/customer-lockout-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockout for Azure Cosmos DB",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -788,17 +879,19 @@
       "control-id": "ism-2138",
       "uuid": "80117d9b-ffcd-4acd-878b-2c1924b550cf",
       "status": "partial",
-      "statement": "Azure Cosmos DB does not create application registrations, service principals or OAuth consents in the customer tenant when you provision an account, database or container. Data-plane access is governed by account keys, Entra ID role assignments (control plane and data plane RBAC) and resource-scoped tokens, not by delegated Graph or ARM OAuth grants. The one consent-shaped artefact is the first-party Microsoft service principal for Azure Cosmos DB, which appears in the tenant when an administrator authorises the service; its permissions are fixed by Microsoft and cannot be edited. Microsoft does not provide a Cosmos DB-specific report of consents or a review cadence. Reviewing consents, spotting unused registrations and revoking excessive grants is done in Entra ID (enterprise applications, consent and permission reports, access reviews), so the six-monthly review obligation is met by tenant-wide Entra governance, not by anything in the database service.",
+      "statement": "Cosmos DB itself does not create application registrations, service principals or OAuth consents in the customer's Entra ID tenant, and it does not request delegated or application API permissions on the customer's behalf. Data-plane access is normally granted through Entra ID role assignments (for example the Cosmos DB Account Reader and built-in data-plane roles) or through local account keys, not through consented OAuth grants. The one place a consent-like grant can appear is when an administrator authorises a customer-owned application or managed identity to call the control plane or data plane; that grant is created and owned by the customer, and Microsoft provides no inventory, expiry or periodic review of those grants inside Cosmos DB. Reviewing consents, spotting unused applications and revoking excessive permissions therefore depends on Entra ID enterprise application and permission-grant reporting, plus the customer's own review process. Cosmos DB can support the review indirectly by exposing role assignments and key metadata, but it cannot perform or enforce the six-monthly review.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Cosmos DB RBAC"
+          "title": "Azure Cosmos DB role-based access control",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
           "rel": "reference",
-          "title": "Review and revoke application permissions in Entra ID"
+          "title": "Review and manage application permissions in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -809,27 +902,31 @@
       "control-id": "ism-2143",
       "uuid": "c1501dcf-ebeb-479f-9690-11e56012dcb7",
       "status": "partial",
-      "statement": "Cosmos DB supports two credential models. Microsoft Entra ID with data-plane RBAC gives per-identity authorisation, so each application or workload can hold its own identity and be granted only the data-plane roles it needs; this is the model that can meet the control, and it is the one Microsoft recommends over keys. The alternative, account keys and resource tokens, is shared-secret by design: primary and secondary keys are account-wide, grant full data-plane access, and are the same across every environment that reuses an account. Keys can be regenerated and stored in Key Vault, but regeneration is a manual rotation process and does not give per-workload uniqueness. The limits: nothing in the service prevents two workloads from being given the same Entra identity or the same key, and local authentication (keys) remains enabled unless you explicitly disable it on the account. Uniqueness across development, test, staging and production depends on separate accounts or separate role assignments per environment, which is a customer design obligation.",
+      "statement": "Cosmos DB offers two credential models. Account keys (primary and secondary, read-write and read-only) are shared secrets for the whole account: every application using them is indistinguishable, they cannot be scoped to a database or container, and rotating them affects all consumers at once. They are unsuitable where per-workload uniqueness is required. Microsoft Entra ID authentication with Cosmos DB data-plane role assignments allows a distinct managed identity or service principal per application and per environment, with permissions scoped to an account, database or container, and no secret stored in code. That is the documented path to unique, non-shared credentials. The limits: the account's local (key-based) authentication remains enabled by default and must be explicitly disabled, otherwise shared keys stay usable; role assignments are per account, so uniqueness across environments depends on separate accounts or separate identities; and the service does not enforce that each workload has its own identity, nor detect reuse. Enforcement is a customer governance task.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/disable-local-auth",
           "rel": "reference",
-          "title": "Disable key-based local authentication"
+          "title": "Disable key-based (local) authentication",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
           "rel": "reference",
-          "title": "Configure role-based access control for Azure Cosmos DB"
+          "title": "Configure role-based access control with Microsoft Entra ID",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Cosmos DB data plane role-based access control"
+          "title": "Azure Cosmos DB role-based access control",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Secure access to data in Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -840,17 +937,25 @@
       "control-id": "ism-2146",
       "uuid": "a9896eae-6206-459d-861d-541a7880a83b",
       "status": "partial",
-      "statement": "Cosmos DB accounts are authenticated by two account-level primary/secondary keys that are long-lived shared secrets, plus resource tokens derived from them. The service supports regeneration of each key pair independently, which lets you roll credentials without downtime, and it supports disabling key-based authentication entirely so that only Entra ID identities can reach the data plane. Keys can also be stored in Key Vault and referenced rather than embedded. What the service does not do is detect or expire unused keys on its own: there is no automatic rotation schedule, no expiry on account keys, and no per-application key so that one workload's credential can be revoked without affecting others. Revoking a key when a workload retires is a customer process, and the cleanest way to make that possible is to move workloads to managed identities and turn local auth off.",
+      "statement": "Cosmos DB issues two kinds of long-lived static secrets: account primary and secondary master keys, and resource tokens derived from them. These are bearer credentials with no expiry, so the service cannot revoke them on a schedule; the only revocation path is regenerating a key, which invalidates every client using it. Microsoft documents a preference for Entra ID identities over keys, and supports disabling local key authentication entirely on the account, which removes the static credential class and forces Entra ID token-based access. Where keys must remain, the account exposes key metadata and supports customer-managed key rotation for encryption, but there is no per-key expiry, no automatic revocation when a workload is decommissioned, and no reporting on which keys are still in use. Revoking credentials when no longer required is therefore a customer process: disable local auth, migrate clients to managed identities, and regenerate keys on a defined cycle. Cosmos DB provides the mechanisms but does not enforce revocation.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-security",
+          "rel": "reference",
+          "title": "Azure Cosmos DB database security",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
           "rel": "reference",
-          "title": "Configure role-based access control with Entra ID for Cosmos DB"
+          "title": "Configure role-based access control with Microsoft Entra ID for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
           "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Secure access to data in Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -861,22 +966,19 @@
       "control-id": "ism-2148",
       "uuid": "8b1be5ec-6fbd-4ff2-9def-b261a3e05302",
       "status": "partial",
-      "statement": "Cosmos DB does not issue or manage end-user sessions, refresh tokens or sign-in artefacts of its own; those belong to the identity provider. When a principal authenticates with Microsoft Entra ID, revocation of that principal's sessions and refresh tokens is performed in Microsoft Entra ID, and the account's data-plane role assignment must also be removed to stop new token acquisitions. For key-based access, regenerating the account keys is the equivalent action and takes effect immediately for all clients using the old key. The gap is that Cosmos DB has no per-user session revocation, no device compliance signal and no high-risk sign-in evaluation; it cannot itself detect that a credential is compromised or that a device has fallen out of compliance. Those triggers must come from Microsoft Entra ID, Conditional Access and customer monitoring, and there is a window in which an already-issued Entra ID token remains valid.",
+      "statement": "Cosmos DB does not issue its own sessions or refresh tokens; authentication artefacts belong to Microsoft Entra ID. Revoking a user's sign-in sessions and refresh tokens is done in Entra ID (revoke sessions, or continuous access evaluation), and that revocation stops new token acquisition for Cosmos DB data-plane calls. However, an already-issued Entra ID access token remains valid against the Cosmos DB data plane until it expires, because the service validates the token locally and does not check revocation per request; the practical window is the token lifetime, which can be shortened through Conditional Access sign-in frequency and token lifetime settings. Key-based access has no session to revoke at all: the only way to invalidate a compromised key is to regenerate it, which affects every client using that key. Removing the user's data-plane role assignment takes effect on the next token use and is the more reliable lever for Cosmos DB specifically.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-rotate-keys",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
           "rel": "reference",
-          "title": "Rotate keys in Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
-          "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Configure role-based access control with Microsoft Entra ID for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -887,17 +989,25 @@
       "control-id": "ism-2151",
       "uuid": "b8846e64-db1b-4bc7-bbae-60b5b0f534fe",
       "status": "partial",
-      "statement": "Cosmos DB has no native backup immutability. Continuous backup (7 or 30 day tiers) and periodic backup (interval and retention configurable, up to 30 days) are stored in Microsoft-managed storage that the customer cannot write to, but the customer also cannot enforce a retention lock on them, and periodic backups can be overwritten when the retention window rolls. Immutability has to come from elsewhere: Azure Backup for Cosmos DB continuous backup vaults supports vault immutability and immutable WORM storage with a lockable retention policy, and immutable blob storage can hold exported copies. Those are separate services, so the control is only partly met by Cosmos DB itself.",
+      "statement": "Cosmos DB's own continuous backup (point-in-time restore) and periodic backup modes keep copies in Microsoft-managed storage that the customer cannot alter or delete directly, but the customer has no way to apply a technically enforced immutability lock to those copies, and retention is bounded by the selected tier (continuous 7/30 days, periodic up to 30 days by default with longer retention available on request). To get a genuinely enforced immutability window you must export data to a separate store: Azure Blob Storage with version-level immutability policies or a locked time-based retention policy, or a Recovery Services vault with immutability and soft delete enabled. Those are separate services, so within Cosmos DB alone the control is only partly met.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/continuous-backup-restore-introduction",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Continuous backup with point in time restore",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/online-backup-and-restore",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/periodic-backup-restore-introduction",
           "rel": "reference",
-          "title": "Online backup and on-demand data restore in Azure Cosmos DB"
+          "title": "Periodic backup and restore",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -908,17 +1018,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "54cede3d-bd12-446a-9254-7ea74d11ff0d",
       "status": "partial",
-      "statement": "Cosmos DB can emit a broad set of control-plane and data-plane telemetry through diagnostic settings: control-plane operations, data-plane request logs, query runtime statistics, partition key statistics, and account-level metrics. These can be routed to a Log Analytics workspace, a storage account, or an event hub, and the storage destination can be configured with an immutable time-based retention policy so records cannot be altered or removed before expiry. Microsoft Sentinel and Defender for Cloud can then consume that workspace. The gap is that collection is not on by default and is not enforced by the service itself: an account with no diagnostic settings produces no audit trail, and a principal with sufficient rights can delete or reconfigure the diagnostic setting. Completeness therefore depends on Azure Policy to enforce settings, on a protected, separately-controlled destination, and on customer process. Cosmos DB does not itself guarantee central collection, tamper-proofing, or retention.",
+      "statement": "Cosmos DB emits control-plane and data-plane telemetry through Azure Monitor diagnostic settings: control-plane logs (create/update/delete of accounts, databases, containers, throughput, firewall and network settings) and data-plane logs (data read/write/delete, query text, RU consumption, authentication failures) can be routed to a Log Analytics workspace, storage account, Event Hub or partner solution. Microsoft documents that data-plane logging must be explicitly enabled per account and that some categories are opt-in. Protection against tampering and retention are not properties of Cosmos DB itself: immutability and retention depend on the destination (workspace retention, storage immutable blobs, Azure Monitor data export) and on RBAC/locks on that destination. Microsoft also documents that diagnostic logging is not a substitute for the account's own backup/restore history. So collection is supported natively, but centralisation, tamper-resistance and retention are delivered by the customer's chosen sink and its configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/platform-logs-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Azure resource logs overview"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-resource-logs",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB data by using diagnostic settings"
+          "title": "Monitor Azure Cosmos DB data by using diagnostic settings",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -929,37 +1041,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "7ea41149-1727-4458-8062-64c7e22e1158",
       "status": "partial",
-      "statement": "Several Microsoft tools can analyse Cosmos DB telemetry for anomalous behaviour. Defender for Cloud's Defender for Azure Cosmos DB plan raises alerts for suspicious access patterns such as unusual data extraction, access from unfamiliar locations or Tor exit nodes, and anomalous account or key activity. Microsoft Sentinel provides analytics rules, including built-in Cosmos DB detections, plus entity behaviour and fusion analytics over the same logs. Entra ID Protection contributes where the account's control plane is accessed via Entra ID, flagging risky sign-ins and compromised identities. Cosmos DB also exposes metrics and alert rules for throughput throttling, storage volume, and availability. None of this is automatic: Defender plans must be enabled per subscription, Sentinel requires a workspace, connectors, and tuned rules, and data-plane request logs must be turned on for behavioural analysis to have anything to work on. Timeliness and triage depend on customer configuration and analyst process, so the service supports but does not itself deliver timely detection.",
+      "statement": "Cosmos DB emits control-plane and data-plane telemetry that detection services can consume, but the service itself performs no analysis. Microsoft Defender for Cloud's Defender for Azure Cosmos DB plan raises alerts for suspicious access patterns (unusual source locations or IPs, anomalous account or application access, potential SQL injection, suspicious key enumeration or extraction, and access from known malicious tooling). Microsoft Sentinel can ingest Cosmos DB diagnostic logs and Defender alerts and run analytics rules, and Azure Monitor activity log alert rules can fire on control-plane operations such as key regeneration, firewall or private endpoint changes, and account deletion. Entra ID Protection risk detections apply only where the account uses Entra ID identities, not to native key or resource-token authentication. Analysis is timely only if alerts are routed to a monitored queue and triaged; the service provides no built-in correlation or investigation. Coverage of data-plane behaviour depends on enabling diagnostic logging and the Defender plan, and native-key data access is largely opaque.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
           "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/defender-for-cosmos-db",
           "rel": "reference",
-          "title": "Defender for Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-azure-cosmos-db",
-          "rel": "reference",
-          "title": "Monitor Azure Cosmos DB"
+          "title": "Defender for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-resource-logs",
           "rel": "reference",
-          "title": "Monitor Azure Cosmos DB with resource logs"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-databases-introduction",
-          "rel": "reference",
-          "title": "Protect your databases with Microsoft Defender for Cloud"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/data-connectors/azure-cosmos-db",
-          "rel": "reference",
-          "title": "Microsoft Sentinel data connector for Azure Cosmos DB"
+          "title": "Monitor Azure Cosmos DB with resource logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -971,22 +1071,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "163af015-3374-463c-b41e-080d2c605f26",
       "status": "partial",
-      "statement": "Cosmos DB does not build or maintain baselines of identity, credential and remote access activity. What it does provide is the raw material: Entra ID sign-in and audit logs for identity-based data-plane access, account key and resource token usage recorded in diagnostic logs, control-plane operations in the activity log, and Defender for Azure Cosmos DB, which learns typical access patterns per account and flags deviations from them. That learned model is Microsoft-managed and not exposed for review or tuning, so it cannot serve as a customer-owned baseline. Establishing and maintaining a documented baseline of who accesses which accounts, from where, with which credential type, and at what times, requires the customer to export logs to a SIEM or Log Analytics workspace and define and periodically review that baseline themselves. Accounts using only key-based access produce no identity baseline at all.",
+      "statement": "Cosmos DB does not establish or maintain behavioural baselines itself. Defender for Azure Cosmos DB learns normal access patterns per account (source geography, IP, application, and account usage) and alerts on deviation, which is a provider-managed baseline the customer cannot inspect or tune in detail. Sentinel can build customer-defined baselines using scheduled analytics with anomaly or ML-based rules over ingested diagnostic and activity logs, giving visibility and tuning but requiring the customer to design, maintain and validate the logic. Entra ID Protection risk detections and sign-in logs provide identity baselining only for Entra ID-authenticated access; access using account keys or resource tokens has no identity baseline, and privileged operations such as key regeneration are visible only as control-plane events. Remote access baselining is limited to network-level signals such as firewall, private endpoint and IP-based access patterns. The customer must define what normal looks like for their applications and keep it current.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/defender-for-cosmos-db",
           "rel": "reference",
-          "title": "Defender for Azure Cosmos DB alerts"
+          "title": "Defender for Azure Cosmos DB alerts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
           "rel": "reference",
-          "title": "Cosmos DB data plane role-based access control"
+          "title": "Sentinel analytics rules",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/monitor-resource-logs",
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
           "rel": "reference",
-          "title": "Cosmos DB diagnostic log categories"
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -997,22 +1100,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "39b082ca-25bc-4b20-9a8f-8c75ec251ea7",
       "status": "partial",
-      "statement": "Microsoft maintains and updates the Defender for Azure Cosmos DB detection logic and its threat intelligence, and Defender for Cloud exposes alert metadata and severity that customers can use to tune. Beyond that, the service offers no mechanism to evaluate detection effectiveness: there is no built-in coverage reporting, no way to replay historical activity against detections, and no feedback loop from the customer into Microsoft's models. Refinement is therefore a customer activity, done by reviewing alert fidelity in Sentinel or Defender for Cloud, adjusting analytics rules, and incorporating threat intelligence feeds into the SIEM. Microsoft does publish security advisories and threat intelligence that can inform that work, but the evaluation and continuous improvement cycle, including sector-specific intelligence relevant to an Australian organisation, must be designed and evidenced by the customer outside the service.",
+      "statement": "Effectiveness evaluation and refinement are customer activities that Cosmos DB supports only indirectly. Defender for Azure Cosmos DB alerts are maintained by Microsoft and informed by Microsoft threat intelligence, so detection content improves without customer effort, but the customer cannot see or modify the underlying logic and must still test whether alerts fire for their environment. Sentinel supports rule tuning, alert tuning rules, health monitoring of analytics rules, and threat intelligence ingestion through connectors and matching, which allows detection content to be refined against current and sector-specific intelligence. Activity log alert rules are static conditions that require periodic review. Nothing in Cosmos DB measures detection efficacy; the customer must run exercises, review alert fidelity and false positives, and feed lessons back into Sentinel rules and Defender configuration. Without Sentinel or an equivalent SIEM, there is no practical mechanism for systematic evaluation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-suppression-rules",
           "rel": "reference",
-          "title": "Security alerts in Defender for Cloud"
+          "title": "Defender for Cloud alert suppression rules",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/health-audit",
           "rel": "reference",
-          "title": "Cloud security posture management in Defender for Cloud"
+          "title": "Sentinel analytics rule health",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
           "rel": "reference",
-          "title": "Sentinel analytics rules"
+          "title": "Threat intelligence in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1023,22 +1129,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "8aecdfd4-4872-43dc-aac9-bbc166ba1c24",
       "status": "partial",
-      "statement": "Cosmos DB encrypts stored data by default with AES-256, using service-managed keys unless the account is configured for customer-managed keys held in Azure Key Vault or Managed HSM; the latter gives the customer control of key lifecycle and rotation. In transit, clients connect over TLS, and the account can be set to require a minimum TLS version. The gap is that ASD-approved cryptography is a judgement about specific algorithms and key sizes, and Microsoft documents the primitives used rather than certifying them against the ISM's approved list; the organisation must map the documented AES-256 and TLS cipher suites to the approved set itself. Encryption of data in transit also depends on the client and on network path, not solely on the service, so end-to-end assurance needs client-side configuration evidence.",
+      "statement": "Cosmos DB encrypts stored data by default with AES-256, using service-managed keys unless you switch to customer-managed keys held in Azure Key Vault or Managed HSM, which gives you control over key lifecycle and rotation. In transit, clients connect over TLS, and the account can be set to require a minimum TLS version; the service also supports strong cipher suites. The gap is that the service does not let you select an ASD-approved algorithm suite or certify the cryptography against an ASD evaluation; you rely on Microsoft's FIPS 140-validated modules and your own assessment. Encryption of data at rest is not optional and cannot be disabled, which is a positive. Authentication of data in transit rests on TLS server certificates and, for data-plane access, account keys, Entra ID tokens or resource tokens; you must enforce Entra ID and disable key-based access to strengthen this. Overall the control is only partly met by the service alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-encryption-at-rest",
           "rel": "reference",
-          "title": "Data encryption at rest in Azure Cosmos DB"
+          "title": "Cosmos DB encryption at rest",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-cmk",
           "rel": "reference",
-          "title": "Configure customer-managed keys for Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
-          "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
+          "title": "Customer-managed keys for Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1049,17 +1152,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "e5ef3c92-44e3-415c-a99d-4445d0c245b8",
       "status": "partial",
-      "statement": "Cosmos DB can restrict which networks reach the account: the account firewall with selected virtual networks and IP ranges, private endpoints so traffic stays on the private address space, and the option to disable public network access entirely. Service endpoints and private endpoints let you keep database traffic inside a controlled boundary, and diagnostic logs record the client IP and endpoint for each request. What the service does not do is inspect or verify the content of that traffic. Cosmos DB speaks its own TLS-protected protocol on port 443; there is no inline content inspection of the database session, and Azure Firewall cannot decrypt and examine Cosmos DB traffic because it is not HTTP/S that the firewall's TLS inspection can terminate and re-originate. So the boundary and the logging are native, but the inspection and verification element depends on controls outside the service, such as host-based agents or application-level validation.",
+      "statement": "Cosmos DB can restrict which networks reach an account, but it cannot inspect or verify the content of traffic crossing a domain boundary. The documented options are: disabling public network access and using private endpoints so the account is reachable only through a chosen virtual network; IP firewall rules and virtual network service endpoint rules on the account; and network security groups on the client subnets. For inspection, Azure Firewall can be placed in the client egress path, but it cannot decrypt Cosmos DB traffic, so it only filters on destination and port. Cosmos DB also offers no native egress control over data leaving the account to a client, so verification of what crosses the boundary depends on customer-built logging and analysis. The network isolation half is native; the inspection and verification half is not.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
           "rel": "reference",
-          "title": "Configure IP firewall in Azure Cosmos DB"
+          "title": "Configure IP firewall and virtual network access for Azure Cosmos DB",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure Azure Private Link for Azure Cosmos DB"
+          "title": "Configure Azure Private Link for Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1070,17 +1175,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "935d9810-13cb-474e-bf0c-15be1fc40f71",
       "status": "partial",
-      "statement": "Cosmos DB offers continuous backup with point-in-time restore (7 or 30 days) and periodic backup with configurable interval and retention, plus restore to a new account. Restores can be validated by restoring into a separate account and testing. However, backup is not automatic for all configurations: periodic backup is the default for some APIs and continuous must be selected at account creation, and switching modes is limited. There is no built-in restore verification or reporting, so proving restoration works is a customer process. Backup coverage of account configuration (firewall, RBAC, consistency level) is not included in the data restore, so infrastructure as code must hold that.",
+      "statement": "Cosmos DB offers two native backup modes: continuous backup with self-service point-in-time restore to a new account (restore to any second within the retention window, with restore of the whole account or selected containers and databases), and periodic backup with snapshot retention and restore. Restores are always performed into a new account, which gives a clean validation path, and the portal and CLI expose restore operations you can exercise as a test. What the service does not provide is any scheduled restore-verification, integrity attestation or reporting that proves restores work; running and recording restore drills, and checking restored data, is a customer process. Backup coverage also excludes some account configurations, so scope must be confirmed per account.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/online-backup-and-restore",
           "rel": "reference",
-          "title": "Online backup and on-demand data restore in Azure Cosmos DB"
+          "title": "Online backup and on-demand data restore",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/periodic-backup-restore-new-account",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/restore-account-continuous-backup",
           "rel": "reference",
-          "title": "Restore an account from periodic backup"
+          "title": "Restore an Azure Cosmos DB account from continuous backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1091,22 +1198,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "15346151-3cc8-4a63-806a-1ac1cae3767f",
       "status": "partial",
-      "statement": "Cosmos DB supports least privilege through two separate authorisation planes that must both be constrained. The management plane uses Azure RBAC: built-in roles such as Cosmos DB Account Reader, DocumentDB Account Contributor and Cosmos DB Operator grant differing levels of control over account configuration, and custom role definitions can be authored to narrow actions further. These roles can be assigned at management group, subscription, resource group or individual account scope, so a team can be given rights over one account without touching the rest of the subscription. The data plane is separate: Cosmos DB offers data-plane RBAC with built-in and custom role definitions scoped to an account, database or container, plus legacy primary/secondary keys and resource tokens. Least privilege is only achieved if key-based access is disabled or tightly held, because keys bypass all role assignments. The service provides the mechanisms; the organisation must design role sets, assign at the narrowest viable scope, and govern key distribution.",
+      "statement": "Cosmos DB supports least-privilege through two separate planes. The management plane uses Azure RBAC: built-in roles such as Cosmos DB Account Reader, DocumentDB Account Contributor and Cosmos DB Operator grant control-plane actions only, and custom role definitions can be scoped to a management group, subscription, resource group or a single account so a team only sees the accounts it needs. The data plane is separate: Cosmos DB's own role-based access control assigns built-in or custom data-plane role definitions (for example read-only versus read-write on items) to Entra ID identities, scoped to an account, database or container, and can be combined with partition-key or resource-token restrictions. The gap is that the service does not enforce least privilege by itself: default account keys bypass data-plane RBAC entirely, so the organisation must disable local key authentication, and must design and periodically review role assignments. Nothing in the service prevents an over-broad assignment being made.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
+          "rel": "reference",
+          "title": "Configure role-based access control for Azure Cosmos DB",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/role-based-access-control",
           "rel": "reference",
-          "title": "Azure Cosmos DB RBAC"
+          "title": "Azure Cosmos DB data plane role-based access control",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/secure-access-to-data",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Secure access to data in Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
-          "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1117,22 +1227,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "a01bfac3-062a-46a0-9f2c-037d1d8038c3",
       "status": "partial",
-      "statement": "Cosmos DB can be placed in a virtual network zone boundary in two ways: a private endpoint (a private IP in a delegated subnet, reached through Azure Private Link, with private DNS zone privatelink.documents.azure.com resolving the account name), or, for the SQL API, a virtual network service endpoint combined with the account's firewall allowing only that subnet. Setting publicNetworkAccess to Disabled removes the public data-plane endpoint entirely, and ipRules/virtualNetworkRules then govern nothing. Network security groups on the client subnet and on the private endpoint subnet restrict which hosts may reach the private IP, and Azure Firewall or an NVA governs egress from those subnets. The gap: Cosmos DB itself has no zone-to-zone policy engine and no traffic logging of its own; NSG flow logs, Azure Firewall logs and Private Link diagnostics must be enabled separately, and the account's own control plane (ARM) remains internet-reachable regardless.",
+      "statement": "Cosmos DB offers several documented network-boundary mechanisms that can be combined to keep data-plane traffic off the public internet. Setting publicNetworkAccess to Disabled removes the public endpoint entirely; private endpoints (Microsoft.Network/privateEndpoints with a privateLinkServiceId pointing at the account and groupIds Sql or MongoDB) place the account inside a chosen subnet, and networkAclBypass can be set to AzureServices only where trusted first-party traffic is needed. NSGs on the private-endpoint subnet and Azure Firewall for egress from application subnets give controlled, logged paths between zones. The gap is that Cosmos DB itself does not model zones, does not enforce east-west policy between subnets, and does not log denied connection attempts as a zone-boundary control; segmentation design, NSG/firewall rule authoring and monitoring of allowed versus blocked flows remain customer responsibilities across the VNet and firewall estate.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-firewall",
+          "rel": "reference",
+          "title": "Configure IP firewall and public network access for Cosmos DB",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure Azure Private Link for Azure Cosmos DB"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-vnet-service-endpoint",
-          "rel": "reference",
-          "title": "Access Azure Cosmos DB from virtual networks"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-manage-database-account-firewall",
-          "rel": "reference",
-          "title": "Configure IP firewall and public network access"
+          "title": "Configure Azure Private Link for Azure Cosmos DB",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1142,7 +1249,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Cosmos DB is a managed, globally distributed multi-model database. From an Australian cloud security perspective the relevant obligations come from the ACSC ISM (cryptographic protection, access control, logging and monitoring, data transfer, database hardening), the Privacy Act 1988 / APPs administered by OAIC (APP 8 cross-border disclosure, APP 11 security of personal information, NDB scheme), and sector overlays such as APRA CPS 234, ASD/ACSC Essential Eight and PSPF/ISM for government. Cosmos DB's own capabilities — encryption at rest with customer-managed keys, Entra ID and RBAC data-plane control, private endpoints, diagnostic logging to Log Analytics, and account-level firewall — can support these, but each control must be verified in the deployed configuration; the service alone does not satisfy any control.",
+      "summary": "Cosmos DB is a managed, globally distributed database, so the applicable Australian controls cluster around data residency and sovereignty, encryption and key control, identity and access, logging and monitoring, and provider assurance. The ACSC ISM is the primary technical baseline; the Privacy Act/APPs and the ASD Cloud Security Guidance (including the IRAP/PROTECTED assessment model) frame how the service may be used. Note that ISM control applicability depends on the classification of the data you place in the account, and that Cosmos DB's own capabilities only support controls — they do not by themselves satisfy them.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1150,19 +1257,24 @@
           "title": "ACSC Information Security Manual"
         },
         {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/governance-and-user-education/cloud/cloud-security-guidance",
+          "rel": "reference",
+          "title": "ACSC Cloud Security Guidance"
+        },
+        {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/",
           "rel": "reference",
           "title": "Azure Cosmos DB documentation"
         },
         {
-          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-australia-ism",
           "rel": "reference",
-          "title": "OAIC Australian Privacy Principles"
+          "title": "Microsoft compliance offering: Australian ISM"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Cosmos DB is Microsoft's globally distributed, multi-model NoSQL database service. It offers turnkey regional replication, single-digit-millisecond reads and writes, multiple consistency levels (strong through eventual), and several APIs (native NoSQL, MongoDB, Cassandra, Gremlin, Table, PostgreSQL). It is commonly paired with App Service, AKS, Functions, Event Hubs, Synapse/Fabric and Entra ID. Security rests on Entra ID and RBAC data-plane roles, local-auth key disablement, private endpoints and network restrictions, CMK encryption, TLS enforcement, and Defender for Cloud threat detection. Note that these are documented capabilities; whether a given deployment meets ISM controls must be verified in that environment.",
+      "summary": "Azure Cosmos DB is Microsoft's globally distributed, multi-model NoSQL database platform. It stores JSON documents (plus key-value, graph and table APIs) in containers partitioned by a partition key, replicates them across Azure regions with configurable consistency levels, and offers single-digit-millisecond reads and writes with SLA-backed latency, availability and throughput. Key features include automatic and elastic RU/s throughput, multi-region writes, change feed, TTL, server-side stored procedures and triggers, integrated vector search, and analytical store. It is commonly paired with Azure Functions, App Service, AKS, Event Hubs, Synapse, Entra ID and Private Link. Security rests on disabling key/local auth in favour of Entra ID RBAC, private endpoints, firewall and network restrictions, CMK encryption, and Defender for Cloud. Note that these are documented capabilities, not evidence a given deployment meets ISM controls.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/introduction",
@@ -1175,49 +1287,59 @@
           "title": "Security in Azure Cosmos DB"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-connect-role-based-access-control",
           "rel": "reference",
-          "title": "Configure private endpoints"
+          "title": "Entra ID RBAC for data plane"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-rbac",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Configure role-based access control"
+          "title": "Private endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-setup-cmk",
+          "rel": "reference",
+          "title": "Customer-managed keys"
         }
       ]
     },
     "service_levels": {
-      "summary": "Cosmos DB is covered by the Microsoft Service Level Agreement for Microsoft Online Services, which commits to availability (uptime percentage) for the service, with higher commitments where multi-region writes or specific consistency/backup configurations are used. That SLA is an availability guarantee with service credits — it is not a disaster recovery, RTO or RPO commitment. Recovery objectives come from the architecture you choose: single-region vs multi-region replication, automatic failover priority, and the backup mode (periodic vs continuous backup with point-in-time restore). Microsoft documents typical restore times and backup intervals, but these are design guidance, not contractual targets. Assess RTO/RPO against your own tested failover and restore, not the SLA.",
+      "summary": "Azure Cosmos DB is covered by the Microsoft Service Level Agreement for Microsoft Online Services, which commits to availability (uptime percentage) for the service, with higher commitments for multi-region write configurations than single-region or single-write-region accounts. That SLA is an availability guarantee only: it does not commit to a recovery time objective or recovery point objective, and it does not describe disaster recovery outcomes. RTO and RPO are properties you design through configuration choices — regional replication, consistency level, backup mode (periodic versus continuous backup with point-in-time restore), and multi-region writes. Microsoft documents these options and their behaviour, but the ISM's availability and backup controls must be evidenced from your own deployment and testing, not from the SLA.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
-          "title": "Microsoft SLA for Online Services"
+          "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/high-availability",
           "rel": "reference",
-          "title": "Cosmos DB high availability"
+          "title": "High availability in Azure Cosmos DB"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/online-backup-and-restore",
           "rel": "reference",
-          "title": "Cosmos DB backup and restore"
+          "title": "Online backup and on-demand data restore in Azure Cosmos DB"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/continuous-backup-restore-introduction",
+          "rel": "reference",
+          "title": "Continuous backup with point-in-time restore"
         }
       ]
     },
     "cost_control": {
-      "summary": "Cosmos DB has no deallocate/stop state like a VM; cost control is through capacity model and throughput. Options: serverless (pay per RU, scales to zero when idle — best for intermittent workloads); provisioned throughput with autoscale (max RU/s ceiling, scales down to 10% when idle); manual RU/s reduction or shared database throughput; reserved capacity (1/3-year commitments, ~30-65% saving); and deleting or exporting data to cheaper storage. Security implications: lowering RU/s can cause 429 throttling (availability), autoscale ceilings must still absorb attack traffic, and any change to throughput or keys should be RBAC-controlled, audited via activity logs, and paired with resource locks and diagnostic settings so cost-driven changes don't weaken logging or expose data.",
+      "summary": "Cosmos DB has no deallocate/stop state like a VM; cost control is through provisioning model and throughput. Options: serverless (pay per request, no idle cost, but no VNet integration and limited features); autoscale RU/s (scales between 10% and max, billed on peak); manual throughput reduction or shared database throughput; reserved capacity (1/3-year, up to ~65% off, a billing commitment only); and deleting or recreating accounts/containers. Security implications: lowering throughput can cause 429 throttling that masks or disrupts logging and monitoring pipelines; serverless removes private networking and firewall/VNet controls, weakening network isolation; deleting accounts destroys keys, RBAC assignments and audit history; reserved capacity is a financial lock-in, not a security control. None of these satisfy ISM controls by themselves.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/serverless",
           "rel": "reference",
-          "title": "Azure Cosmos DB serverless"
+          "title": "Cosmos DB serverless"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/provisioned-throughput-autoscale",
           "rel": "reference",
-          "title": "Autoscale provisioned throughput"
+          "title": "Autoscale throughput"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/reserved-capacity",
@@ -1225,24 +1347,24 @@
           "title": "Reserved capacity"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/plan-manage-costs",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-configure-private-endpoints",
           "rel": "reference",
-          "title": "Plan and manage costs"
+          "title": "Private endpoints"
         }
       ]
     },
     "performance": {
-      "summary": "Cosmos DB performance is tuned through partitioning (choose a high-cardinality partition key, use hierarchical/synthetic keys), throughput provisioning (manual RU/s, autoscale, or serverless), and the choice of API and consistency level. Physical partition splits, indexing policy tuning (selective/excluded paths, composite and spatial indexes), integrated cache, and client-side SDK configuration (direct mode, connection count, retry/bulk) all affect throughput. Security implications: autoscale and serverless reduce cost exposure but do not cap abuse; indexing exclusions can leave data unqueryable and complicate eDiscovery; integrated cache and gateway/direct mode affect where data is decrypted; partition key choice can leak or concentrate tenant data. None of these alone satisfies an ISM control — they must be combined with RBAC, network restrictions and logging.",
+      "summary": "Cosmos DB performance is tuned through provisioned or serverless throughput, autoscale RU/s ranges, partition key design, indexing policy (including excluded paths and composite indexes), consistency level, multi-region writes and read replicas, integrated cache, and client-side SDK settings such as direct mode and retry/bulk options. Security implications: autoscale and multi-region writes widen blast radius and cost exposure, so pair them with Azure Policy and budget controls; indexing exclusions reduce data exposed to query paths but must not weaken required audit fields; multi-region replication spreads data across jurisdictions, raising ISM data-sovereignty and PROTECTED handling questions; and throughput changes should be restricted by RBAC and logged via control-plane activity logs.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/throughput-request-units",
           "rel": "reference",
-          "title": "Partitioning and horizontal scaling"
+          "title": "Request units and throughput in Azure Cosmos DB"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/provision-throughput-autoscale",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/autoscale-provisioned",
           "rel": "reference",
-          "title": "Autoscale throughput"
+          "title": "Autoscale provisioned throughput"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/index-policy",
@@ -1255,7 +1377,12 @@
           "title": "Integrated cache"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/performance-tips",
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/distribute-data-globally",
+          "rel": "reference",
+          "title": "Distribute data globally"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/performance-tips",
           "rel": "reference",
           "title": "Performance tips for .NET SDK"
         }

@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T23:27:15Z",
+    "generated": "2026-12-09T14:05:13Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "5d8f8296-c938-4770-b892-e721691ebf0d",
-      "status": "not-supported",
-      "statement": "Azure Storage Sync does not decrypt or inspect the TLS traffic it carries. The agent-to-service channel is encrypted end to end with TLS, and the service offers no interception point, no proxy mode, and no way to present a substituted certificate to the sync agent. Azure Firewall with TLS inspection can be placed in the path only if the sync traffic is forced through it, and the File Sync agent does not document support for a TLS-inspecting intermediary; certificate pinning and the agent's trust model mean interception is not a supported configuration. The service therefore cannot satisfy this control on its own, and no documented compensating option exists within Storage Sync.",
+      "status": "partial",
+      "statement": "Azure Storage Sync does not decrypt or inspect TLS traffic itself, and it cannot: the agent-to-service channel is encrypted end to end and the service has no visibility into, or configuration for, the plaintext of that traffic. Azure Firewall with TLS inspection is the documented mechanism that can sit on the path, but it only works where the traffic is routed through the firewall and the client trusts the firewall's inspection certificate. The Azure File Sync agent does not support being configured with a custom certificate authority for its service endpoint in a way that permits interception, so TLS inspection of agent-to-Storage-Sync-Service traffic is not a supported configuration. What can be done is to force agent and workload traffic through a firewall for logging and filtering at the network layer, and to apply TLS inspection to other HTTPS traffic in the same egress path. Treat this control as not met for the sync channel itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
           "rel": "reference",
-          "title": "Azure Firewall TLS inspection"
+          "title": "Azure Firewall TLS inspection",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,31 @@
       "control-id": "ism-0348",
       "uuid": "01115f00-da71-4145-963b-cdd68d28d7f0",
       "status": "partial",
-      "statement": "Azure File Sync is a replication and tiering agent for Azure Files shares; it has no media sanitisation process of its own. What it does offer is a set of documented deletion and retention behaviours you can build a procedure around: cloud-tiering and server endpoint deletion, share-level soft delete with a configurable retention window, and Azure Files share snapshots. Deletion of a server endpoint or a file does not itself produce an audit record of the destruction, so the procedure has to be assembled from Azure Files soft delete settings, storage account diagnostic settings that route file and share deletion events to a Log Analytics workspace, and Azure Resource Manager activity logs for control-plane deletions of sync groups, server endpoints and storage accounts. Cryptographic erasure via customer-managed key revocation is available only at storage-account scope and destroys the whole account's data, not individual files. The service supplies the mechanisms; the written sanitisation procedure, roles and review cadence remain customer responsibilities.",
+      "statement": "Azure File Sync (the service behind Storage Sync) gives you mechanisms that a sanitisation process can be built on, but it does not itself constitute a documented sanitisation process or procedure. On the server side, cloud tiering means data lives on registered Windows Server endpoints as well as in the Azure file share; deleting the sync group or the storage account does not sanitise the on-premises endpoints, and those endpoints must be wiped under your own procedure. In Azure, the file share supports soft delete (retention 1-365 days) and share snapshots, so a deletion is reversible for the retention window rather than immediately destructive; purge protection on the storage account blocks permanent deletion of the share and its snapshots for the configured period. Cryptographic erasure is available by encrypting the storage account with a customer-managed key in Key Vault and then revoking or deleting the key, which renders the ciphertext unreadable. Immutability policies (time-based retention, legal hold) prevent deletion rather than perform it. None of these record or govern the process itself; the procedure, roles and evidence remain yours.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/customer-managed-keys-overview",
+          "rel": "reference",
+          "title": "Customer-managed keys for Azure Storage encryption",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-enable-soft-delete",
           "rel": "reference",
-          "title": "Enable soft delete on Azure Files"
+          "title": "Enable soft delete on Azure file shares",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-scale-targets",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-prevent-file-share-deletion",
           "rel": "reference",
-          "title": "Azure File Sync scale targets and limits"
+          "title": "Prevent deletion of Azure file shares (purge protection)",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-server-endpoint",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
           "rel": "reference",
-          "title": "Manage server endpoints in Azure File Sync"
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,17 +81,19 @@
       "control-id": "ism-0400",
       "uuid": "fd6fe848-28f9-42e1-b209-7dbd72e61a80",
       "status": "partial",
-      "statement": "Azure Storage Sync (Azure File Sync) is a service built from a Storage Sync Service resource, registered servers, sync groups, cloud endpoints (Azure file shares) and server endpoints. The service itself has no concept of an environment boundary: a sync group replicates the same data set to every server endpoint in it, so any server registered into a sync group receives production data. Segregation therefore depends entirely on how the customer arranges Azure resources. Separate subscriptions give the strongest boundary, since the Storage Sync Service, its registered servers, storage accounts and the managed identity used for cloud tiering all live within a subscription and cannot span subscriptions. Resource groups alone are only an administrative grouping and do not prevent a server from being registered to a Storage Sync Service in another resource group in the same subscription. Management groups inherit policy and RBAC but do not isolate data. Virtual networks are not used by the sync agent's data path, so network separation does not stop comingling. The customer must also keep separate sync groups and separate registered servers per environment.",
+      "statement": "Azure Storage Sync (Azure File Sync) is a service that links Windows Server file servers to an Azure file share through a registered server and a sync group. The service itself has no notion of development, test, staging or production environments: a storage sync service, sync group, registered server and cloud endpoint are all flat resources, and nothing in the resource model prevents a server or share from one environment being joined to a sync group used by another. Segregation therefore depends entirely on how the customer arranges the surrounding Azure constructs. Separate subscriptions give the strongest boundary, since the storage sync service, storage accounts and the servers' registered identities are scoped per subscription and cross-subscription sync is not a supported configuration. Separate resource groups and management groups give policy and RBAC separation but share the subscription's limits and any subscription-level role assignment. Separate virtual networks are largely irrelevant to the sync path, because registered servers reach the service over outbound HTTPS to the service endpoint rather than over private network peering. The service supports the control only as a building block; the actual separation is a customer design decision.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
+          "rel": "reference",
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
-          "rel": "reference",
-          "title": "Register/unregister a server with Azure File Sync"
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,22 +104,25 @@
       "control-id": "ism-0430",
       "uuid": "019bda1a-dedf-4b6b-9b2b-61b4981670c0",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync cloud service) has no per-user access model of its own: authorisation is entirely through Microsoft Entra ID and Azure RBAC on the sync service, storage account and registered servers, so removing a person's legitimate access is done by removing their role assignments, which take effect on the next token refresh rather than instantly. The service does expose levers for suspending access to the service as a whole during an incident: the storage sync service and storage account can have public network access disabled or be restricted to private endpoints, the sync service can be deleted (which stops all server endpoints and cloud tiering), and the storage account keys and SAS tokens used by registered servers can be rotated or revoked. These are blunt, service-wide measures, not per-user ones, and disabling public network access does not remove existing data-plane authorisation. Same-day removal of an individual's access therefore depends on Entra ID and RBAC processes outside this service.",
+      "statement": "Azure Storage Sync (Azure File Sync) has no user-facing access model of its own: the service is a control-plane resource plus a registered server agent, and access is governed by Microsoft Entra ID RBAC on the resource, the storage account's shared key and SAS credentials, and the agent's certificate-based registration. Removing a person's legitimate access the same day is achievable by removing their Entra ID role assignments on the sync service and storage account, and by disabling public network access or restricting the storage firewall so the service endpoint is unreachable. However, the sync service's own data-plane traffic between the agent and the service is authenticated by the server registration key and certificate, not by user identity, so revoking a person's access does not stop a still-registered server from syncing. That requires unregistering the server or rotating the storage account keys, which is a separate, more disruptive action. There is no per-user session to terminate.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-firewall-and-proxy",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security",
           "rel": "reference",
-          "title": "Azure File Sync firewall and proxy settings"
+          "title": "Configure Azure Storage firewalls and virtual networks",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Manage registered servers with Azure File Sync"
+          "title": "Register/unregister a server with Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -117,17 +133,19 @@
       "control-id": "ism-0445",
       "uuid": "66bc7a2c-5b76-4c3c-8681-39f206ddddbc",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync service) has no privileged accounts of its own; administration is performed through Microsoft Entra ID identities holding Azure RBAC roles. The provider defines service-specific roles for the sync service: Storage File Data SMB Share Contributor, Storage File Data SMB Share Elevated Contributor, Storage File Data SMB Share Reader, and the Storage Sync Administrator role, alongside the generic Owner, Contributor and Reader. Owner and Contributor at subscription scope let a holder create, reconfigure or delete sync services, sync groups, registered servers and cloud endpoints, and Contributor can also assign roles indirectly through resource creation. Nothing in the service enforces that these assignments are made to dedicated privileged identities rather than everyday accounts; that separation is a customer identity-governance decision implemented in Entra ID (separate admin accounts, PIM, Conditional Access). The service supports the control only insofar as RBAC can be scoped to those dedicated accounts.",
+      "statement": "Azure Storage Sync is a managed sync service whose control plane is Azure Resource Manager; it has no accounts of its own. The roles that apply are the generic Owner, Contributor and Reader, plus the service-specific Azure File Sync Administrator and Azure File Sync Reader roles. Owner and Contributor can create, reconfigure and delete sync services, sync groups, cloud endpoints and registered servers, and Contributor can also hand out role assignments at the scope it holds, so assigning either at subscription scope gives broad reach over every storage account and sync resource in the subscription. Azure RBAC does not enforce that a privileged identity is used only for privileged duties; that separation depends on the customer's directory governance, conditional access and privileged identity management. The service can support the control through scoped, dedicated role assignments, but the dedicated-account discipline itself is a customer process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -138,12 +156,13 @@
       "control-id": "ism-1030",
       "uuid": "ab193ee0-dd60-46ac-b02d-e7971a839f94",
       "status": "not-applicable",
-      "statement": "Azure Storage Sync is a replication and tiering service for file shares; it is not a network gateway and does not sit at a network perimeter. It has no firewall ruleset of its own and no traffic path that a network intrusion detection or prevention system would be placed inside of. The service's network exposure is limited to the sync service endpoint that registered Windows servers connect to, and to the Azure file share it tiers to; inspection of that traffic is a property of the customer's network design (Azure Firewall, Network Virtualization, third-party NVA or Azure Network Security Perimeter), not of Storage Sync. There is no Storage Sync capability that satisfies or partially satisfies this control, so it is out of scope for this service.",
+      "statement": "Storage Sync is a replication and tiering service for SMB file shares; it does not provide a network gateway, and it does not sit behind a customer-managed firewall ruleset in the path of network traffic. There is no gateway in this service for a network intrusion detection or prevention system to be placed inside of. Network filtering relevant to the service is limited to storage account firewall and private endpoint configuration and to the ports used by the Azure File Sync agent on the registered server, which are covered by host and network controls outside this service. No NIDS/NIPS capability is offered by Storage Sync, and none is expected of it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-considerations",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -154,17 +173,19 @@
       "control-id": "ism-1139",
       "uuid": "7d87f13d-48b3-4276-9edd-e5c79b96a19f",
       "status": "partial",
-      "statement": "The Azure File Sync agent and service communicate over TLS, and the storage account backing the sync share can be configured with a minimum TLS version of 1.2 via the minimumTlsVersion property. Azure Storage does not currently offer a setting that mandates TLS 1.3 only; the highest enforceable floor is TLS 1.2, and TLS 1.3 support for Storage endpoints is not a documented customer-selectable minimum. The sync agent's own outbound connections to the service are governed by the agent and the platform rather than by a customer-facing TLS version setting. So the service can be pinned to the latest version it supports, but it cannot be shown to enforce TLS 1.3 exclusively, which is what this control asks for.",
+      "statement": "The Storage Sync service endpoint accepts TLS 1.2 and above; TLS 1.0 and 1.1 are not supported for the agent-to-service channel, and Microsoft documents TLS 1.2 as the minimum for the sync protocol. However, the Storage Sync resource does not expose a customer-settable minimumTlsVersion property in the way a storage account does, so an organisation cannot pin the service to TLS 1.3 or otherwise raise the floor beyond what the platform enforces. The adjacent storage account used for the cloud endpoint does allow minimumTlsVersion to be set to TLS1_2 or TLS1_3, and that setting should be applied there. Because the latest-version requirement cannot be enforced on the Storage Sync resource itself, this is a partial fit.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Enforce a minimum required version of TLS for requests to a storage account"
+          "title": "Enforce a minimum required version of TLS for a storage account",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-security",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync security",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -174,13 +195,14 @@
     {
       "control-id": "ism-1175",
       "uuid": "1e331906-d0ae-458f-932f-a62054523f3c",
-      "status": "not-supported",
-      "statement": "Storage Sync has no concept of privileged user accounts, internet access, email or web browsing, and provides no mechanism to prevent a privileged account from reaching the internet. The sync agent runs as a service under a local system or service account on the file server and does not broker user internet access. Preventing privileged accounts from browsing the web or using email must be enforced elsewhere: egress rules in Azure Firewall or NSGs, Windows Firewall outbound rules, and Conditional Access or Intune policies restricting privileged identities to compliant, managed devices. None of these are Storage Sync capabilities, and the service cannot compensate for their absence. This control is out of the service's scope and is not supported by it.",
+      "status": "not-applicable",
+      "statement": "Storage Sync does not authenticate end users and has no concept of a privileged user account that it could block from the internet, email or web services. Access to the service is by Azure RBAC on the storage sync service resource and by the registered server's agent identity; there is no interactive sign-in to Storage Sync itself. Preventing privileged administrators from browsing the web or reading mail is a function of the identity provider, endpoint management and network egress controls, not of this service. The nearest thing Storage Sync offers is that it can be made reachable only over a private endpoint, which removes one internet-facing destination from an administrator's path, but that is a network exposure reduction rather than a restriction on the account's internet use.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Registering a server with Azure File Sync"
+          "title": "Azure File Sync networking endpoints",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -191,17 +213,19 @@
       "control-id": "ism-1263",
       "uuid": "cacf4bd2-c703-4714-a55a-9a40446a80a4",
       "status": "partial",
-      "statement": "Azure Storage Sync does not define per-server-application accounts. Administrative separation is expressed through Azure RBAC role assignments scoped to individual sync services, storage accounts or resource groups, so a distinct Entra ID identity can be granted, for example, Storage Sync Administrator on one sync service and nothing elsewhere. The Storage Sync Administrator role is intended for managing sync services and registered servers without granting data-plane access, which supports least-privilege separation between the sync administration function and other duties. However, the service itself does not create, name or enforce unique accounts per server application; it only provides the assignment surface. Whether each administrative function actually uses its own unique privileged identity depends on customer process and Entra ID governance, so this is only partly supported by the service.",
+      "statement": "Storage Sync does not define per-application accounts. Administration is performed through Azure RBAC principals, and the service-specific roles (Azure File Sync Administrator, Azure File Sync Reader) can be assigned to distinct groups or service principals so that each administrative function uses its own identity rather than a shared one. Registered servers are represented by server objects in the sync service, not by logon accounts. Whether each server application is administered by a unique privileged account is therefore a directory and process decision the customer makes; the service only provides the role-assignment granularity to make it possible. Assigning Contributor at subscription scope would work against the control, because one identity would then cover every sync service and storage resource in the subscription.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#storage",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles - Storage"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Register/unregister a server with Azure File Sync"
+          "title": "Register a server with Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -211,13 +235,20 @@
     {
       "control-id": "ism-1369",
       "uuid": "fc93fa8b-c3a5-41d7-8deb-f415ba42d39d",
-      "status": "not-supported",
-      "statement": "Azure Storage and Azure File Sync do not expose any customer control over TLS cipher suites. Cipher suite negotiation for Storage endpoints is determined by the Azure front-end and the client, and there is no storage account property, policy or agent setting that restricts the negotiated suite to AES-GCM or removes CBC-based suites. The sync agent likewise offers no cipher suite configuration. A customer can influence the outcome only indirectly, by controlling the client operating system's TLS cipher suite order on the servers running the agent, which is a host-level measure outside the service. Because the service provides no mechanism to require AES-GCM for its TLS connections, this control cannot be satisfied by the service itself.",
+      "status": "partial",
+      "statement": "The Storage Sync agent channel and the SMB channel to the Azure file share negotiate AES-GCM cipher suites (for example TLS_AES_128_GCM_SHA256 and TLS_AES_256_GCM_SHA384) as part of the platform's TLS 1.2/1.3 cipher set, and SMB 3.1.1 supports AES-128-GCM and AES-256-GCM for the data path. What the customer cannot do is restrict the Storage Sync service to AES-GCM only: there is no per-resource cipher suite policy on the Storage Sync resource, and the agent does not expose a cipher allow-list. Cipher suite ordering and selection are managed by the platform and by the operating system on the registered server. On the storage account side, SMB encryption and the TLS cipher set can be influenced only indirectly through the OS and minimum TLS settings. The capability exists but cannot be enforced at the service boundary, so this is partial.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Enforce a minimum required version of TLS for requests to a storage account"
+          "title": "TLS configuration for Azure Storage",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-planning",
+          "rel": "reference",
+          "title": "Planning for Azure Files",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -228,17 +259,19 @@
       "control-id": "ism-1385",
       "uuid": "da079731-49ad-4e79-92e7-4b51c180c5bd",
       "status": "partial",
-      "statement": "Storage Sync has no administrative plane of its own beyond the Azure control plane (portal, ARM, PowerShell/CLI) and the server agent's local management. Segregation of administrative access is therefore achieved with Azure services: restrict the Storage Sync resource and its storage account to private endpoints, disable public network access, and reach the Azure portal and management endpoints through Azure Bastion or a private jump host in a dedicated management subnet rather than from the internet. Azure Bastion provides browser or native-client RDP/SSH to the file servers without exposing them to inbound internet traffic, and privileged role assignments (Owner, Contributor, Storage File Data SMB Share Elevated Contributor) can be scoped to a management identity. The service does not itself enforce a separate administrative network; that separation is a customer architecture outcome using Bastion, private endpoints and NSGs. Hence partial.",
+      "statement": "Storage Sync has no administrative plane of its own that a customer can place in a segregated management network; administration happens through the Azure control plane (portal, ARM, PowerShell/CLI), which is reached over the internet unless the organisation fronts it with something else. What the service does support is removal of the data-plane internet exposure: a private endpoint for the storage sync service with public network access disabled, and the same treatment for the backing storage account, so the sync traffic and the management of sync groups, server endpoints and cloud tiering can be performed from a host inside the private network. Azure Bastion is the documented way to reach that host without giving it a public IP. The control-plane path itself is not covered by Storage Sync and must be handled by conditional access, PIM and, where required, a private control-plane route.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Azure File Sync networking endpoints"
+          "title": "Azure File Sync networking endpoints",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -248,18 +281,14 @@
     {
       "control-id": "ism-1416",
       "uuid": "c2eacfb1-56a2-4469-8452-f70a3091a319",
-      "status": "partial",
-      "statement": "Storage Sync is not a host firewall and does not install or manage one. The Windows Server hosts running the sync agent rely on Windows Defender Firewall with Advanced Security, which the customer configures to permit only the documented agent traffic (outbound TCP 443 to the Storage Sync service and storage endpoints, plus the file sync monitoring and telemetry endpoints) and to block unsolicited inbound connections. On the Azure side, NSGs attached to the server subnet and NICs act as a stateful packet filter, and Azure Firewall can restrict outbound FQDN-based egress to the approved service endpoints. The service documents the required endpoints, which makes an approved allow-list feasible, but the firewall itself is a Windows or Azure network control, not a Storage Sync capability. Partial: the service supplies the endpoint list; enforcement is by Windows Firewall, NSGs and Azure Firewall.",
+      "status": "not-applicable",
+      "statement": "Storage Sync is a managed Azure service; it has no workstation or server operating system on which the customer installs or configures a host-based software firewall. The only customer-controlled compute in the picture is the Windows Server or Azure VM running the File Sync agent, and any host firewall on that machine is a function of Windows Defender Firewall, not of Storage Sync. The service does not configure, enforce or report on host firewall rules, and it cannot restrict which applications on a registered server may open outbound connections. Host firewall policy for the agent servers must be delivered through Group Policy, Azure Policy guest configuration or a management platform, and the network-level equivalent is the NSG or Azure Firewall in front of the private endpoint.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-firewall/azure-firewall-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-endpoint",
           "rel": "reference",
-          "title": "Azure Firewall overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
-          "rel": "reference",
-          "title": "Azure File Sync networking endpoints and ports"
+          "title": "Azure File Sync server endpoints",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -270,22 +299,25 @@
       "control-id": "ism-1431",
       "uuid": "2d422bcd-ee2e-47b7-8bf6-67d1cf63abbc",
       "status": "partial",
-      "statement": "Azure Storage Sync is a control-plane and data-movement service: an agent on each registered server pushes and pulls file changes to an Azure file share, and the sync service orchestrates change enumeration, conflict resolution and tiering. It does not expose a public application endpoint that customers can rate-limit, and there is no API Management or Front Door fronting option for the sync traffic itself. What the platform does document is the capacity and cost side: sync traffic is throttled by the service, per-server upload/download rates can be capped through the agent configuration, and cloud tiering limits how much data is pulled down. Cost exposure from a flood is bounded by the fact that only registered servers with valid agent credentials can drive sync, and by the share's capacity and transaction pricing. Availability monitoring is available through Azure Monitor metrics and alerts on sync status, but the customer must set the thresholds. The remaining items - pre-agreed shutdown thresholds, pre-approved actions and upstream traffic-blocking arrangements - are contractual and must be agreed with Microsoft through the account team; the documentation does not supply them.",
+      "statement": "Azure Storage Sync is a control-plane and data-movement service: an agent on a registered server pushes file changes to an Azure file share, and the service itself exposes no public inbound endpoint that an attacker can flood. The DoS conversation therefore centres on the Azure file share and storage account it writes to, and on the sync service's own throttling. Microsoft documents per-server and per-share sync throughput limits, change-detection and recall throttling, and cloud-tiering policies that cap egress and recall volume, which bound how hard the backend storage is driven. Storage accounts support firewall rules, private endpoints and network routing restrictions so the share is not internet-reachable. Azure DDoS Protection and Front Door do not apply to Storage Sync, because it is not a public HTTP front end. Capacity, cost exposure, alerting thresholds, service-disable thresholds, pre-agreed actions and upstream filtering arrangements are commercial and contractual matters that must be agreed with Microsoft and recorded in the organisation's own documentation; the service's documented options only inform that discussion.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security",
+          "rel": "reference",
+          "title": "Configure Azure Storage firewalls and virtual networks",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-cloud-tiering-overview",
           "rel": "reference",
-          "title": "Cloud tiering overview"
+          "title": "Cloud tiering overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-performance-and-scalability",
           "rel": "reference",
-          "title": "Monitor Azure File Sync"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-endpoint-create",
-          "rel": "reference",
-          "title": "Create a server endpoint (bandwidth throttling)"
+          "title": "Azure File Sync performance and scalability",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -296,17 +328,19 @@
       "control-id": "ism-1436",
       "uuid": "f89d4b02-e939-4882-9eea-99a8e4462697",
       "status": "partial",
-      "statement": "Storage Sync itself has no dedicated network footprint to segregate: the sync service is a Microsoft-managed backend, and the only customer-visible surfaces are the storage account holding the file shares and the registered servers. Segregation is therefore achieved by placing the storage account in its own subscription or resource group with private endpoints and firewall rules restricted to the registered servers, and by keeping the sync service's storage account separate from accounts used for other, more exposed workloads. The sync service's own endpoints are Microsoft-operated and shared across tenants, so the customer cannot isolate them; that part of the control depends on Microsoft's internal separation, which is not something the service documentation lets you verify. Note also that the Storage Sync service resource is regional and tied to the storage account, so segregation must be designed at the storage-account and network level rather than at the sync service level.",
+      "statement": "Storage Sync has no dedicated network segment of its own; segregation is achieved through the storage account and network design around it. The Azure file share that Storage Sync targets can be placed in a storage account with firewall rules, private endpoints and selected virtual network access, so it is reachable only from the networks hosting the registered servers and not from internet-facing workloads. Registered servers can be grouped into sync groups and cloud endpoints per storage account, letting a share used by a high-exposure workload be kept in a separate account from shares used by critical services. The sync service's own control-plane traffic is Microsoft-managed and cannot be segmented by the customer. Whether critical shares are actually isolated depends on the customer's account, network and sync-group design, so the service supports segregation but does not enforce it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security",
           "rel": "reference",
-          "title": "Configure Azure Storage firewalls and virtual networks"
+          "title": "Configure Azure Storage firewalls and virtual networks",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -317,22 +351,19 @@
       "control-id": "ism-1508",
       "uuid": "26ac210c-ced1-4b82-ac9a-7c9a065f674d",
       "status": "partial",
-      "statement": "Privileged operations on Storage Sync resources - creating or deleting a Storage Sync Service, sync groups, cloud endpoints and registered servers - are gated by Azure RBAC, so the Owner and Contributor roles and any custom role containing Microsoft.StorageSync write or delete actions are the privileged set. Microsoft documents that the Storage Sync Administrator role can perform all management tasks but cannot assign roles, which is a useful separation from Owner. Scope assignments to the narrowest resource group holding the sync service rather than subscription or management group, and use deny assignments or Azure Policy to block broad Contributor grants. Privileged Identity Management can make these role assignments eligible rather than permanent, with approval, MFA and justification required at activation, and time-bound windows. The gap is the server side: the Azure File Sync agent runs as a local administrator on each registered Windows Server, and the service provides no mechanism to constrain what that local administrator can do, so the privileged-access requirement is only partly met by Azure RBAC alone.",
+      "statement": "Privileged access to Storage Sync configuration is limited through RBAC role assignments scoped as narrowly as the resource group or the individual Storage Sync Service, using roles such as Storage Sync Contributor rather than broad Contributor or Owner. Custom roles can restrict the specific resource provider operations granted. Privileged Identity Management supports eligible assignments for these roles with activation requirements: justification, approver, multi-factor authentication, maximum activation duration and access reviews. The gap is that the highest-impact privileged capability in a File Sync deployment is not the sync service object but the storage account keys and the on-premises server, and the Storage Sync Contributor role itself is broad within its scope. Key-based access bypasses RBAC unless key access is disabled on the storage account, and local administrator rights on the registered server are outside Azure RBAC. Limiting privileged access fully needs storage account key restrictions, Entra ID-based data-plane roles and server-side controls alongside the sync service roles.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-security",
           "rel": "reference",
-          "title": "Azure built-in roles for Storage"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
-          "rel": "reference",
-          "title": "Register/unregister a server with Azure File Sync"
+          "title": "Azure File Sync security",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "title": "What is Microsoft Entra Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -342,23 +373,20 @@
     {
       "control-id": "ism-1509",
       "uuid": "00c94974-4f71-42c9-836a-2849a4db1ff0",
-      "status": "implemented",
-      "statement": "Privileged operations on Azure Storage Sync are Azure control-plane actions and are recorded in the Azure Activity Log, which captures write and delete operations on the Storage Sync Service, sync groups, registered servers and cloud tiering policies, together with the calling identity. Entra ID sign-in and audit logs record privileged role activations and assignments, including PIM activations. These logs can be routed to a Log Analytics workspace, a storage account or an event hub through diagnostic settings, and analysed with Microsoft Sentinel or another SIEM. Microsoft states that Activity Log entries are retained by the platform for 90 days, so centralisation is required for longer retention. The service itself does not emit its own privileged-access audit stream beyond what the platform records, and data-plane file operations are logged separately through storage account logging rather than as privileged events.",
+      "status": "partial",
+      "statement": "Privileged operations on Storage Sync resources are recorded in the Azure Activity Log as control-plane events, including role assignment changes, Storage Sync Service creation or deletion, sync group and cloud endpoint changes, and registered server operations. Activity Log entries can be routed to a Log Analytics workspace, a storage account or an event hub via a diagnostic setting, and Entra ID sign-in and audit logs capture privileged sign-ins and PIM activations when tenant diagnostic settings are configured. Two limits apply: the Activity Log is a platform log retained for 90 days by default unless exported, and the data-plane operations performed by the File Sync agent on file shares are not privileged-access events in the same sense and are logged separately through storage diagnostics. Centralisation and retention are customer configuration, not service defaults.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-to-log-analytics",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
-          "rel": "reference",
-          "title": "Microsoft Entra audit logs"
+          "title": "Export Entra ID logs to Log Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -369,17 +397,19 @@
       "control-id": "ism-1511",
       "uuid": "cd0e39f4-bf26-4b26-9752-8a43b5af4a50",
       "status": "partial",
-      "statement": "Storage Sync does not perform backups or set retention. It does support the surrounding configuration that lets you meet retention and criticality requirements: cloud tiering keeps a defined portion of data in the cloud share, Azure Files share snapshots and Azure Backup policies on the cloud endpoint set retention, and resource locks plus soft delete on the storage account protect against accidental loss. The sync topology itself (sync groups, server endpoints, tiering policy) has no retention or versioning, so its recoverability depends on infrastructure as code definitions kept under version control. Whether the resulting retention matches business continuity requirements is a customer determination; the service supplies the levers but no policy enforcement or reporting against a business criticality classification.",
+      "statement": "Retention for Storage Sync data is set through Azure Backup policy on the Azure file share, with separate daily, weekly, monthly and yearly retention rules and an optional instant-restore tier, so retention can be aligned to business criticality. Azure Files share snapshots taken by the service are independent of the sync topology, and the vault can be configured with soft delete and immutable storage to protect those recovery points. Storage Sync's own settings, such as cloud tiering thresholds and volume free space policy, are not backed up by any Azure mechanism; they must be captured in source control and redeployed. The service therefore supports policy-driven, retention-tiered backup of the data and enables configuration capture through ARM/Bicep/Terraform, but it does not itself perform backup of applications or of its own settings, and matching retention to business continuity requirements remains a customer design decision.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-files",
+          "rel": "reference",
+          "title": "Back up Azure file shares",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-cloud-tiering-overview",
           "rel": "reference",
-          "title": "Cloud tiering overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
-          "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Cloud tiering overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -390,22 +420,25 @@
       "control-id": "ism-1574",
       "uuid": "2e578f77-514e-40a2-9bee-3efd7da5e454",
       "status": "partial",
-      "statement": "Azure File Sync stores authoritative data in Azure Files and keeps a local cache on registered servers, so portability depends on the storage layer rather than the sync service. Azure Files supports SMB and NFS mounts, REST and SMB access, AzCopy and Storage Explorer for bulk export, and share snapshots for point-in-time copies; the sync service itself adds no export path and no proprietary format, and removing a server endpoint leaves the Azure share intact. Data can therefore be backed up, migrated and retained after decommissioning of the sync topology. What the service does not do is put any of this into your contract: the terms governing data location, retention after termination and return of data come from the Microsoft Products and Services Data Protection Addendum and the customer agreement, and the specific backup, migration and decommissioning arrangements must be negotiated and documented by you. The technical capability is present; the contractual documentation is a customer and procurement action.",
+      "statement": "Storage Sync is a hybrid service, so the contractual picture is split. Microsoft's published terms and documentation cover the Azure side: data is held in an Azure file share in a storage account you own, encrypted at rest, and can be exported at any time using standard Azure Files tooling (AzCopy, Storage Explorer, REST/SMB) or copied to another region or account, so migration and decommissioning of the cloud copy do not depend on Microsoft returning data to you. Microsoft also documents the service's data handling in the Microsoft Product Terms, DPA and the Azure data residency and retention documentation. What is not covered by the service is the on-premises endpoint data and the sync topology itself: the server-side copies, the cloud tiering configuration and the sync group metadata are your responsibility to document, and any arrangement with a hosting or managed-service provider for those servers sits outside the Azure contract. The service provides no contractual artefact of its own; you must reference the Microsoft terms in your own agreement.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage-sync/storage-sync-files-deployment-guide",
+          "rel": "reference",
+          "title": "Deploy Azure File Sync",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-migration-overview",
           "rel": "reference",
-          "title": "Azure Files migration overview"
+          "title": "Azure Files migration overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-smb-azure-files",
+          "href": "https://www.microsoft.com/licensing/docs/view/Microsoft-Products-and-Services-Data-Protection-Addendum-DPA",
           "rel": "reference",
-          "title": "SMB access to Azure file shares"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-australia",
-          "rel": "reference",
-          "title": "Microsoft compliance offering: Australian ISM"
+          "title": "Microsoft Products and Services Data Protection Addendum",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -415,18 +448,19 @@
     {
       "control-id": "ism-1579",
       "uuid": "91afc3f1-10e8-4642-99d2-8492b2b3d0bb",
-      "status": "partial",
-      "statement": "Azure File Sync has no autoscale rules of its own: there is no elastic scaling of the sync service in response to demand. Capacity is instead governed by documented limits and by the size of the backing Azure Files share and the number of registered servers and sync groups per sync service. The provider does document the service's scale targets and the throttling behaviour that applies when those limits are approached, which supports capacity planning discussion. Dynamic scaling in response to genuine demand spikes is not a capability of this service; the customer must size the storage account and server fleet ahead of demand, and can use Azure Monitor metrics on the storage account and sync service to observe headroom. Verification is by load or bulk-change testing in a non-production environment against the documented limits, and by reviewing throttling and quota metrics rather than by observing automatic scale-out.",
+      "status": "not-supported",
+      "statement": "Azure Storage Sync does not scale resources dynamically in response to demand. There are no autoscale rules for a sync service: the number of registered servers, sync groups and cloud endpoints is fixed by configuration, and throughput is governed by the sync service's own limits and by the performance of the storage account and the on-premises server, not by elastic scaling. Microsoft documents scale targets and throttling behaviour rather than demand-driven scaling, so a provider capability to scale in response to genuine demand spikes cannot be discussed or verified for this service. Capacity planning should instead be based on documented limits (servers per sync service, sync groups per service, cloud endpoints per group, files per share) and on measured sync throughput. Testing is limited to load-testing against those documented ceilings in a non-production environment to confirm where throttling begins; there is no autoscale behaviour to verify.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
           "rel": "reference",
-          "title": "Azure subscription and service limits"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-scale-targets",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-scale-targets",
           "rel": "reference",
-          "title": "Azure File Sync scale targets"
+          "title": "Azure File Sync scale targets",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -437,17 +471,24 @@
       "control-id": "ism-1580",
       "uuid": "db0b1848-f89b-4900-97d4-d66457a878a2",
       "status": "partial",
-      "statement": "Azure File Sync is a hybrid service: a cloud Storage Sync Service resource (a control-plane object holding sync groups, registered servers and cloud endpoints) plus an Azure Files share, with on-premises Windows Server or Azure File Sync-enabled Windows Server nodes acting as sync members. The service itself does not offer a zone-redundant or geo-redundant deployment of the sync service resource; it is a regional control-plane resource whose availability is handled by the platform. Resilience of the data plane depends on the redundancy option chosen for the backing Azure Files share (zone-redundant or geo-redundant storage), and on having multiple registered servers in a sync group so that a local server failure does not stop change enumeration and propagation. Automatic transition between zones is therefore not a property the sync service configures; it is inherited from the storage account redundancy tier and from the customer's server topology. Testing: fail a sync member or take a server offline and confirm other members continue to sync; verify the storage account redundancy and perform a storage failover test in a non-production subscription.",
+      "statement": "Azure Storage Sync is a control-plane service (a sync service plus registered servers and cloud endpoints) rather than a data-plane store, so the zone and region redundancy of the storage account it targets is a property of that account, not of the sync service. The sync service itself is offered in a single region per sync service resource and Microsoft does not document a zone-redundant or multi-region deployment of the sync service, so automatic transition between availability zones for the sync service cannot be configured. What can be architected is the storage side: the cloud endpoint's storage account can be zone-redundant (ZRS) or geo-redundant (GZRS/RA-GRS), and the on-premises server side can be clustered. Failover of the sync service to another region is a manual rebuild (new sync service, re-register servers, re-create endpoints), not an automatic transition. Testing: simulate a zone loss in a non-production subscription and observe whether the storage account remains reachable and sync continues; document that the sync service itself has no zone failover to test.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy",
           "rel": "reference",
-          "title": "Azure Storage redundancy"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-disaster-recovery-and-storage-tiering",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Azure File Sync disaster recovery and storage tiering",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
+          "rel": "reference",
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -457,18 +498,24 @@
     {
       "control-id": "ism-1581",
       "uuid": "c6d6c84f-ffb7-41e4-8868-d67280734116",
-      "status": "implemented",
-      "statement": "Azure File Sync emits metrics and diagnostic logs to Azure Monitor, including sync session health, per-server sync status, cloud tiering results, bytes synced and recall activity, and the sync service resource exposes platform metrics. Azure Monitor alert rules can be created on these metrics and on activity log events, and metric alerts can be configured to fire on capacity-related signals such as storage account used capacity and file share usage against quota. Azure Monitor also provides near-real-time metric alerting with action groups for notification and automation. This gives a documented mechanism for continuous monitoring of capacity and availability of the sync topology, provided the customer configures the alert rules, retention and action groups. Testing: deliberately break a sync endpoint or fill a share toward quota in a test subscription and confirm alerts fire and reach the action group.",
+      "status": "partial",
+      "statement": "Azure Storage Sync emits metrics and diagnostic logs to Azure Monitor, including sync session results, per-server sync status, cloud tiering recall statistics, bytes synced and server heartbeat/online status. These can drive near-real-time alerts (for example on a server going offline, repeated sync session failures, or recall/throughput anomalies), and Azure Monitor alert rules can notify or trigger automation. However, the service does not expose a capacity metric for the sync service itself in the sense of headroom against its scale limits, and it does not monitor the availability of the on-premises server beyond heartbeat and sync status. Continuous monitoring of storage account capacity and availability must come from the storage account's own metrics (used capacity, availability, latency) and from Azure Resource Health. Testing: deliberately stop the storage sync agent on a test server and confirm the offline alert fires within the expected window; force a sync error and confirm the failure alert; verify alert routing to the nominated recipients.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
+          "href": "https://learn.microsoft.com/en-us/azure/service-health/resource-health-overview",
           "rel": "reference",
-          "title": "Monitor Azure File Sync"
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-monitoring",
+          "rel": "reference",
+          "title": "Monitor Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -479,17 +526,19 @@
       "control-id": "ism-1586",
       "uuid": "6bc5cc99-6c05-4e61-b77f-1cd8b7d2d676",
       "status": "partial",
-      "statement": "Azure Storage Sync produces diagnostic and activity records that show sync sessions, server endpoint health, recall and tiering activity, and changes to the Storage Sync Service and its registered servers. Storage account diagnostic settings can capture control-plane and data-plane events, and Azure Monitor activity logs record configuration changes. These logs evidence that sync occurred and how much data moved, but they do not enumerate individual files imported or exported, and they are not a data-transfer log in the sense of a complete record of every item crossing the boundary. To get per-file records an organisation would need to combine the service's metrics and logs with its own file-server auditing, which is outside the service.",
+      "statement": "Azure Storage Sync does not produce a data-transfer log of file imports and exports. The service emits diagnostic logs through Azure Monitor covering sync session activity, server registration and health, and the storage account provides its own logs for data-plane access to the Azure file shares. Those logs record that a sync session occurred, which server was involved, and which files were transferred in a session, but they are operational telemetry rather than an authoritative record of every import and export with content-level detail, and they are not retained or protected as an audit record by default. To approach the control, enable diagnostic settings on the Storage Sync Service and the storage account, route them to a Log Analytics workspace or a locked storage account, and combine them with Azure Firewall and NSG flow logs for the network path. The customer must define retention, integrity protection and review, and must accept that the service's logs are not a complete transfer ledger.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-cloud-tiering",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor",
           "rel": "reference",
-          "title": "Monitor cloud tiering"
+          "title": "Monitor Azure File Sync",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
           "rel": "reference",
-          "title": "Monitor Azure File Sync"
+          "title": "Azure File Sync monitoring data reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -500,22 +549,25 @@
       "control-id": "ism-1591",
       "uuid": "d4586d7a-9ca1-4f04-8500-d72a160cf044",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest service-wide containment for Azure Storage Sync is to disable public network access on the storage sync service and the storage account, or to apply a deny rule through Azure Policy or a storage account firewall, which blocks new management and data-plane connections. Deleting the storage sync service stops synchronisation and cloud tiering across all registered servers, and rotating the storage account keys or revoking SAS tokens invalidates credentials held by servers and clients. Limits: none of these revoke an already-issued Entra ID token, so a compromised identity with an existing token can continue until the token expires; disabling public network access does not remove RBAC assignments; key rotation does not affect Entra ID-based access; and Azure Policy deny effects apply to new or updated resources, not to blocking traffic to an existing one. Rapid, targeted suspension of a specific user or server requires Entra ID sign-in revocation and Conditional Access outside this service.",
+      "statement": "For malicious activity, the fastest documented levers are: set the storage account firewall default action to Deny (or disable public network access entirely) so the sync service and agent cannot reach the storage endpoint; remove the Entra ID role assignments of the suspected identity; and rotate the storage account access keys, which invalidates shared-key based access. Limits are significant. Disabling public network access on the storage account does not by itself stop the registered server agent from continuing to sync if private endpoint connectivity exists, and the sync service's own management of the server uses the registration key rather than the user's credentials. Key rotation invalidates all clients, not one, and Azure Files clients using Kerberos or Entra ID auth are unaffected by key rotation. Azure Policy deny assignments can block new configuration changes but do not remove existing access, and policy evaluation is not an immediate cut-off. There is no mechanism to revoke a single server's sync access other than unregistering it.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/deny-assignments",
+          "rel": "reference",
+          "title": "Azure Policy deny assignments",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage",
           "rel": "reference",
-          "title": "Manage storage account access keys"
+          "title": "Manage storage account access keys",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Configure Azure Storage firewalls and virtual networks"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-cloud-tiering",
-          "rel": "reference",
-          "title": "Monitor cloud tiering"
+          "title": "Unregister or delete a server from Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -526,22 +578,19 @@
       "control-id": "ism-1610",
       "uuid": "932e9c41-cc3d-4dad-a937-1f586c517e5b",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync service, comprising the Storage Sync Service resource, registered servers, sync groups and cloud tiering) has no service-specific break-glass mechanism of its own. Emergency access is inherited from the Azure control plane: Entra ID emergency accounts excluded from Conditional Access, PIM eligible assignments with emergency activation, and Azure RBAC roles such as Owner, Contributor or Storage Sync Contributor on the Storage Sync Service. Microsoft documents break-glass account design and PIM emergency access guidance, and the customer must document and periodically test the procedure. The gap is that the service provides no artefact for testing emergency access to sync data paths themselves: the customer must design and evidence the test, including recovery of a registered server or sync group, and Microsoft does not test it on the customer's behalf. Note also that Storage Sync Contributor alone does not grant access to the file data in the storage account or on the registered server, so a break-glass plan must cover both planes.",
+      "statement": "Azure Storage Sync (the Azure File Sync service, comprising the Storage Sync Service resource, registered servers, sync groups, cloud endpoints and server endpoints) has no service-native break-glass account or emergency-access mode. Emergency access is assembled from platform primitives: Entra ID emergency accounts excluded from Conditional Access, Privileged Identity Management emergency activation with reduced approval requirements, and Azure RBAC role assignments on the Storage Sync Service scope. Microsoft documents these patterns, but the documented method, its periodic testing and its review after infrastructure change are customer obligations. Note the practical gap: recovery of a sync topology depends on the on-premises Azure File Sync agent and registered server state, which is outside the control plane, so a break-glass path that only restores Azure RBAC will not by itself restore sync. Testing must therefore cover agent re-registration and server endpoint recreation, not just portal access.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-deployment-guide",
           "rel": "reference",
-          "title": "Azure built-in roles for Storage"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
-          "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Deploy Azure File Sync",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -552,22 +601,19 @@
       "control-id": "ism-1649",
       "uuid": "8d2df01e-2025-4b76-86c7-ebf2cb53c04b",
       "status": "partial",
-      "statement": "Just-in-time administration for Storage Sync control-plane operations is supported through Microsoft Entra Privileged Identity Management: make Owner, Contributor, Storage Sync Administrator or a custom Storage Sync role eligible rather than active, require approval and Azure MFA at activation, cap activation duration, and require justification, with activation alerts and access reviews. Because Storage Sync authorises entirely through Azure RBAC, PIM activation immediately governs who can create sync groups, register servers or delete endpoints. Two limits apply. First, PIM covers only the Azure control plane; the Azure File Sync agent's local administrator rights on registered servers are outside PIM and would need a separate just-in-time mechanism on the server itself. Second, PIM does not gate data-plane SMB access to the file shares. The service also has no built-in break-glass or session-recording capability of its own; those come from PIM and Entra ID logging.",
+      "statement": "Just-in-time administration for Storage Sync is supported through Microsoft Entra Privileged Identity Management: Storage Sync Contributor and related roles can be assigned as eligible, with activation requiring justification, approval, MFA and a bounded duration, and with access reviews and audit history. Azure RBAC also supports time-bound role assignments directly. This covers administrative actions on the sync service object, such as creating sync groups, changing cloud tiering policy or registering servers. It does not cover the on-premises file server, where local administrator and file share administration is not mediated by Entra ID or PIM, and it does not cover storage account key access, which is not a role activation. Just-in-time administration of the full File Sync estate therefore requires PIM for Azure roles plus separate privileged access arrangements for the server and for storage keys.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-pim",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-portal",
           "rel": "reference",
-          "title": "Assign Azure roles using Privileged Identity Management"
+          "title": "Assign Azure roles using the Azure portal",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-add-role-to-user",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
-          "rel": "reference",
-          "title": "Activate Microsoft Entra roles in PIM"
+          "title": "Assign Microsoft Entra roles in PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -578,12 +624,13 @@
       "control-id": "ism-1689",
       "uuid": "a4a92d29-c33c-4b8e-bcbe-fc2d4d005f25",
       "status": "not-applicable",
-      "statement": "This control concerns restricting where privileged user accounts may be used to log on, specifically keeping them out of unprivileged operating environments. Azure Storage Sync is a managed control-plane and data-synchronisation service: it exposes no operating environment that a privileged account logs on to, and it does not authenticate users to servers. The servers that participate in a sync group are customer-managed Windows Server file servers registered with the service; logon restrictions on those servers are enforced by the customer's own Active Directory or Entra ID policy, not by Azure Storage Sync. The service therefore has no subject matter for this control, and no claim is made that it enforces logon restrictions anywhere.",
+      "statement": "This control concerns privileged accounts being prevented from logging on to unprivileged operating environments. Azure Storage Sync is a managed Azure service: it exposes no operating environment that a privileged user logs on to, and it holds no privileged accounts of its own. The Windows Server hosts that run the Storage Sync Agent are customer-managed operating environments, and any restriction on using privileged accounts there is enforced by the customer's own directory and host policy, not by this service. There is no Storage Sync capability that bears on the control, so it is not applicable to the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-endpoint",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Manage server endpoints with Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -594,17 +641,19 @@
       "control-id": "ism-1707",
       "uuid": "b91f0a46-05b2-47e2-8397-f7589c2e71af",
       "status": "partial",
-      "statement": "Storage Sync has no backup-administrator role separation of its own. Access is governed by Azure RBAC on the Storage Sync service resource and on the backing storage account; the built-in roles include Owner, Contributor and Reader, plus a Storage Sync Administrator style role set, and anyone holding Contributor or Owner on the resource can delete the service, sync groups or server endpoints. Resource locks (CanNotDelete) can block deletion even for privileged users, but a user with permission to manage locks can remove the lock, so locks are a guardrail rather than a hard separation. Genuine protection of backups requires the immutability and vault-level RBAC separation offered by Azure Backup, where backup operators can be denied delete rights on recovery points. Within Storage Sync alone, the control is only partly addressable.",
+      "statement": "Azure Backup supports resource guards, multi-user authorisation and immutable vaults. With multi-user authorisation enabled on the vault, disabling soft delete, removing MARS agents, stopping protection with data retained, or modifying protected-item security settings requires approval from a second person holding the Backup MUA Operator role, so a single privileged account cannot destroy backups alone. Resource guard adds a further out-of-subscription approval step for critical operations. Immutable vault storage prevents any principal from deleting or shortening recovery points once locked. The gap is that these controls bind Azure RBAC principals acting through Azure APIs; they do not stop an account with direct access to the storage account or the registered Windows servers from deleting the underlying file data, and Storage Sync's own cloud-tiering and sync operations are not covered by backup-specific separation of duties. Preventing privileged accounts from touching backups therefore depends on combining vault controls with tightly scoped storage and server permissions.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-encryption",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Multi-user authorisation for Azure Backup",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Azure Backup resource guard",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -615,17 +664,25 @@
       "control-id": "ism-1735",
       "uuid": "430e8191-f386-4236-a2be-c2e4dce19e16",
       "status": "partial",
-      "statement": "Azure File Sync cannot destroy media. It runs on customer-owned Windows Server file servers and on Microsoft-managed Azure storage; neither the sync service nor Azure Files exposes a command that wipes a disk or decommissions hardware. For the Azure side, physical media destruction is a Microsoft datacentre responsibility covered by the Microsoft Online Services Terms and audit reports, not something you configure. For the on-premises side, the sync agent's only relevant capability is to stop replicating and to remove the server endpoint, after which the local volume still holds the data and must be sanitised or destroyed by your own process. Cloud tiering complicates this: files recalled from the cloud leave cached copies on local disk, so endpoint removal must be followed by local volume sanitisation. Treat this as a gap in the service itself, addressed only by your own media handling procedure and by Microsoft's datacentre attestations.",
+      "statement": "Storage Sync has no media destruction capability of its own, and the underlying media is Microsoft-managed. What the service does offer is a way to make data unrecoverable without physical destruction: encrypting the storage account with a customer-managed key held in Key Vault, then revoking or deleting that key, leaves the file share ciphertext unreadable, which is the practical equivalent of destruction for the Azure copy. For the on-premises side, the registered Windows Server endpoints hold cached and tiered copies of synced data; stopping the sync and decommissioning an endpoint requires you to sanitise or physically destroy that server's disks under your own media handling process, and Storage Sync provides no tooling for that. Note also that soft delete and purge protection deliberately delay permanent removal, so a destruction workflow must account for the retention window before the Azure copy is truly gone.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-cloud-tiering-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage-sync/storage-sync-files-server-registration",
           "rel": "reference",
-          "title": "Cloud tiering overview"
+          "title": "Register a server with Azure File Sync",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-deployment-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/customer-managed-keys-overview",
           "rel": "reference",
-          "title": "Deploy Azure File Sync"
+          "title": "Customer-managed keys for Azure Storage encryption",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-prevent-file-share-deletion",
+          "rel": "reference",
+          "title": "Prevent deletion of Azure file shares (purge protection)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -636,22 +693,19 @@
       "control-id": "ism-1781",
       "uuid": "e57fdfd6-0744-445e-bb03-b5d28d66ab57",
       "status": "partial",
-      "statement": "All traffic the Azure File Sync agent sends to the sync service and to the Azure file share is carried over TLS, and the storage account can be restricted to a minimum of TLS 1.2. Network exposure can be narrowed with private endpoints for the storage account and the sync service, service endpoints, and storage firewall rules, so that sync traffic stays on the Microsoft backbone or the customer's virtual network rather than the public internet. However, the agent-to-server path within the customer's own network is SMB, and SMB 3.0 or later with encryption must be enabled on the server endpoint and the file share for that leg to be encrypted; the service cannot force it. Where SMB signing or encryption is not enabled, or where an older SMB dialect is negotiated, traffic on that segment is not encrypted, so the control depends on customer configuration at the endpoint.",
+      "statement": "All traffic between the Storage Sync agent and the Storage Sync service, and between the service and the Azure file share, is carried over TLS, and the agent can be constrained to reach the service only through a private endpoint in a virtual network, with network security groups and service tags controlling egress from the server side. The service also supports private endpoint connections so that sync traffic does not traverse the public internet. What the service does not do is encrypt or authenticate arbitrary data flows on the customer's network: the agent's outbound connection must be permitted by the customer's firewall and proxy, and any traffic between the file server and its own clients is outside this service's scope. Because the encryption of the sync channel is platform-enforced and not customer-verifiable or configurable, and because the control spans network paths the service does not own, this is partial.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-endpoint-create",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Create a server endpoint"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-networking-endpoints",
-          "rel": "reference",
-          "title": "Azure Files networking considerations"
+          "title": "Registering a server with Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -662,22 +716,19 @@
       "control-id": "ism-1852",
       "uuid": "d488c042-94fa-4d14-b7ef-6190daabf97e",
       "status": "partial",
-      "statement": "For unprivileged users, Storage Sync offers the Storage Sync Reader built-in role, which permits listing and reading sync service, sync group and endpoint metadata without any write capability, and the Storage File Data SMB Share Reader role for read-only access to the file data behind a cloud endpoint. Custom roles can be scoped to just the read actions a monitoring or helpdesk team needs, and assignments can be limited to a single resource group or sync service. Access to file content over SMB is separately controlled by share-level and NTFS permissions on the file shares, which the customer configures. The service does not itself enforce least privilege: default assignments, inherited subscription-level Reader, and the fact that anyone with Contributor on the resource group can create endpoints and thereby reach data, mean the customer must design and periodically review assignments. There is no per-sync-group or per-directory RBAC granularity within a sync service, so finer data-level restriction depends on the underlying file share permissions.",
+      "statement": "Unprivileged access to Storage Sync is limited by assigning the Reader role, or a custom read-only role, at the narrowest scope that still allows the user to see the sync service, sync groups and registered servers they need. Reader permits viewing configuration but not changing it, and PIM can make even read roles eligible with time limits where the organisation wants that. Data access to the file shares behind the sync share is controlled separately by storage data-plane roles such as Storage File Data SMB Share Reader, which can be scoped to a specific file share, and by NTFS and share permissions on the on-premises server. Because the service itself has no finer-grained, per-sync-group authorisation model, and because unprivileged users' actual file access is determined by storage and server permissions rather than by the sync service, the service contributes to but does not by itself satisfy this control.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage",
-          "rel": "reference",
-          "title": "Azure built-in roles for Storage"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Understand scope for Azure RBAC",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/authorize-oauth-rest",
           "rel": "reference",
-          "title": "Overview of access control for Azure file shares"
+          "title": "Authorize access to file data",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -687,18 +738,14 @@
     {
       "control-id": "ism-2124",
       "uuid": "1c1150ca-40c5-47f8-9271-915edfa7e616",
-      "status": "partial",
-      "statement": "Azure File Sync is a data-plane replication service, not a remote administration channel: Microsoft support and operations staff do not obtain interactive access to customer servers through it, and the agent opens outbound HTTPS (443) connections to the regional service endpoint rather than accepting inbound management connections. The customer's own administrative access to the service is through the Azure control plane, where Entra ID conditional access, PIM, private endpoints and service tags can restrict source networks and require approved access paths. However, the service itself does not provide a mechanism to constrain provider access to nominated management tools, source addresses or time windows, and it offers no customer-configurable approval workflow for provider-side access. Any such restriction depends on Microsoft's own privileged access controls and on the customer's Azure-side network and identity configuration, so the control is only partly addressable from within this service.",
+      "status": "not-applicable",
+      "statement": "Azure File Sync is a data-plane replication service, not a remote administration channel into the organisation's systems. Microsoft does not use the service to log on to customer servers or storage; the sync agent on each Windows Server makes outbound HTTPS connections to the Storage Sync Service endpoint, and there is no inbound management path from the provider. The service therefore has no remote management tool, source address or time window to approve. Restricting provider access is instead a matter of the customer's own administrative access to the Azure control plane, which is governed by Entra ID roles and, where used, Privileged Identity Management and conditional access rather than by this service.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
-          "rel": "reference",
-          "title": "Azure File Sync service endpoints and firewall requirements"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -709,17 +756,19 @@
       "control-id": "ism-2125",
       "uuid": "930994d7-22e9-415e-abc0-44c18cf53719",
       "status": "partial",
-      "statement": "Microsoft's own access to customer Storage Sync resources is governed by Customer Lock-in (Customer Lockbox), which requires explicit customer approval for support access to customer data and records the request and approval in the Azure Activity Log and in the Lockbox request history. However, Customer Lockbox covers only interactive support access to customer data; it does not cover all provider access, and Microsoft's datacenter and platform operations are logged internally rather than independently by the customer. The organisation can independently log control-plane activity on its Storage Sync resources via diagnostic settings to a workspace the provider cannot alter, and analyse it in Sentinel, but this is the customer's own telemetry, not an independent record of provider actions. There is no mechanism by which the customer independently logs every provider action in a tamper-proof store, so the control is only partly met and requires customer-built monitoring and review processes.",
+      "statement": "Microsoft's own administrative access to a customer's Storage Sync resources is governed by Lockbox (customer lockout), which requires explicit customer approval for just-in-time access and produces an audit record in the tenant. However, the ISM requirement is that the organisation independently logs provider access in a store the provider cannot alter. Lockbox approval records and Azure Activity Log entries are held in Microsoft-operated infrastructure; the customer can export them to their own Log Analytics workspace or storage account, but the authoritative record originates with the provider and a sufficiently privileged provider action could affect the export path. There is no service-level mechanism that gives the organisation an independent, tamper-proof log of provider access. Meeting this control requires a customer-side log archive with immutable storage and separate credentials, plus timely analysis, which is a customer-built process rather than a Storage Sync feature.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/azure-monitor-data-retention",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Monitor data retention",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -730,17 +779,18 @@
       "control-id": "ism-2138",
       "uuid": "42427271-39fa-4de7-bd40-b26856ded9c5",
       "status": "partial",
-      "statement": "Azure File Sync is enabled by registering the Microsoft.StorageSync resource provider in the subscription, which creates a first-party service principal in the tenant. That principal is created by the platform, not by the customer, and its permissions are fixed by Microsoft rather than chosen during consent, so there is no customer-facing consent screen or permission set to trim. The customer-side identity that matters is the server registration identity: the agent authenticates to the sync service using either a Storage Sync Service access key or a managed identity, and the latter is an enterprise application object in Entra ID that an administrator can review, disable or delete. Entra ID's own tooling (enterprise application inventory, sign-in logs, permission grants reports) supports a periodic review, but Azure File Sync provides no built-in attestation, expiry or unused-application reporting of its own, so the six-monthly review and revocation cycle must be run as a customer process.",
+      "statement": "Azure File Sync is enabled by registering the Storage Sync Service resource provider in the subscription, which is a resource-provider registration rather than an OAuth application consent. The service does not create application registrations, service principals or delegated OAuth grants in the customer's tenant, and it does not prompt for admin consent. The only identity it creates is a system-assigned managed identity on the Storage Sync Service resource, whose role assignment the customer chooses. Because there is no OAuth consent surface to review, the six-monthly consent review requirement is largely not applicable to the service itself; what remains is a customer obligation to periodically review the managed identity's role assignments and the resource-provider registration. Microsoft does not perform that review on the customer's behalf, so the control is only partly addressed by the service's design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-deployment-guide",
           "rel": "reference",
-          "title": "Deploy Azure File Sync"
+          "title": "Deploy Azure File Sync",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Register/unregister a server with Azure File Sync"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -751,17 +801,19 @@
       "control-id": "ism-2143",
       "uuid": "da9636c1-b726-4b09-9684-b4e0bc6e1f82",
       "status": "partial",
-      "statement": "Azure Storage Sync does not issue per-environment credentials of its own. The sync agent authenticates to the Storage Sync Service using the identity of the server it is registered on, and the Storage Sync Service accesses the Azure file share through a managed identity (or, in older configurations, the storage account key). Uniqueness across environments is achievable but is a customer design decision: use a distinct Storage Sync Service per environment, a distinct managed identity per Storage Sync Service, and distinct storage accounts, so that no identity or key is reused between development, test, staging and production. The service does not enforce this — a single Storage Sync Service can host multiple sync groups, and the same registered server or managed identity can be reused across them. Where storage account keys are used instead of managed identity, the key is shared by everything using that account, so key-based access undermines credential uniqueness and should be avoided in favour of managed identity and, where supported, identity-based access to the file shares.",
+      "statement": "Azure Storage Sync does not issue or manage credentials of its own for the sync relationship. A server is enrolled by installing the Azure File Sync agent and registering it with a storage sync service, which creates a server identity in the tenant; the agent then authenticates to the service using that registration rather than a shared key. That registration is per server and per storage sync service, so separate storage sync services in separate subscriptions or resource groups yield distinct server identities per environment, and the storage account keys used for the cloud endpoint are likewise per storage account. The limits are that the registration is tied to the tenant and the storage sync service, not to an environment label, so a single storage sync service shared across environments collapses the separation; the agent's registration certificate and the storage account keys are long-lived secrets that the customer must rotate and protect; and the service does not enforce that a given server identity is used for only one environment. Unique credentials per environment are achievable by design, not guaranteed by the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-managed-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-deployment-guide",
           "rel": "reference",
-          "title": "Managed identities for Azure File Sync"
+          "title": "Deploy Azure File Sync",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Register/unregister a server with Azure File Sync"
+          "title": "Register and unregister a server with Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -772,17 +824,18 @@
       "control-id": "ism-2146",
       "uuid": "38ec9af5-9ed9-4f31-8bc1-c749e688727e",
       "status": "partial",
-      "statement": "Azure File Sync supports two authentication modes for server registration. The legacy mode uses the Storage Sync Service access key, a long-lived static shared secret that is stored on the registered server and can be regenerated from the portal or API; regenerating it invalidates the old key but does not by itself remove the stored copy on servers, which must be re-registered. The preferred mode is a managed identity assigned to the server (system- or user-assigned), which removes the static key from the agent entirely; unregistering the server or deleting the identity revokes that access. The service does not enforce expiry, rotation schedules or automatic revocation of access keys, and it does not detect or block continued use of a key that should have been retired, so revocation is a customer action. Note also that the storage account keys used for the cloud endpoint's access to the file share are separate static credentials that the service relies on and does not rotate.",
+      "statement": "Azure File Sync authenticates the Storage Sync Service to Azure Files using the system-assigned managed identity, so no static key or shared key credential is needed for the sync service's own access to the file share, provided shared key access is disabled on the storage account. However, each registered Windows Server uses a server registration key, a long-lived shared secret generated by the service, to enrol with the sync group; that key is a static credential and remains valid until regenerated or the server is unregistered. The service offers key rotation and unregistration, but revocation is a manual customer action and the key is not automatically expired. Server-to-service traffic is otherwise certificate-based. Static credential revocation is therefore supported but not automatic.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-cloud-tiering",
           "rel": "reference",
-          "title": "Monitoring Azure File Sync"
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
           "rel": "reference",
-          "title": "Server registration and managed identity authentication"
+          "title": "Register/unregister a server with Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -792,18 +845,26 @@
     {
       "control-id": "ism-2148",
       "uuid": "9a787db9-4fe7-4ded-87dd-bcd0f156ad26",
-      "status": "not-supported",
-      "statement": "Azure Storage Sync does not issue or manage its own sessions, refresh tokens or authentication artefacts, so it has no native mechanism to revoke them. Authentication to the sync service and its storage account is brokered by Microsoft Entra ID, and the registered server agent authenticates using either the storage account key or a managed identity/certificate; the service provides no API to invalidate those credentials or to force re-authentication. Revoking Entra ID sessions and refresh tokens must be done in Entra ID (revoke sign-in sessions, disable the account, or use Conditional Access), and rotating the storage account key or re-registering the server is the only way to invalidate the agent's stored credential. Because the revocation capability lives in another service, this control cannot be satisfied by Azure Storage Sync alone; it is a gap in the service itself, addressed only by Entra ID and key-rotation processes.",
+      "status": "partial",
+      "statement": "Azure Storage Sync does not issue its own user sessions or refresh tokens; authentication artefacts belong to Microsoft Entra ID and to the storage account credentials. Revoking Entra ID sessions (revoke sign-in sessions, or continuous access evaluation) is a tenant-wide Entra ID capability and does remove the user's ability to obtain new tokens for the sync service resource, but it does not affect the server agent, which authenticates with its registration certificate and key rather than a user token. Storage account key rotation invalidates shared-key and SAS-derived access, and SAS revocation via a stored access policy takes effect immediately for SAS issued against that policy; ad-hoc account SAS cannot be individually revoked except by rotating the key. The registration key for a server can be regenerated, but that affects new registrations, not the existing registered server. So credential reset for a human is covered by Entra ID, while the machine identity of the sync server is not covered by session revocation at all.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage",
           "rel": "reference",
-          "title": "Manage registered servers with Azure File Sync"
+          "title": "Manage storage account access keys",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-sas-overview",
+          "rel": "reference",
+          "title": "Grant limited access to Azure Storage resources using SAS",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -814,17 +875,19 @@
       "control-id": "ism-2151",
       "uuid": "d26b1344-5e13-4afe-bfb1-517dd7f34b99",
       "status": "partial",
-      "statement": "Azure Storage Sync itself has no immutability mechanism. The service is a control-plane and metadata layer: it holds server endpoint configuration, sync groups, cloud tiering policy and change enumeration, while the data lives in an Azure Files share. Immutability must therefore be applied to the backing storage account. Azure Blob/Files supports time-based retention and legal hold policies, and Azure Backup recovery points can be marked immutable in a Recovery Services vault, but these are properties of the storage and backup services, not of Storage Sync. Note also that Storage Sync requires an Azure File share as its cloud endpoint, and file share snapshot-based retention is the relevant mechanism there rather than blob version-level immutability. Treat this as a dependency to be configured on the storage account and vault, and verify which immutability options your share type actually supports before relying on them.",
+      "statement": "Azure Storage Sync itself has no backup store, so immutability has to come from the storage account holding the sync service's data. Azure Storage offers time-based retention and legal hold policies on blob containers, and version-level immutability on accounts with hierarchical namespace or versioning enabled; a locked policy cannot be shortened or removed by anyone, including subscription owners. Azure Backup for Azure Files can also write recovery points into a Recovery Services vault configured with immutable vault storage, which blocks shortening retention or deleting recovery points. The gap is that Storage Sync's own configuration objects (sync group definitions, server endpoint paths, cloud tiering policy, registered servers) are not blobs and are not covered by any immutability mechanism; they can only be captured as exported templates or scripts held in an immutable repository. Immutability is therefore achievable for synced file data and for backup recovery points, but not for the service configuration itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-scale-targets",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Azure Files scalability and performance targets"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -835,22 +898,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "2de7655a-09c4-4ad3-b1e8-d533edd9653e",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync service) emits control-plane activity to the Azure Activity Log and, when diagnostic settings are configured, resource logs and metrics to a Log Analytics workspace, storage account or Event Hub. Azure Monitor can then forward these to Microsoft Sentinel or a SIEM. However, the service's own telemetry is thin: it reports sync session results, server registration and health, cloud tiering and recall activity, and agent version changes, but it does not log per-file or per-directory sync operations, so changes to the data itself are not centrally captured by the service. Data-plane auditing of the backing Azure file share must come from Azure Files diagnostic settings, and file-server-side changes must come from Windows event forwarding on the registered server. Protection against alteration relies on workspace immutability, retention and RBAC, not on the service. Central collection is therefore achievable but only by combining several services and customer configuration.",
+      "statement": "Azure Storage Sync (the Azure File Sync service) emits control-plane activity to the Azure Activity Log and, when diagnostic settings are configured, resource logs and metrics to a Log Analytics workspace, storage account or Event Hub. Microsoft Defender for Cloud adds security alerts and regulatory compliance assessment. Central collection is therefore achievable by routing these to a workspace, but the service itself does not collect or retain anything on the customer's behalf: the customer must create the diagnostic setting, choose the destination, and set the retention. Protection against modification or deletion depends on the destination (immutable storage, resource locks, workspace access controls), not on Storage Sync. Data-plane file operations on the registered server endpoints are not logged by the sync service; they appear only in the Windows event logs of the file server, which the customer must forward separately.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor",
           "rel": "reference",
-          "title": "Monitor Azure File Sync"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
-          "rel": "reference",
-          "title": "Monitor Azure File Sync (metrics and logs)"
+          "title": "Monitor Azure File Sync",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -861,16 +921,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "e2edff01-24df-4666-9bd5-3d6bd39f09c3",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync service) emits control-plane activity to the Azure Activity Log and, when diagnostic settings are configured, resource logs covering registered servers, sync groups, cloud endpoints, server endpoints and recall/cloud-tiering activity. These can be routed to a Log Analytics workspace, where Microsoft Defender for Cloud and Microsoft Sentinel can alert on them. Defender for Cloud's storage and resource-manager protections cover anomalous access to the storage account and unusual control-plane operations; Sentinel analytics rules can be authored against the sync-specific tables. However, the service itself performs no analysis and raises no security alerts of its own, and the file data plane (the actual synced files) is not inspected. Detection therefore depends entirely on the customer enabling diagnostics, writing or importing analytics, and triaging alerts in a timely manner. Nothing in the service provides the timely analysis step; that is a customer process built on top of exported telemetry.",
+      "statement": "Azure Storage Sync (the Azure File Sync service) exposes control-plane and data-plane telemetry that detection tooling can consume, but the service itself performs no analysis. Anomalous behaviour would include: sync group, registered server, cloud endpoint or server endpoint being created, modified or deleted; a server being registered or unregistered from the sync service; service principal or managed identity credential changes; storage account key rotation or firewall/network rule changes affecting the sync service's access; mass file deletions or large unexpected uploads through the sync share; and repeated sync failures or conflicts. Implementation: enable diagnostic settings on the Storage Sync resource to route logs to a Log Analytics workspace, Event Hub or storage account; enable storage account logging for the backing file share; use Azure Activity Log alert rules on Microsoft.StorageSync operations; enable Microsoft Defender for Cloud (Defender for Storage and Defender for Resource Manager) and Microsoft Sentinel analytics rules built on those sources. Security implications: detection is entirely dependent on the customer enabling and tuning these pipelines; the sync service's own logs are limited in scope, file-level operations are not individually surfaced as security events, and there is no built-in anomaly scoring, so timely analysis requires a SIEM and an analyst process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-cloud-tiering",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-alerts",
+          "rel": "reference",
+          "title": "Activity log alerts",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-file-sync",
           "rel": "reference",
-          "title": "Monitor Azure File Sync"
+          "title": "Monitor Azure File Sync with Azure Monitor",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
+          "rel": "reference",
+          "title": "Monitor Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -882,15 +951,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "006e59ed-4101-4008-bed9-24791bd72475",
       "status": "partial",
-      "statement": "Storage Sync has no native identity or access baselining. Relevant identity activity is visible only indirectly: Entra ID sign-in and audit logs record who registered or unregistered a server, changed sync group membership, or modified the service principal used by the sync agent, and the Activity Log records management operations on the Storage Sync Service resource. Entra ID Protection risk detections apply to user and workload identities in Entra ID, not to the sync agent's server-level operations. Establishing a baseline of who normally performs registration, endpoint creation and recall operations, and of normal recall/cloud-tiering volumes, is a customer exercise using Log Analytics queries, Sentinel watchlists or workbook trends. The service documents no baseline, no anomaly scoring and no privileged-access profile for sync administration. Remote access to the sync servers themselves is outside the service's visibility entirely.",
+      "statement": "Azure Storage Sync has no native baselining capability. Baselines must be built from the telemetry it emits: the set of registered servers and their identities, the sync groups and endpoints that normally exist, the service principal and managed identity used by the sync service, the storage accounts and file shares it accesses, and the normal volume and timing of sync traffic and file operations. Identity and credential access activity is recorded in Entra ID sign-in and audit logs for the sync service's service principal and for administrators of the resource; privileged access activity appears in Azure Activity Log as role assignments and resource writes; remote access to the sync servers themselves is outside the service and must be baselined from the servers' own logs. Implementation: export these sources to Log Analytics or Sentinel, use watchlists, saved queries or Sentinel's anomaly and UEBA features to hold the expected pattern, and review drift. Security implications: the baseline is customer-owned and will decay as sync groups and servers change; the service provides no out-of-the-box identity baseline, and file-server remote access baselining depends entirely on the on-premises or IaaS hosts, not on Storage Sync.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-file-sync",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/watchlists",
+          "rel": "reference",
+          "title": "Microsoft Sentinel watchlists",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
+          "rel": "reference",
+          "title": "Monitor Azure File Sync",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -901,15 +974,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "4e912180-5488-47d7-aadc-b5609fb567ea",
       "status": "partial",
-      "statement": "Storage Sync offers no detection content of its own to evaluate or tune. Effectiveness testing is therefore indirect: reviewing whether Defender for Cloud storage alerts and any customer-authored Sentinel analytics rules covering sync administration, server registration changes and unusual recall volumes actually fire, using Sentinel's analytics rule health, incident metrics and testing against known-good and simulated activity. Microsoft does publish threat intelligence through Defender for Cloud and Sentinel threat intelligence connectors, and Sentinel supports ingestion of sector and strategic intelligence for correlation, but none of this is specific to Storage Sync and the service does not consume intelligence itself. Continuous refinement is a customer responsibility expressed in rule tuning and coverage review; the service provides telemetry and documentation only, and cannot demonstrate detection efficacy on the customer's behalf.",
+      "statement": "Azure Storage Sync offers no detection content of its own to evaluate or refine. Effectiveness testing therefore means exercising the customer's detection stack against this service: simulating or safely performing changes to sync groups, server registrations and endpoint configuration, and confirming that Activity Log alerts, Defender for Cloud alerts and Sentinel analytics rules fire as intended; reviewing alert fidelity and false positives; and updating rules as Microsoft publishes new analytics templates and as threat intelligence on cloud control-plane abuse and storage data access changes. Microsoft does supply updated detection content through Defender for Cloud and Sentinel's content hub and analytics rule templates, and threat intelligence can be ingested via Sentinel threat intelligence connectors, but mapping that intelligence to Storage Sync-specific behaviour is a customer activity. Security implications: without a scheduled test-and-tune cycle the coverage of this service will silently degrade, and there is no vendor-provided assurance that detections for Storage Sync are effective.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Security alerts in Microsoft Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-ti-integration",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "rel": "reference",
+          "title": "Detect threats out of the box in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -920,22 +997,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "dad08505-a4c6-4e00-a1b7-ebb67cef199e",
       "status": "partial",
-      "statement": "Azure File Sync (the service behind Storage Sync) does not itself hold data at rest: the sync service metadata lives in Azure SQL and the file data lives in the Azure file share and on the registered Windows Server endpoints. Data in the Azure file share is encrypted at rest with AES-256 by Storage Service Encryption, with platform-managed keys by default or customer-managed keys in Azure Key Vault or Managed HSM for the storage account. Traffic between the sync agent and the service, and between the agent and the file share, is encrypted in transit over TLS 1.2 or higher, and SMB 3.0+ with encryption is available for the agent-to-share path. The gap is that the on-premises server replica is encrypted only if the customer enables BitLocker or similar on those volumes; the service cannot enforce that. Cipher suite selection is also not customer-configurable, so ASD-approved algorithm assurance rests on the platform's defaults.",
+      "statement": "Azure Storage Sync (the Azure File Sync cloud service) is a control-plane and orchestration service: it holds sync metadata, change enumeration and tiering state, and it does not store the file data itself. The registered server agent encrypts data at rest on the local server using BitLocker or equivalent, and the Azure file share it syncs with is protected by Storage Service Encryption with AES-256, with optional customer-managed keys in Key Vault or Managed HSM. In transit, the agent uses TLS to the service endpoint and SMB 3.x with encryption to the file share. The service itself therefore contributes encryption for its own metadata and for the transport channels, but the at-rest protection of the actual file content depends on the storage account and the on-premises server configuration, so the control is only partly satisfied by this service alone. Cipher selection for the agent channel is not customer-configurable.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-service-encryption",
-          "rel": "reference",
-          "title": "Azure Storage encryption for data at rest"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-planning",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-security",
           "rel": "reference",
-          "title": "Planning for an Azure Files deployment"
+          "title": "Azure File Sync security",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -946,17 +1020,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "ba7a527d-8b88-49d4-9ab4-89cae18381e4",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync cloud tiering service) moves data between an on-premises or edge file server and an Azure file share, so it is a genuine cross-domain path. Its native controls are network-level rather than content-level. Private endpoints on the storage account and on the Storage Sync Service remove public exposure and force the sync traffic over the Microsoft backbone; service and private endpoint network policies, NSGs on the private endpoint subnet, and Azure Firewall rules can restrict which hosts may reach the service. However, the sync protocol traffic itself is not inspected or verified by any Storage Sync feature: there is no content inspection, no protocol-aware filtering, and no integrity verification beyond TLS transport. Inspection would have to be provided by a separate egress proxy or firewall with TLS inspection, which is a customer-built arrangement, not a capability of the service.",
+      "statement": "Azure Storage Sync (the Azure File Sync agent and the Storage Sync Service) moves file data between on-premises servers and Azure Files over the service's own outbound HTTPS channel, and between sync group members via the service. The service itself offers no mechanism to inspect or verify that traffic: the agent's connection to the Storage Sync Service and to the storage account is TLS-encrypted and authenticated, but there is no content inspection, no proxy-side verification of payload, and no per-transfer authorisation beyond the registered server and sync group membership. Network-level control is available and is the practical lever: the Storage Sync Service supports private endpoints so agent traffic stays on a private address inside a VNet, and the storage account can be restricted to selected networks or private endpoints. NSGs and Azure Firewall can then govern and log the egress path from on-premises and from Azure workloads. Inspection of the payload itself is not something the service supports; that must be done by a customer-controlled inspection point on the network path.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Configure Azure File Sync network endpoints"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -967,17 +1043,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "90a39e51-37de-47f8-873b-0b6754730248",
       "status": "partial",
-      "statement": "Storage Sync provides no backup capability of its own. It does provide cloud tiering and change enumeration, and Azure File Sync relies on Azure Files snapshots and Azure Backup for the cloud endpoint, while on-premises server endpoints need a separate backup product. Restoration of the sync service configuration is the weak point: there is no native export or restore of sync groups, server endpoints or cloud tiering policies. Recovery depends on infrastructure as code or documented rebuild procedures, and on re-registering servers with the Storage Sync service. Restoration testing is a customer process; Microsoft documents the steps but does not validate your restores. The service does support a documented unregister-and-re-register procedure for server endpoints, which is the closest thing to a proven recovery path for the topology itself.",
+      "statement": "Storage Sync replicates data between Windows servers and an Azure file share; replication is not a backup, because a deletion on one endpoint propagates to the others. Real backup coverage comes from Azure Backup for Azure Files, which takes scheduled share snapshots into a Recovery Services vault with configurable daily/weekly/monthly/yearly retention, and from file-level restore or full share restore. Restore validation is supported through test restores to an alternate share or location, and Azure Backup reports restore and backup job health plus Backup Reports for evidence. The gap is that no Azure service backs up the Storage Sync service resource or its sync topology; recovering that configuration depends on the customer keeping infrastructure-as-code definitions and re-registering servers, and on the customer actually performing and recording restore tests. The service supports backup of the data plane only, and validation of restoration is a customer process the platform merely enables.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/azure-file-share-backup-overview",
           "rel": "reference",
-          "title": "Azure File Sync disaster recovery"
+          "title": "Azure Files backup overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-server-registration",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
           "rel": "reference",
-          "title": "Register/unregister a server with Azure File Sync"
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -988,27 +1066,19 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "28e85e88-f458-41d5-aaa2-03195f56c548",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync service) has no service-specific authorisation model of its own: every operation on a Storage Sync Service, sync group, registered server, cloud endpoint or server endpoint is authorised through Azure RBAC on the resource's ARM scope. Microsoft publishes built-in roles (Owner, Contributor, Reader, and the narrower Storage Sync Administrator and Storage Sync Reader roles) plus the data-plane role Storage File Data SMB Share Contributor/Reader/Elevated Contributor for the file shares the cloud endpoint fronts. Custom role definitions can be built from the Microsoft.StorageSync resource provider operations to narrow actions further, and assignments can be made at management group, subscription, resource group or individual resource scope so that a team only reaches the sync services it needs. Least privilege is therefore achievable, but only if the customer designs role assignments and scope boundaries; the service does not enforce minimum access by default, and the built-in Contributor role is broad. Note also that registering a server and managing server endpoints requires local administrator on the registered server, which Azure RBAC does not govern.",
+      "statement": "Azure Storage Sync (the Azure File Sync service) exposes its control plane through Azure Resource Manager, so access is governed by Azure RBAC. Built-in roles such as Storage Sync Contributor and Reader can be assigned at management group, subscription, resource group or individual resource scope, and custom role definitions can be authored to narrow the permitted actions (for example read-only visibility of sync groups and registered servers without the ability to change cloud tiering or server endpoints). Privileged Identity Management can make role assignments eligible rather than permanent, with approval, justification, MFA and time limits. This gives least-privilege control over the service's configuration objects. It does not, however, govern the file data itself: the storage account holding the sync share is protected by separate storage data-plane roles, and the on-premises file server's local administrators and file share permissions sit outside Azure RBAC entirely. Least privilege for the service therefore requires RBAC plus storage data-plane roles plus local server controls, so the service alone only partly satisfies the principle.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
-          "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
           "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-identity-auth-hybrid-identities-enable",
-          "rel": "reference",
-          "title": "Enable AD DS authentication over SMB for Azure file shares"
+          "title": "Planning for an Azure File Sync deployment",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1019,17 +1089,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "e34b4d42-1927-47ab-a864-ad576cf4b2b3",
       "status": "partial",
-      "statement": "Azure Storage Sync (the Azure File Sync service) is a hybrid service: a cloud sync service resource plus server agents on Windows Server file servers. The cloud side can be placed in a virtual network zone using private endpoints for the Storage Sync service and for the backing storage account, with public network access disabled on both, so sync traffic from servers reaches the service only over private IP addresses. Outbound control from the server side is achievable with NSGs on the server subnet and Azure Firewall for egress filtering, and the service documents the endpoints and ports the agent requires. However, the service itself does not segment zones or enforce inter-zone paths; that is delivered by the customer's virtual network design, NSGs, route tables and firewall policy. Monitoring of allowed and denied flows depends on NSG flow logs, firewall logs and Defender for Cloud, not on Storage Sync. Treat this as partial: the service supports private-only connectivity but zone design and flow monitoring are customer-built.",
+      "statement": "Azure Storage Sync (the Azure File Sync cloud service) is a managed PaaS endpoint, so the customer cannot place it in a subnet or attach an NSG or Azure Firewall directly to it. What the service does document is a private endpoint for the sync service resource, which gives the resource a private IP inside a customer subnet and lets traffic from registered servers reach it over Private Link rather than the internet. Once the private endpoint is approved and DNS is pointed at the private zone (privatelink.afs.azure.net), public network access on the storage sync service can be disabled, and the storage account holding the sync share can be locked down the same way. Segmentation between zones is then expressed through the subnet and NSG design around the private endpoint, plus the storage account firewall. The gap is that the sync service itself offers no zone-to-zone policy of its own, and the agent's outbound path to the service must be controlled on the server side.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
           "rel": "reference",
-          "title": "Azure File Sync networking endpoints and ports"
+          "title": "Azure File Sync networking considerations",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
           "rel": "reference",
-          "title": "Azure File Sync networking considerations"
+          "title": "Azure File Sync networking overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1039,7 +1111,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure File Sync (the service formerly branded Azure Storage Sync) is a hybrid file-share synchronisation agent, so the controls that bite are mostly about data location, encryption, identity, logging and the shared-responsibility split. In the Australian context the ACSC ISM is the primary control set, with the ISM cloud chapter and the ASD-hosted IRAP assessment of Azure as the evidence base. Privacy Act 1988 / APPs (OAIC) apply where personal information is synced, and the Notifiable Data Breaches scheme shapes logging and detection. Sector overlays (APRA CPS 234, Privacy Act) may also apply depending on the organisation. Note that ISM control IDs are versioned and change between releases, so confirm against the current ISM release before citing them in an assessment.",
+      "summary": "Azure File Sync (the service formerly branded Azure Storage Sync) is a hybrid file-share sync agent plus cloud endpoint. From an Australian cloud-security view, the controls that bite are: ISM cryptographic approval and key management for data in transit and at rest; ISM access control and privileged access for the sync service and registered servers; ISM event logging and monitoring; ISM data location and sovereignty; ISM backup and availability; and ISM supplier/outsourcing and incident notification obligations. Privacy Act 1988 APP 8 and APP 11 apply where personal information is synced, and the Notifiable Data Breaches scheme applies to sync-tier exposure. APRA CPS 234 applies if the organisation is an APRA-regulated entity. The service supports most of these through documented options, but the agent's local cache and server registration keys are customer-side responsibilities.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1047,19 +1119,14 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism/cyber-security-guidelines/guidelines-system-hardening",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-security",
           "rel": "reference",
-          "title": "ISM guidelines - system hardening"
+          "title": "Azure File Sync security overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
           "rel": "reference",
-          "title": "Azure File Sync planning"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-security",
-          "rel": "reference",
-          "title": "Azure File Sync security"
+          "title": "Planning for an Azure File Sync deployment"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
@@ -1069,7 +1136,7 @@
       ]
     },
     "service_overview": {
-      "summary": "Azure Storage Sync (part of Azure File Sync) is a cloud orchestration service that turns a Windows Server file share into a bidirectional cache of an Azure Files share. A sync group binds one Azure file share to one or more registered servers, and a cloud tiering policy moves cold data to Azure while keeping hot data local. It is typically used with Azure Files, Windows Server/IaaS file servers, Azure File Sync agents, private endpoints, and monitoring via Azure Monitor. Security relies on Entra ID/RBAC for the control plane, private endpoints and firewall rules for the data path, SMB 3.x with encryption in transit, and NTFS/ACL preservation. Note it does not itself enforce ISM controls; those depend on your configuration.",
+      "summary": "Azure File Sync (the service behind \"Storage Sync\") runs on a registered Windows Server or Azure VM acting as a cloud tiering endpoint, keeping a local SMB/NTFS cache while bi-directionally syncing with an Azure file share. Key features: cloud tiering, multi-site sync with conflict resolution, DFS namespace integration, snapshots/previous versions, and centralised management via the Storage Sync Service resource. It is typically paired with Azure Files, private endpoints, Azure Backup, Entra ID/Kerberos identity, and Azure Monitor. Security relies on private endpoints and firewall rules, disabling public access, SMB 3.1.1 with encryption and signing, least-privilege RBAC on the sync service, managed identity for cloud tiering, and monitoring of sync and access logs. Note it does not itself enforce ISM controls; those depend on your configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
@@ -1082,6 +1149,11 @@
           "title": "Azure File Sync networking considerations"
         },
         {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-security",
+          "rel": "reference",
+          "title": "Azure File Sync security"
+        },
+        {
           "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-networking-overview",
           "rel": "reference",
           "title": "Azure Files networking overview"
@@ -1089,7 +1161,7 @@
       ]
     },
     "service_levels": {
-      "summary": "Azure Storage Sync (Azure File Sync) is covered by the Azure Storage SLA, which commits to availability of the sync service and the storage endpoints it depends on, not to your file share's end-to-end availability. It offers no RTO or RPO commitment: replication is asynchronous and best-effort, with no guaranteed sync interval or lag bound, so it cannot be relied on as a DR mechanism with defined recovery targets. Cloud tiering and multi-server sync reduce exposure but do not constitute a documented DR capability. Treat the SLA as a service credit instrument only, and derive RTO/RPO from your own design and testing.",
+      "summary": "Azure Storage Sync (Azure File Sync) is covered by the Azure Storage SLA, which commits to availability of the storage endpoints the sync service depends on, not to the sync service itself. There is no separate SLA for the sync agent, cloud tiering or change enumeration, so RTO/RPO for file shares must be designed by you: the SLA gives no recovery time or recovery point commitment. Durability of synced data rests on Azure Storage redundancy (LRS/ZRS/GRS/GZRS), and RPO depends on your chosen redundancy and backup, not the SLA. Treat the SLA as an availability floor only, and document your own RTO/RPO via backup, geo-redundancy and restore testing.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1102,59 +1174,14 @@
           "title": "Planning for an Azure File Sync deployment"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-disaster-recovery",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy",
           "rel": "reference",
-          "title": "Disaster recovery and failover for Azure File Sync"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-disaster-recovery-guidance",
-          "rel": "reference",
-          "title": "Disaster recovery guidance for Azure Storage"
+          "title": "Azure Storage redundancy"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Storage Sync (File Sync) has no compute tier to deallocate: cost is driven by the Storage Sync Service resource itself (free), the cloud endpoints (Azure Files shares, billed per GB stored plus transactions), the registered servers (Windows Server VMs you pay for), and sync traffic. Cost levers are therefore: delete unused sync groups/cloud endpoints and shares; reduce stored data and enable Azure Files tiering or provisioned-v2/share snapshot hygiene; stop or deallocate the on-premises or IaaS file servers (the only true \"shutdown\" lever); throttle sync via bandwidth limits and change detection/recall policies to cut egress and transaction charges; and use Cost Management budgets, tags and alerts. Security implications: deleting endpoints removes data and its ACL/backup coverage; deallocating servers stops sync and can leave stale cloud data; loosening firewall/private endpoint rules to save cost weakens network controls; disabling soft delete or backups to save storage undermines recovery. Verify current pricing and ISM applicability yourself.",
-      "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-planning",
-          "rel": "reference",
-          "title": "Planning for an Azure File Sync deployment"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-deployment-guide",
-          "rel": "reference",
-          "title": "Deploy Azure File Sync"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/durable-file-handles-cloud-tiering",
-          "rel": "reference",
-          "title": "Cloud tiering overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-scale-targets",
-          "rel": "reference",
-          "title": "Azure File Sync scale targets"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
-          "rel": "reference",
-          "title": "Create and manage budgets"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-networking-overview",
-          "rel": "reference",
-          "title": "Azure Files networking considerations"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/storage-sync-files-monitoring",
-          "rel": "reference",
-          "title": "Monitor Azure File Sync"
-        }
-      ]
-    },
-    "performance": {
-      "summary": "Azure File Sync throughput is shaped mainly by the sync topology and the server-side resources, not by a single service dial. Options: register more servers per sync group and split namespaces across sync groups to parallelise change enumeration and upload; place the cloud endpoint in a storage account in the same region as the servers' nearest Azure region; use premium file shares (FileStorage) for the cloud endpoint to raise IOPS and throughput ceilings; size the Azure File Sync agent's local cache volume and the upload/download staging area on fast disks; throttle bandwidth via the agent's connection settings; and scale the server's CPU, memory and disk queue depth. Security implications: spreading data across sync groups and accounts widens the RBAC and firewall surface, premium shares cost more and may need private endpoints, and bandwidth throttling is a performance control, not a security one. None of this proves a live deployment meets an ISM control.",
+      "summary": "Azure Storage Sync (File Sync) has no compute to deallocate: the service itself is free, and cost comes from the Storage Sync Service resource, registered servers, sync groups/cloud endpoints, and the backing Azure Files shares plus server-side transactions. Cost levers are: delete unused sync groups/endpoints and unregister servers (removes per-server billing); delete the Storage Sync Service when not in use; right-size the Azure file share tier (transaction-optimised, hot, cool, cold) and enable Azure Files reservations; reduce churn (fewer changed files, longer change-detection, tiering/cloud tiering to cut local footprint); and monitor with Cost Management and Azure Monitor. Security implications: deleting endpoints or unregistering servers removes access paths and audit trails, so capture logs first; tiering moves data to cooler storage with different retention/immutability behaviour; reservations are a billing commitment only. No ISM control is satisfied by cost actions alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
@@ -1162,24 +1189,49 @@
           "title": "Planning for an Azure File Sync deployment"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-registration",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-costs",
           "rel": "reference",
-          "title": "Register a server with Azure File Sync"
+          "title": "Azure File Sync pricing / cost considerations"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-endpoints",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/files/understanding-billing",
+          "rel": "reference",
+          "title": "Understanding Azure Files billing"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/understand-storage-charges",
+          "rel": "reference",
+          "title": "Optimise costs with Azure Storage reservations"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitoring",
+          "rel": "reference",
+          "title": "Monitor Azure File Sync"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure File Sync throughput is shaped mainly by the sync topology and the server-side resources, not by a single service dial. Options include: sizing the Azure File Sync agent host (CPU, memory, local disk for the system volume and the server endpoint volume), placing the server endpoint on a fast local volume, limiting cloud tiering so hot data stays local, adjusting the cloud tiering policy (volume free space or date-based) to reduce recall latency, increasing the number of sync groups and server endpoints to parallelise change enumeration, using multiple sync servers per storage sync service to spread load, choosing a storage account and region close to the servers, and using Azure File Sync with a premium file share for higher IOPS and lower latency. Bandwidth throttling can be set on the agent to cap upload/download rates, which trades throughput for predictable network use. Security implications: throttling and tiering policies affect data residency and availability of local copies; premium shares and private endpoints change cost and network exposure; agent registration keys and the storage sync service's managed identity are privileged artefacts; and any change to tiering increases reliance on network path integrity to the storage account, so private endpoints, TLS enforcement and restricted network access should accompany performance tuning. Azure File Sync does not itself provide per-share QoS or a throughput guarantee; those must come from the underlying file share tier and network design.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-planning",
+          "rel": "reference",
+          "title": "Planning for an Azure File Sync deployment"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-server-endpoint",
+          "rel": "reference",
+          "title": "Manage server endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-cloud-tiering-overview",
+          "rel": "reference",
+          "title": "Cloud tiering overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-networking-overview",
           "rel": "reference",
           "title": "Azure File Sync networking considerations"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/files/understanding-performance",
-          "rel": "reference",
-          "title": "Azure Files performance"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-monitor-cloud-tiering",
-          "rel": "reference",
-          "title": "Monitor cloud tiering"
         }
       ]
     }

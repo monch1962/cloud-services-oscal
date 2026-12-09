@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T23:31:37Z",
+    "generated": "2026-12-09T14:10:54Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "0a63eca8-7bc8-4b9a-8124-0cf52225d882",
       "status": "partial",
-      "statement": "TLS inspection is not a capability of Image Builder itself; it is a property of the network path you place the build on. When a build is deployed into a customer VNet, its outbound traffic can be forced through Azure Firewall (or a third-party NVA) using a user-defined route on the build subnet, and Azure Firewall Premium can decrypt and inspect TLS for that traffic. This requires VNet injection to be configured on the image template, the firewall to hold the relevant CA certificates, and the build's customisers to trust the inspection CA. Builds that are not VNet-injected send traffic over Microsoft-managed paths that you cannot route through your firewall, so no decryption is possible. Image Builder does not document a TLS-inspection setting of its own, and inspection of the service's own control-plane calls is not available to customers.",
+      "statement": "Image Builder itself does not operate a TLS-inspecting gateway. Its own control-plane and data-plane calls to Azure Storage, Compute Gallery and Marketplace are service-to-service over TLS and are not exposed for decryption. Inspection of the build VM's outbound TLS is possible only if you route that traffic through Azure Firewall (Premium SKU) with TLS inspection enabled, or a third-party inspecting proxy, and then trust the firewall's re-signing certificate inside the image being built. That last step is the practical constraint: the customiser must install the inspection CA certificate into the build VM's trust store, otherwise the build's package downloads and script fetches will fail certificate validation. Image Builder has no native hook for injecting a certificate authority beyond running a script or file customiser, and no visibility into the decrypted content. So the service can be placed behind an inspecting gateway, but the decryption, the certificate distribution and the verification of what passes are all customer-built.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall Premium features including TLS inspection",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-customizer",
           "rel": "reference",
-          "title": "Use Azure VM Image Builder with a VNet"
+          "title": "Image Builder customisers",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,17 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "1d5bcb10-8279-4f38-89b0-27eabc33bd6a",
       "status": "partial",
-      "statement": "Azure VM Image Builder is a build orchestration service: it produces images and stores build artefacts, but it does not itself hold a media sanitisation process or procedure. What it does offer is a set of documented disposal mechanisms that a customer's sanitisation procedure can call on. Build artefacts land in a staging resource group (IT_<template name>) containing a storage account and, for VHD builds, a managed disk; deleting the image template does not delete that staging group, so disposal must be scripted explicitly. Deletion of the staging storage account and disks, plus revocation of the shared access signature used during builds, are the practical sanitisation steps. Image versions in an Azure Compute Gallery can be deleted individually or the whole gallery removed. None of this constitutes a maintained procedure, and there is no native sanitisation workflow, approval gate or evidence record in the service. The organisation must write and operate the procedure; the service only supplies the deletion primitives.",
+      "statement": "Azure VM Image Builder is a build orchestration service: it creates temporary build resource groups, a staging storage account and a shared image gallery image version, then deletes the staging resources when the build finishes. It has no media sanitisation process of its own and no disposal log. What it does offer is a set of documented options the customer can turn on so that disposal is enforced and evidenced: soft delete and purge protection on the staging storage account and gallery, immutability policies, and customer-managed keys so that key deletion renders residual data unreadable. Deletion activity is visible through Azure Activity Log and resource diagnostic settings sent to a Log Analytics workspace. The sanitisation procedure itself, and the decision on which method applies to which artefact, remains a customer responsibility; the service supplies mechanisms, not a procedure.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-manage",
+          "rel": "reference",
+          "title": "Manage Azure VM Image Builder resources",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-troubleshoot",
-          "rel": "reference",
-          "title": "Troubleshoot Azure VM Image Builder (staging resource group)"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -65,22 +69,19 @@
       "control-id": "ism-0400",
       "uuid": "73e7e87d-9742-4d2d-883a-27a6a438177d",
       "status": "partial",
-      "statement": "Azure Virtual Machine Image Builder is a build service: an image template, its build resources and the resulting image versions. It has no environment concept of its own, so segregation is achieved entirely through the Azure scoping constructs it inherits. Image templates are resource-group scoped, so separate resource groups per environment give a clean boundary for template definitions, and separate subscriptions or management groups add policy, RBAC and quota separation on top. Builds run in a staging resource group that Image Builder creates per build, and the build VM is placed in a customer-supplied or Image Builder-created virtual network, so network isolation is possible but must be configured per template. The limits: nothing in the service prevents a template in one environment from referencing a shared image gallery, storage account, key vault or script URI used by another, and a customiser can pull artefacts from any reachable source. Segregation therefore depends on RBAC, Azure Policy and network rules that the customer designs and enforces; the service does not enforce it.",
+      "statement": "Azure VM Image Builder is a build service: a build is defined by an image template resource, executed by the provider's build infrastructure, and the resulting image is written to a customer-chosen destination (a Compute Gallery image version, a managed image, or a VHD in a storage account). The service itself has no concept of development, test, staging or production environments and does not segregate builds for you. Segregation is achieved entirely through the Azure scoping constructs you place around the templates: separate subscriptions or management groups give the strongest boundary (separate resource quotas, policy assignments, RBAC and cost), resource groups give only a logical grouping within one subscription, and virtual networks matter only where the template uses a custom build container or private staging access, since by default builds run on provider-managed networking. Note that image templates, their staging resource groups and the images they produce are all customer resources, so a shared subscription with permissive RBAC lets a test template write into a production gallery. The service supports the segregation; it does not enforce it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure Image Builder overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions",
-          "rel": "reference",
-          "title": "Configure Azure Image Builder permissions"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
           "rel": "reference",
-          "title": "Use Azure Image Builder with a virtual network"
+          "title": "Use Azure VM Image Builder with a virtual network",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -91,22 +92,19 @@
       "control-id": "ism-0430",
       "uuid": "81f3c072-474b-4bed-bb0a-6912d2ba09c2",
       "status": "partial",
-      "statement": "Azure Virtual Machine Image Builder is a control-plane service with no end-user sign-in surface of its own; access is governed by Microsoft Entra ID identities and Azure RBAC roles such as Image Builder Contributor, plus the managed identity the service uses to deploy build resources. Removing a person's legitimate need is handled by deleting or disabling their Entra account, removing role assignments on the image template resource group or subscription, or removing the template itself. Azure Policy can deny new assignments but cannot revoke existing ones, and it does not act on identities. The service offers no per-user access list, no key or SAS credential of its own to delete, and no session store to clear, so the same-day removal outcome depends on Entra and RBAC processes outside the service. Builds already running under a managed identity continue until they finish or are cancelled.",
+      "statement": "Azure VM Image Builder is a control-plane service with no end-user sign-in of its own; access is governed by Microsoft Entra ID identities and Azure RBAC roles on the image template resource, its resource group, or the subscription. Removing a person's legitimate need is handled by deleting their role assignments, which takes effect immediately, or by disabling the Entra ID account. The service itself offers no per-user access list, no key or SAS token that can be deleted to cut off a user, and no session store to clear. Disabling public network access on the image builder resource or denying actions through Azure Policy blocks the service for everyone rather than removing one user, so it is not a substitute for role removal. The practical limit is that RBAC changes only bind at the Azure control plane: any in-flight image build already running continues to completion, and any artefact it writes to a customer storage account or Azure Compute Gallery persists.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-remove",
-          "rel": "reference",
-          "title": "Remove Azure role assignments"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
-          "title": "Image Builder permissions and managed identities"
+          "title": "Configure Azure VM Image Builder permissions using RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -117,17 +115,19 @@
       "control-id": "ism-0445",
       "uuid": "428d0fdc-79d5-4215-8de6-32776b79657d",
       "status": "partial",
-      "statement": "Azure Virtual Machine Image Builder is a control-plane service: it has no interactive sign-in of its own, so the dedicated-account requirement lands on the identities that drive it. Image Builder defines a service-specific role, Image Builder Service Configuration Operator, which can be granted to a dedicated privileged identity, and the built-in Owner, Contributor and Reader roles can likewise be assigned to a dedicated account rather than a shared one. Azure RBAC assignments at subscription scope can be made to a specific principal, and Microsoft Entra ID supports separate privileged accounts per person. What the service does not do is enforce that separation: nothing in Image Builder prevents a shared or day-to-day account from being granted the role, and the role can be combined with other roles on the same identity. The control is therefore supported by the platform's identity and authorisation model, not by the service itself.",
+      "statement": "Azure Virtual Machine Image Builder is a build service, not an identity store, so it does not itself issue or enforce dedicated privileged accounts. What it does provide is a clean separation point: the service-specific role Azure Image Builder Service Image Creation Role is a narrow, purpose-built role that can be granted to a dedicated build identity (a user-assigned managed identity or a dedicated service principal) rather than to a person's everyday account. Builds run under that identity, so the privileged work of producing images is performed by an account used for nothing else. The remaining part of the control - ensuring human administrators hold a separate privileged account and use it only for privileged duties - depends on Microsoft Entra ID governance (separate accounts, PIM eligibility, conditional access) and on organisational process, not on Image Builder. Image Builder can support the pattern but cannot enforce it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/linux/image-builder-permissions",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Configure Azure VM Image Builder permissions using a user-assigned managed identity",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -138,12 +138,13 @@
       "control-id": "ism-1030",
       "uuid": "0a818e66-b9f4-4c9d-90c8-08aa7b9792b9",
       "status": "not-applicable",
-      "statement": "Image Builder is a build orchestration service. It does not provide a network gateway, does not sit behind a customer firewall, and does not inspect or forward network traffic. There is no outermost firewall in the Image Builder service boundary for a NIDS or NIPS to be placed inside of, and Image Builder offers no traffic mirroring, packet capture or flow-log export of its own. Network-level intrusion detection for the build environment is a property of the virtual network and subnet you attach the build to, and would be delivered by a customer-deployed NVA or a firewall service in that path, not by Image Builder. The control's subject matter does not exist in this service.",
+      "statement": "Image Builder is a build orchestration service that creates temporary build virtual machines and distributes images to a gallery or managed image; it does not operate a network gateway or a firewall ruleset, so there is no outermost firewall inside which a network intrusion detection or prevention system would sit. The build VMs it creates are attached to a customer-specified or platform-managed virtual network, and any traffic inspection for those subnets would be provided by Azure Firewall, a network virtual appliance or NSG flow logs configured by the customer, not by Image Builder. The control's subject matter does not exist in this service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -153,12 +154,20 @@
     {
       "control-id": "ism-1139",
       "uuid": "3b9c930b-83dd-4f09-ba28-93658ffe1e0f",
-      "status": "not-supported",
-      "statement": "Image Builder does not publish a configurable minimum TLS version for its own control-plane or build traffic. The service's endpoints are fronted by Azure Resource Manager and Azure platform services, which negotiate TLS on the customer's behalf, and there is no Image Builder setting, template property or policy that pins the version used for the service's internal connections. A customer can enforce a minimum TLS version on the storage accounts and key vaults that the build reads from or writes to, and can require TLS 1.2 or later on any custom endpoints the build script contacts, but that governs those resources, not Image Builder's own channels. The control as written, applied to this service, cannot be satisfied by any documented Image Builder option.",
+      "status": "partial",
+      "statement": "VM Image Builder has no service-level setting that pins the TLS version used for its own control-plane and artefact-transfer connections; those connections are terminated by Azure Resource Manager and Azure Storage, which support TLS 1.2 and 1.3 and can be configured to require a minimum version. The customer-facing levers are indirect: set the staging storage account's minimum TLS version to the latest supported value, and harden the build VM's Schannel/OpenSSL configuration through customiser scripts so that outbound downloads during the build do not negotiate older versions. The service does not expose a documented control that guarantees only the newest TLS version is used for every connection in the build pipeline, so this is a configuration obligation on the customer rather than a property the service enforces.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-security",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version",
+          "rel": "reference",
+          "title": "Enforce a minimum required version of TLS for Azure Storage",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
+          "rel": "reference",
+          "title": "Use a virtual network with VM Image Builder",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -169,12 +178,13 @@
       "control-id": "ism-1175",
       "uuid": "bf9fc9e4-f4d6-4220-8616-781b59e609b4",
       "status": "not-applicable",
-      "statement": "Image Builder has no user accounts of its own and no interactive sign-in surface. All access is via Azure RBAC against the Azure control plane, so there are no service-local privileged accounts that could be given or denied internet, email or web access. The requirement is about constraining human privileged users, and that constraint is applied to the identities in Microsoft Entra ID and to the workstations and networks those identities use, not to Image Builder. Note that the build VMs run under a Microsoft-managed identity in a Microsoft subscription, which is not a privileged user account of the organisation.",
+      "statement": "This control concerns privileged user accounts being prevented from reaching the internet, email and web services. Image Builder has no user accounts of its own: identities are Azure AD (Entra ID) principals, and their ability to browse the internet is a property of the workstation and network they use, not of this service. Image Builder does not provide or mediate any interactive user session, mailbox or web proxy. The relevant lever is conditional access and network controls on the administrative workstation, which sit outside this service's scope. There is nothing in Image Builder's configuration that can restrict a privileged user's internet access, so the control's subject matter does not exist here.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -184,13 +194,20 @@
     {
       "control-id": "ism-1263",
       "uuid": "c38377e9-fef6-4520-9b49-374a47afda89",
-      "status": "not-applicable",
-      "statement": "Image Builder is not a server application that is administered through its own accounts. It is a managed Azure resource provider invoked through the Azure Resource Manager control plane, and it holds no user directory, no application-level accounts and no per-application sign-in. Every action against an image template is authorised by Azure RBAC against the caller's Microsoft Entra ID identity, so there is no separate account namespace in which a unique per-application privileged account could be created. The requirement is met, if at all, by the identity platform and by how the organisation structures its privileged accounts for Azure administration, not by anything Image Builder exposes.",
+      "status": "partial",
+      "statement": "Image Builder has no concept of per-application accounts; it has build identities. The documented model is that each image build template is executed by a user-assigned managed identity that holds the Azure Image Builder Service Image Creation Role scoped to the resource group or subscription where the image is produced. That gives a distinct, uniquely named identity per build pipeline or per application image, which is the shape the control asks for, and it avoids sharing one broad Contributor identity across every build. However, uniqueness and lifecycle are not enforced by the service: nothing stops an organisation from reusing a single identity across all templates, and the service does not rotate or expire credentials. Achieving the control therefore relies on a naming and provisioning standard plus Entra ID governance over the identities. Treat this as supported by design but dependent on customer discipline.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/linux/image-builder-permissions",
+          "rel": "reference",
+          "title": "Configure Azure VM Image Builder permissions",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -200,12 +217,20 @@
     {
       "control-id": "ism-1369",
       "uuid": "5564d27f-eb28-4b00-85f9-cae732ae22bb",
-      "status": "not-supported",
-      "statement": "Image Builder offers no cipher-suite configuration. Azure platform front ends select cipher suites during TLS negotiation and the customer cannot constrain that selection for Image Builder's control-plane or build traffic; there is no template property, policy alias or service setting that restricts the service to AES-GCM. Cipher suites can be constrained on adjacent resources the build touches, such as a storage account's minimum TLS version and the TLS settings of a custom application endpoint, but those settings do not reach Image Builder's own connections. No compensating control within this service closes the gap.",
+      "status": "partial",
+      "statement": "The cipher suites used on VM Image Builder's connections are negotiated by the Azure front-end services (Resource Manager, Storage, Key Vault) and by the operating system inside the build VM, not by Image Builder itself. Azure's platform endpoints support AES-GCM suites and prefer them in modern TLS 1.2/1.3 negotiation, but the service provides no control to restrict the build pipeline to AES-GCM only. For the build VM, cipher suite order and enabled suites are governed by the guest OS (for example Schannel configuration on Windows or the system crypto policy on Linux) and can be constrained with customiser scripts, which is a customer-built measure rather than a service capability. Treat AES-GCM usage as something you must verify and enforce through the surrounding resources and the guest configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-security",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-customizer",
+          "rel": "reference",
+          "title": "VM Image Builder customisers",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -216,17 +241,19 @@
       "control-id": "ism-1385",
       "uuid": "479fd8fa-885a-48b0-877c-21392138af97",
       "status": "partial",
-      "statement": "Administration of Image Builder is through the Azure control plane (portal, CLI, ARM/Bicep, REST), so segregation of the administrative path is inherited from how you secure that plane rather than from Image Builder itself. Practical measures: disable public network access on the storage accounts and registries the templates reference and reach them via private endpoints; inject builds into a dedicated, tightly scoped subnet with an NSG that denies inbound from the internet and permits only the service's required outbound destinations; and restrict who can create or modify image templates using Azure RBAC and, where available, deny-assignments. Image Builder does not offer its own jump host or administrative network, and it has no setting that removes the public ARM endpoint from the management path. Operator access to the control plane should be brokered through a segregated administrative environment (for example a hardened management workstation or Bastion-fronted host) rather than the corporate desktop fleet; that segregation is a customer-side control, not an Image Builder feature.",
+      "statement": "Image Builder has no administrative plane of its own to segregate; administration happens through the Azure Resource Manager control plane, so segregation of administrative access depends on how you protect ARM. You can restrict who can create and run image templates with Azure RBAC and deny assignment, require just-in-time access, and reach the control plane only from a segregated administrative network. Private endpoints for the image template resource and the staging storage account, combined with disabling public network access on that storage account, remove the public data path. However, Image Builder does not offer a dedicated administrative network or jump-host model of its own, and the managed build infrastructure is not something you can place behind Azure Bastion. Bastion is relevant only for administering any self-hosted build agents or tooling you run alongside, not for Image Builder itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-services-private-link",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/control-plane-and-data-plane",
           "rel": "reference",
-          "title": "Azure Private Link for Azure services"
+          "title": "Azure control plane and data plane",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Use Azure VM Image Builder with a virtual network"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -237,17 +264,19 @@
       "control-id": "ism-1416",
       "uuid": "99e91752-f826-46e6-a41d-c93a86b93bf1",
       "status": "partial",
-      "statement": "Image Builder does not install or manage a host firewall on the build VMs, and because those VMs run in a Microsoft-managed subscription you cannot apply your own host-based firewall policy to them. The nearest native equivalent is the network security group attached to the injected build subnet, which filters traffic to and from the build VMs at the network layer and can be scoped to an approved set of destinations (for example only your private endpoints and the Azure services the build needs). That is a network control, not a software firewall on the server, so it does not fully satisfy a requirement for host-based filtering. For the servers you build images for, the firewall configuration must be baked into the image itself (for example via a customise step running a script or applying a Desired State Configuration artefact) or enforced afterwards by Azure Policy or a configuration management tool; Image Builder can carry that configuration but does not provide or enforce it.",
+      "statement": "Image Builder does not run a host-based firewall you can configure on the build VM; the build host is Microsoft-managed and you have no agent or OS-level firewall control over it. Where you use the virtual network integration option, the build VM and customisation container are placed in a subnet you own, so network security groups attached to that subnet and to the staging storage private endpoint subnet do restrict inbound and outbound flows for build traffic. Azure Firewall can be used as the egress path if you force tunnelling from that subnet via a route table, giving you an approved-destination allow list for build egress. This is network-level filtering, not a software firewall on the server, so the control is only partly addressed. For any self-hosted build agents or jump hosts you operate, you would apply the host firewall yourself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
           "rel": "reference",
-          "title": "Use Azure VM Image Builder with a virtual network"
+          "title": "Use Azure VM Image Builder with a virtual network",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Azure network security groups overview"
+          "title": "Azure network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -258,22 +287,25 @@
       "control-id": "ism-1431",
       "uuid": "56ba508d-6b4b-41b0-a695-0b7f24e19a9b",
       "status": "partial",
-      "statement": "Image Builder is a build-orchestration control plane: it reads source images and scripts, runs a temporary build VM, and writes images to a compute gallery or managed image. It does not itself serve traffic to end users, so the DoS conversation is mostly about the build pipeline and the resources it touches. Azure's shared DDoS Protection baseline applies to the platform edge, and the provider publishes resilience and SLA material, but the ISM items about cost exposure, notification thresholds, service-shutdown thresholds, pre-agreed response actions and upstream traffic blocking are contractual and operational matters that must be agreed with Microsoft (or through an Azure support plan) rather than configured in Image Builder. Throttling of downstream writes is not exposed as a rate limit on the service; you control blast radius by limiting concurrent builds, using separate subscriptions and build resource groups, and by scoping the identity used for gallery writes.",
+      "statement": "Image Builder is an asynchronous build orchestration service: it does not serve end-user traffic, and its outbound calls to the services it builds against (Compute, Storage, Key Vault, networking) are made by the platform on your behalf, not by a customer-controlled front end. You cannot put API Management, Front Door or a rate limiter in front of Image Builder's own control plane, and there is no documented per-subscription request-rate throttle you can tune. What you can do is bound the blast radius on the backend: cap concurrent builds with the template's distribute and build concurrency settings, scope builds to dedicated resource groups and subscriptions, and use quota limits on the target subscriptions. Azure DDoS Protection applies to virtual networks, not to Image Builder's managed control plane, so it does not mitigate attacks on the service itself. Capacity, cost, notification thresholds, shutdown thresholds, pre-approved actions and upstream-provider arrangements must be agreed contractually with Microsoft; the service documentation does not supply them.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-optimize-for-build-cloud",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Optimize image builds with the build cloud",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-troubleshoot",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-service-limits",
           "rel": "reference",
-          "title": "Troubleshoot Azure VM Image Builder"
+          "title": "Azure VM Image Builder service limits",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -284,17 +316,13 @@
       "control-id": "ism-1436",
       "uuid": "61af5a0d-af4b-4c22-be8d-c0ef00f8c99f",
       "status": "partial",
-      "statement": "Image Builder builds run in a dedicated, temporary resource group and a temporary build VM that the service creates and deletes, which gives a natural separation from production workloads. You can further isolate builds by using a separate subscription or management group, a dedicated build resource group with its own network and NSG rules, and a user-assigned managed identity scoped only to the source and destination image resources. However, the service does not provide a built-in mechanism that enforces segregation of the build pipeline from other services; the separation is achieved through your subscription, network and identity design, and the Image Builder control-plane endpoint itself is a shared Microsoft-managed service that you cannot place behind your own Front Door or DDoS-protected virtual network.",
+      "statement": "Image Builder builds run in an Azure-managed staging resource group created per build, and you can direct them into a dedicated subscription, resource group and virtual network using the VNET injection and staging resource group options. That lets you keep image build activity, and the storage accounts and compute it creates, separate from subscriptions that host internet-facing or otherwise high-profile workloads, which is the practical segregation available. The service's own control plane endpoint is shared Microsoft infrastructure and cannot be segregated by the customer. Note also that builds are not a public-facing service, so the exposure being segregated is the build pipeline's credentials and network path rather than an inbound attack surface.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet-staging",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-user-assigned-identity",
-          "rel": "reference",
-          "title": "Create an image with a user-assigned managed identity"
+          "title": "Use a staging resource group and VNET injection",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -305,17 +333,25 @@
       "control-id": "ism-1508",
       "uuid": "899fd83c-eccb-4135-b819-637aad4f66f0",
       "status": "partial",
-      "statement": "Privileged operations in Image Builder are the ones that can change what gets deployed across a subscription: creating or editing image templates, attaching a user-assigned managed identity to a build, and distributing images to a compute gallery or managed image. These are governed by Azure RBAC assignments at management group, subscription, resource group or template scope, and custom roles can be written against the Microsoft.VirtualMachineImages operations to grant only template authoring, only build execution, or only read. Azure Privileged Identity Management can make those assignments eligible rather than permanent, with approval, justification, ticket reference, MFA on activation and a bounded activation window, and PIM for Azure resources can also require approval before a role is activated. The gap is that Image Builder itself has no separate privileged-access channel: it cannot enforce time-bound or approval-gated access on its own, and the identity a build uses is a standing managed identity whose role assignments persist after the build finishes. Meeting the control therefore depends on PIM configuration and on reviewing the build identity's assignments, not on the service alone.",
+      "statement": "Privileged operations in Image Builder include creating and running templates, granting the service's user-assigned managed identity rights over the source and destination resources, and distributing images to a compute gallery. These are controlled by Azure RBAC role assignments, which can be scoped to a resource group or single template rather than the whole subscription, and by custom roles that list only the required actions. The managed identity used by Image Builder should itself be given the minimum roles needed (for example, a custom role limited to reading the source image and writing to the target gallery) rather than broad Contributor. Azure RBAC alone does not time-bound or require justification for these assignments; that requires Microsoft Entra Privileged Identity Management to make eligible assignments that are activated on request. Image Builder does not provide its own privileged-access approval workflow, so the limitation of privileged access is a combination of RBAC scoping and PIM configuration.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Azure RBAC scope",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure Image Builder overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "Configure PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -326,22 +362,19 @@
       "control-id": "ism-1509",
       "uuid": "73a8eda8-94ab-4f80-8201-e90217c0875a",
       "status": "partial",
-      "statement": "Privileged actions on Image Builder are Azure control-plane operations and are recorded in the subscription's Azure Activity Log: template create, update and delete, build submission, and role assignment changes. Activity Log entries can be exported to a Log Analytics workspace, storage account or event hub via a diagnostic setting, and Entra ID sign-in and audit logs (including PIM activation and assignment events) can be routed to the same workspace. That gives a central destination for privileged events. The gap is that Image Builder does not emit its own privileged-event stream and does not enforce that the diagnostic setting exists; if the export is not configured, records remain only in the Activity Log's limited retention. Central logging is therefore a customer configuration step, and completeness depends on covering every subscription that holds templates and galleries.",
+      "statement": "Image Builder writes an activity log entry for each template and build operation, and the Azure Activity Log records control-plane actions such as creating, updating or deleting image templates and triggering builds, including the calling identity. Entra ID sign-in and audit logs record privileged role activations and assignments. These are only centrally logged once you route them: diagnostic settings must forward the subscription activity log and Entra logs to a Log Analytics workspace, storage account or event hub in a separate, access-controlled destination. Image Builder does not emit its own privileged-access event stream beyond the standard resource operations, and customisation scripts run inside the build VM are not captured as privileged access events. Centralisation, retention and alerting are customer configuration, so the control is only partly met by the service alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-schema",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure Activity Log event schema"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-stream-logs-to-event-hub",
-          "rel": "reference",
-          "title": "Stream Entra ID logs to an event hub or Log Analytics"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -352,17 +385,19 @@
       "control-id": "ism-1511",
       "uuid": "c3fde0ea-daf3-4184-8005-5db87407b0d9",
       "status": "partial",
-      "statement": "Image Builder does not perform backups and has no retention model, so it cannot itself retain anything in line with business criticality. It can, however, be configured to support retention: image versions can be distributed to multiple regions through the gallery, templates can be kept as versioned artefacts, and build outputs can be written to storage accounts with lifecycle and immutability policies. Retention periods, criticality tiers and continuity requirements must be decided by the customer and applied to the gallery, storage accounts and recovery vaults that hold the outputs. Note also that Image Builder's own build history and run logs are transient and are not retained for continuity purposes.",
+      "statement": "Image Builder can be configured to produce versioned images in a Compute Gallery, which gives a documented history of image versions and lets an organisation retain a known-good build for as long as its continuity requirements demand, with the retention expressed as gallery version retention or as backup retention policy on the backed-up images. Build definitions held as infrastructure as code provide the settings recovery path. What Image Builder does not do is decide or enforce retention: it has no retention policy, no schedule and no business-criticality classification. The customer must set gallery version retention, backup policy retention and storage immutability periods to match the agreed recovery objectives, and must keep the templates and customiser scripts under version control. Without those customer-side settings, images are overwritten or deleted according to whatever the pipeline does next.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-distribute",
-          "rel": "reference",
-          "title": "Image Builder distribution options"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/shared-image-galleries",
+          "rel": "reference",
+          "title": "Azure Compute Gallery overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -372,13 +407,20 @@
     {
       "control-id": "ism-1574",
       "uuid": "91f0a890-bc13-43aa-95b0-f7bff73c66f7",
-      "status": "not-applicable",
-      "statement": "This control concerns what is written into contractual arrangements about portable storage of data for backup, migration and decommissioning. Azure VM Image Builder is a build pipeline, not a data store, and it publishes no contractual terms of its own; the governing terms are the Microsoft Products and Services Agreement, the Microsoft Online Services Terms and the Microsoft Trust Center compliance offerings, none of which are configured or evidenced through the service. Image Builder therefore has no capability that bears on this control, and nothing in the portal, ARM templates or CLI can satisfy it. The organisation must address it through its own contract review and exit planning with Microsoft, and should separately note that image templates and gallery images are exportable as VHDs or as gallery artefacts, which is a technical portability fact rather than a contractual commitment.",
+      "status": "partial",
+      "statement": "Image Builder templates are JSON documents that can be exported, versioned and stored outside the service, and images are published to a shared image gallery or managed image that can be replicated to other regions and shared across subscriptions, which supports migration and decommissioning. However, the service does not itself provide a portable backup of build history, customiser scripts or the temporary staging resources, and it does not document data-portability terms in a contractual form. The contractual element of this control is satisfied, if at all, through the Microsoft Products and Services Agreement and the Microsoft Trust Center, not through anything Image Builder configures. Treat this as a customer and procurement activity: record the portability expectations in the agreement and keep template and configuration exports under your own version control.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-manage",
+          "rel": "reference",
+          "title": "Manage Azure VM Image Builder resources",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -388,13 +430,20 @@
     {
       "control-id": "ism-1579",
       "uuid": "db7f49d1-2e5d-480f-8c04-20ffa41ee711",
-      "status": "not-applicable",
-      "statement": "Image Builder does not run an online service with variable demand, so there is no provider-side dynamic scaling of capacity to discuss. Builds are discrete, customer-initiated jobs; concurrency is governed by subscription-level quotas on Image Builder template and build operations rather than by an autoscale rule set. There are no autoscale settings, no scale sets and no capacity-based scaling behaviour to verify. Capacity planning for this service reduces to confirming that the subscription's Image Builder quota and the target gallery's storage and region limits accommodate the intended build frequency, and that builds are scheduled so they do not collide with quota ceilings. Any autoscaling that matters for availability belongs to the workloads built from the images, not to the image pipeline.",
+      "status": "partial",
+      "statement": "Image Builder has no autoscale rules and no dynamic capacity of its own; each build is a discrete, customer-triggered job that runs on a temporary VM sized by the build VM SKU you specify. Concurrency is bounded by subscription-level quotas for the temporary build resources rather than by an elastic pool, so a genuine spike in build demand is met by quota, not by automatic scaling. The provider's scaling behaviour that is relevant here is the underlying compute and Shared Image Gallery capacity, which scale independently. Verification is by load-testing the build pipeline: submit parallel builds up to and beyond expected peak, observe quota throttling responses, and confirm the build service's own diagnostic logs and Azure Resource Health reflect the outcome. Any scaling claim must be evidenced from that test rather than assumed.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits",
           "rel": "reference",
-          "title": "Azure subscription and service limits"
+          "title": "Azure subscription and service limits",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
+          "rel": "reference",
+          "title": "Azure Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -405,22 +454,19 @@
       "control-id": "ism-1580",
       "uuid": "2f39b274-52b5-4b3e-835c-34e3680bb912",
       "status": "partial",
-      "statement": "Image Builder is a build-time service, not a runtime online service: it produces images and does not serve end users, so there is no traffic-serving tier to fail over between zones. What the service does offer is zone-aware build infrastructure. A build can be pinned to a specific availability zone, or left unpinned so the platform places the build VM, and the distribution targets that receive the finished image (Azure Compute Gallery image versions, managed disks, VHDs) can be created as zone-redundant or zonal. The resulting resilience of the workload depends on how the consuming VMs and scale sets are deployed from those images, which is outside Image Builder. Build definitions themselves are regional resources; there is no automatic cross-region failover of templates or of in-flight builds, so a paired-region copy of the templates and gallery must be maintained by the customer. Testing: run the same template with zone pinning to each zone in turn and confirm builds succeed, then verify the gallery image version's zone redundancy in its properties.",
+      "statement": "Image Builder is a build-time service, not a runtime online service: it produces images and does not serve end users, so there is no workload of its own to fail over between zones. What the service does offer is regional resilience of the build pipeline. A build can be pinned to a specific zone through the zone property on the build resource, and the distribution targets (managed image, Shared Image Gallery versions, VHD) can be published as zone-redundant or regional resources. However, Image Builder does not automatically retry or migrate an in-flight build from a failed zone to another zone; a failed build must be resubmitted, which is a customer orchestration step. Automatic transition between zones is therefore only achievable for the artefacts produced, not for the build execution itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-api-versions",
           "rel": "reference",
-          "title": "Image Builder API versions and properties"
+          "title": "Image Builder API versions and zone property",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure Image Builder overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/shared-image-galleries",
-          "rel": "reference",
-          "title": "Azure Compute Gallery overview"
+          "title": "Azure Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -431,17 +477,19 @@
       "control-id": "ism-1581",
       "uuid": "d92384b7-eba5-47e5-b53b-bd80eaf2f10e",
       "status": "partial",
-      "statement": "Image Builder emits build-run status and diagnostic information that can be routed to Azure Monitor, and the service exposes metrics and activity log entries for template and build operations. Azure Monitor alert rules can be configured on failed or cancelled build runs, on run duration, and on activity log events, and diagnostic settings can forward build logs to a Log Analytics workspace for querying and dashboards. This gives continuous monitoring of pipeline health and build success, which is the availability signal that exists for a build service. It does not provide real-time capacity telemetry for a serving tier, because there is no serving tier; capacity signals for the workloads built from these images must come from the workload resources themselves. Testing: deliberately fail a build and confirm the alert fires within the expected window, and verify diagnostic settings deliver logs to the workspace.",
+      "statement": "Image Builder emits build-run status and errors through activity logs and optional diagnostic settings to a Log Analytics workspace or storage account, and Azure Resource Health reports regional service availability for the resource. These give near-real-time visibility of build success, failure and service health, and metric alerts can be raised on build failures. What is not available is capacity telemetry for the service itself: there are no Image Builder metrics for queue depth, concurrent build capacity or quota headroom, so continuous monitoring of capacity must be assembled from subscription quota usage and the health of the downstream compute and gallery services. Real-time capacity monitoring of the build service is therefore only partially supported and requires customer-built queries and alerts.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor activity log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure Image Builder overview"
+          "title": "Azure Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -452,17 +500,19 @@
       "control-id": "ism-1586",
       "uuid": "af4255ac-1f06-4293-904f-32f3af39fdfe",
       "status": "partial",
-      "statement": "Image Builder emits activity-log entries for template creation, build start and completion, and distribution of the resulting image, and these can be exported to a Log Analytics workspace, storage account or event hub through a diagnostic setting for audit retention. Build customisation scripts can also write their own logs. However, the service does not produce a data-transfer log that enumerates every import and export: there is no record of individual files pulled from a source image or pushed to a distribution target, and no byte-level accounting. For VNet-injected builds, network flow logs on the build subnet and Azure Firewall logs give you connection-level records of egress, which is the closest native substitute. Full import/export accounting would need to be built from those network logs plus customiser-side logging.",
+      "statement": "Image Builder emits activity-log entries for build template creation, build start and build completion, and you can route those to a Log Analytics workspace, a storage account or an event hub through a diagnostic setting on the subscription or on the image template resource. Build customiser logs and the build VM's own logs are captured only if the customisers write them somewhere you collect, and the service does not produce a record of individual files or blobs pulled into or pushed out of the build. There is no native data-transfer log enumerating imports and exports. To get one you must combine sources: activity logs for build lifecycle, storage account diagnostic logs (read, write, delete with caller identity) on the staging and source storage accounts, and firewall or NSG flow logs for the build subnet's egress. Those give you the import and export record; Image Builder supplies only the build context that lets you correlate them.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Monitor Azure Blob Storage",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/flow-logs/flow-logs-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-monitor",
           "rel": "reference",
-          "title": "Virtual network flow logs overview"
+          "title": "Monitor Azure VM Image Builder",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -473,22 +523,19 @@
       "control-id": "ism-1591",
       "uuid": "fa29f382-183b-4c89-88a8-4d1bba82077a",
       "status": "partial",
-      "statement": "When malicious activity is detected, the fastest service-level lever is to remove or deny the RBAC role assignments that let a principal create, modify or run image templates, and to disable or delete the user-assigned managed identity the template uses so builds cannot authenticate to the subscription. Deleting the image template or its resource group stops further builds. Azure Policy in deny mode can block new template creation or new role assignments but does not remove existing access and is not an incident-response switch. The service has no public network access toggle, no access keys or SAS tokens, and no sign-in session of its own to revoke, so it cannot suspend access by itself. Revoking the principal's Entra sessions and refresh tokens is done in Entra ID, and in-flight builds may continue until cancelled.",
+      "statement": "When malicious activity is detected, the fastest levers are Entra ID account disablement and removal of the Azure RBAC role assignments that grant image template read, write, and build-initiation rights; both apply at once and are reversible. Azure Policy can deny the image builder resource provider's write and run actions tenant-wide as an emergency brake, but it is a blunt instrument that stops all users, needs a policy assignment change to undo, and does not affect builds already running. Disabling public network access on the image builder resource or restricting it to a private endpoint limits reachability but does not revoke an identity that already holds permissions. There are no service-issued access keys or SAS tokens for VM Image Builder to delete or rotate, and no service-side session to revoke. The residual gap is that a build in progress cannot be cancelled by these measures and may still distribute an image to a gallery or storage account.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effects",
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effect-deny",
           "rel": "reference",
-          "title": "Azure Policy effects including deny"
+          "title": "Azure Policy deny effect",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
-          "title": "Image Builder permissions and managed identities"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
-          "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Configure Azure VM Image Builder permissions using RBAC",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -499,22 +546,25 @@
       "control-id": "ism-1610",
       "uuid": "ce5c437b-83f8-4a25-b5bc-60ea2171619d",
       "status": "partial",
-      "statement": "Image Builder itself has no break-glass construct. Emergency access to the service is really emergency access to the surrounding control plane: Entra ID accounts with the rights to run or modify image templates, the resource groups and subscriptions holding them, and the shared image gallery. Microsoft documents break-glass accounts (two cloud-only, permanently assigned, excluded from conditional access, credentials held offline) and PIM emergency activation for eligible role assignments, and both apply to the roles Image Builder depends on. What the service does not do is document or test the procedure for you: the runbook, the decision to invoke it, and the periodic test on initial implementation and after significant infrastructure change are customer obligations. Note also that Image Builder build VMs are ephemeral and not a recovery path, so the emergency procedure must cover the template, gallery and identity layers rather than any long-lived build host.",
+      "statement": "Image Builder itself has no break-glass account concept: it is a build orchestration service that runs under the identity you give it, so emergency access is really emergency access to the subscription, the image templates, and the build compute. Azure supports this through Entra ID emergency accounts excluded from Conditional Access, PIM emergency activation with reduced approval and short maximum duration, and customer lockout (now in the Microsoft 365 admin centre / Azure Customer Lockout) which denies Microsoft engineers standing access to your resources unless you approve a request. Documenting and testing the method is a customer process; the platform gives you the mechanisms and the audit trail to evidence a test, but nothing in Image Builder validates or schedules that testing. Note also that a break-glass identity with Owner or Contributor on the subscription can alter image templates and build pipelines, so the emergency path is itself a supply-chain risk for every VM built from those images.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-customer-lockbox",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "title": "Configure PIM settings including emergency activation",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -525,17 +575,19 @@
       "control-id": "ism-1649",
       "uuid": "8aacd1a0-f3ff-4832-ac97-39393a9d8fad",
       "status": "partial",
-      "statement": "Image Builder has no just-in-time mechanism of its own; it relies on Microsoft Entra Privileged Identity Management to make Azure RBAC assignments on image templates, resource groups or subscriptions eligible rather than active. When configured, an administrator activates the role for a limited window, with justification, optional approval and MFA, and the assignment expires automatically, so standing rights to author or run builds are removed. PIM for Azure resources supports activation settings per role and scope, including maximum duration and approval requirements. Two limits matter: PIM governs the human administrator's role, not the managed identity a build uses, which retains its role assignments continuously and must be scoped and reviewed separately; and PIM does not gate the build pipeline itself, so a user who already holds an active role can run a build at any time. The control is therefore met only where PIM is configured for the relevant roles and the build identity is treated as a standing privileged principal.",
+      "statement": "Image Builder has no built-in just-in-time mechanism. Just-in-time administration is achieved by making privileged Azure RBAC roles over Image Builder resources eligible rather than permanent in Microsoft Entra Privileged Identity Management, with activation requiring justification, approval, and optionally multi-factor authentication, for a bounded duration. PIM supports Azure resource roles at management group, subscription, resource group and resource scope, so a user can be made eligible for Image Builder Contributor on a single resource group and activate it only when a build must be run. PIM settings control maximum activation duration, approvers, and whether approval is required. This is a platform-level capability applied to Image Builder resources, not a feature of the service, and it does not cover actions performed by the service's managed identity during a build, which run without a human activation step.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
-          "rel": "reference",
-          "title": "Azure VM Image Builder overview"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "Configure PIM",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-assign-roles",
+          "rel": "reference",
+          "title": "Assign Azure resource roles in PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -546,12 +598,13 @@
       "control-id": "ism-1689",
       "uuid": "a1f2cde7-bb3b-4de3-a7d1-76fb567b9bc3",
       "status": "not-applicable",
-      "statement": "Image Builder has no operating environment that a privileged account could log on to. It orchestrates build virtual machines, but those build VMs are transient, are created in a staging resource group under a subscription-scoped staging directory, and are deleted when the build completes; the service does not provide an interactive logon path to them, and the customer does not administer them. The image templates, the customiser definitions and the build results are control-plane objects with no shell or desktop. Restricting where privileged accounts may sign in is a function of Microsoft Entra ID conditional access and of the target operating environments, neither of which Image Builder supplies or governs.",
+      "statement": "This control concerns where privileged human accounts are permitted to authenticate - specifically, preventing them from logging on to unprivileged operating environments. Image Builder does not host interactive logon environments and does not authenticate human users; it orchestrates builds through the Azure Resource Manager control plane and a managed identity. There are no operating environments in the service for a privileged account to log on to, and the customisation steps a build performs are executed by the service's own build infrastructure, not by an administrator's session. The control's subject matter therefore does not exist here. Where the built images later run as virtual machines, logon restrictions for those machines are a matter for the VM configuration, Entra ID or local policy, and for the image hardening you bake in - not for Image Builder itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -562,17 +615,19 @@
       "control-id": "ism-1707",
       "uuid": "9e9c6aed-24c6-4389-b632-7fbd060bf9a1",
       "status": "partial",
-      "statement": "Image Builder has no backup administrator role and no separation between backup operators and other privileged users. Its own role-based access control is coarse: the managed identity used during a build needs contributor-level rights on the staging resource group, and anyone holding that identity or the Image Builder Service Image Creation Role can run builds. Protection of the outputs depends on the destination: Azure Backup immutable vaults restrict even privileged users from deleting recovery points once immutability is enabled, and storage immutability policies with a locked retention policy cannot be overridden by anyone including subscription owners. Gallery image versions have no equivalent, so a privileged user can delete them. The control is only met to the extent that outputs are placed in an immutable store and the roles that can alter that store are held separately from build roles.",
+      "statement": "Image Builder has no backup administrator role of its own, so separation of duties must be built from Azure RBAC and the protections on the stores. Documented options: assign Image Builder's built-in roles (for example the Image Builder Service Image Creation Role and the custom role used for build distribution) only to the build identity, keep image template write access away from general administrators, and place the build resource group under a CanNotDelete lock so no privileged account can remove it without first removing the lock. For backups, immutable vault storage with the lock applied prevents even vault owners from deleting recovery points until the immutability period expires, and Azure Backup supports resource guard as a separate approval mechanism for destructive operations. The gap is that a subscription Owner or User Access Administrator can remove locks and change role assignments, so true exclusion of privileged accounts depends on Azure AD governance and Privileged Identity Management, not on Image Builder.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
           "rel": "reference",
-          "title": "Azure Backup role-based access control"
+          "title": "Azure Backup resource guard",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview#permissions",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-create-user-assigned-identity",
           "rel": "reference",
-          "title": "Image Builder permissions"
+          "title": "Create an Image Builder user-assigned identity",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -582,18 +637,14 @@
     {
       "control-id": "ism-1735",
       "uuid": "f5866aa9-969a-40b5-8640-ed498d6186d7",
-      "status": "partial",
-      "statement": "Image Builder does not sanitise or destroy media; it has no awareness of physical media and no destruction capability. Where a build artefact cannot be sanitised in place, the customer's only route is to delete the underlying storage account, managed disk or gallery image version and rely on Azure's documented media handling for the decommissioned hardware, which is a provider-level assurance rather than something the service exposes. Cryptographic erasure is available indirectly: if the staging storage account or the disks use customer-managed keys in Azure Key Vault, disabling and then deleting the key renders the residual ciphertext unreadable, and Key Vault soft delete with purge protection governs when the key material itself can be removed. That is a defensible destruction path for encrypted artefacts, but it depends on the customer having configured customer-managed keys before the build, and Image Builder does not enforce or default to that. For unencrypted or platform-key-encrypted artefacts there is no destruction mechanism in the service beyond ordinary deletion.",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure VM Image Builder holds no media: build artefacts live on Azure-managed storage, and the customer never takes possession of a disk, tape or appliance. There is no media object in this service to destroy, and the underlying storage hardware is decommissioned under Microsoft's own processes, which are outside the scope of what this service can evidence. The nearest relevant capability is cryptographic erasure by deleting a customer-managed key, but that is a data-unreadability measure, not destruction of media, so it should not be recorded against this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure Key Vault soft-delete and purge protection"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-encrypt-custom-keys",
-          "rel": "reference",
-          "title": "Image Builder customer-managed keys"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -604,17 +655,19 @@
       "control-id": "ism-1781",
       "uuid": "c2ad3c10-65f7-4774-9dbd-fcd0b3584cbd",
       "status": "partial",
-      "statement": "Image Builder's control-plane calls go to Azure Resource Manager over HTTPS, and the service's build traffic to Azure storage and to the build VM traverses Azure's backbone network rather than the public internet. The build VM itself is deployed into a customer-specified virtual network subnet, so the customer can place it in a private subnet, attach a network security group, route egress through a firewall or NAT gateway, and use private endpoints on the storage accounts and key vaults the build depends on, keeping build traffic off public addressing. What the customer cannot do is inspect or configure the encryption of the service's own internal channels, and any script the template runs can open unencrypted connections of its own. Encryption of all data in transit is therefore achievable for the customer-controlled segments but is not guaranteed end to end by the service.",
+      "statement": "Image Builder's own traffic to Azure Resource Manager and to the staging storage account travels over HTTPS, and when you attach a build to a virtual network the builder VM's traffic stays on the Microsoft backbone or your specified subnet rather than the public internet. You can further restrict egress with network security groups on the build subnet and route traffic through a firewall or private endpoint to the staging storage account, which removes public exposure of build artefacts. What the service does not do is guarantee that every byte moved during a build is encrypted with ASD-approved cryptography: customiser scripts may fetch content over plain HTTP, and the service does not block that. Encryption of all build-related traffic is therefore achievable through network design plus script discipline, but it is not enforced by the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-user-assigned-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
           "rel": "reference",
-          "title": "Configure VM Image Builder template with user-assigned identity"
+          "title": "Use a virtual network with VM Image Builder",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -625,17 +678,19 @@
       "control-id": "ism-1852",
       "uuid": "5beced64-cba2-48f7-ac84-e955996be249",
       "status": "partial",
-      "statement": "For users who only need to see what images exist and how builds went, Image Builder supports read-only access through the built-in reader role for the service and through custom roles limited to the read operations of the Microsoft.VirtualMachineImages provider, assignable at management group, subscription, resource group or template scope. Build run status, template definitions and distribution targets can all be inspected without granting change rights. However, Image Builder has no finer unprivileged tier than read: there is no built-in role that permits, say, triggering a build without editing a template, and no data-plane authorisation model of its own to subdivide further. Anything beyond read requires a custom role. The service provides the scoping and role machinery; confirming that unprivileged users hold only read-level assignments is an access-review activity performed outside the service.",
+      "statement": "Unprivileged users of Image Builder, such as those who only need to view template definitions, build status or image versions, can be given the Reader role at resource group or template scope, or a custom role limited to read actions on Microsoft.VirtualMachineImages resources. Because Image Builder resources are ordinary Azure resources, the same scope hierarchy applies: a management group assignment is inherited by every subscription and resource group beneath it, so narrow scopes should be preferred. The service does not distinguish read-only users from build operators internally; that distinction exists only in the role assignments the customer creates. There is no separate Image Builder portal or API permission set that can be tuned independently of Azure RBAC, so limiting unprivileged access is entirely a matter of assignment design and periodic access review.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure RBAC scope",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -645,13 +700,14 @@
     {
       "control-id": "ism-2124",
       "uuid": "2cd12e7e-4363-496e-9935-c08fa560eaac",
-      "status": "not-applicable",
-      "statement": "Image Builder is a build orchestration service that runs inside the customer's own subscription and tenant; it is not a remote-access channel into the organisation's systems, and Microsoft personnel do not use it to reach customer environments. There is no provider-side remote management session, source address list or time window to approve. The closest analogue, the build virtual machine's network access, is governed by the customer's own virtual network and NSG configuration, and the service's outbound access to Azure storage and the distribution targets is platform traffic rather than provider administration. Because the control's subject matter, provider remote access, does not exist here, it is not applicable rather than satisfied or unsupported.",
+      "status": "not-supported",
+      "statement": "Image Builder is a build orchestration service, not a remote administration channel into the organisation's systems, and it offers no controls of the kind this requirement describes. There is no allow-list of source network addresses for the service's own management traffic, no configurable time window in which builds may run, and no way to restrict the platform's access to the subscription to approved management tooling. Builds are triggered by the customer through ARM, CLI or DevOps pipelines, and the service then acts from Microsoft's network using the managed identity. The only related lever is Azure RBAC and Azure Policy on the template and identity, which limits who can start a build but not where or when the provider's control plane operates. Treat this as a provider-side arrangement to be covered contractually rather than a service configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Image Builder networking options"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -662,17 +718,19 @@
       "control-id": "ism-2125",
       "uuid": "ff867fdd-ddaf-4f82-a3f0-beaf69312b0d",
       "status": "partial",
-      "statement": "Two distinct provider-access paths exist. First, customer lockout: Microsoft's support-access mechanism for Azure, where a customer can require approval before a Microsoft engineer accesses subscription data, and every approved access is recorded and surfaced in the customer lockout audit log, which the customer can review and which Microsoft cannot silently alter. Second, Image Builder's own build process runs in a Microsoft-managed subscription and creates temporary build resources; the customer does not get an independent, tamper-proof record of that internal activity beyond the build output and status surfaced in their own subscription. So provider access to the customer's templates and galleries can be independently logged and reviewed, but the internal mechanics of image customisation cannot. Timely analysis is also customer-built: alerts on the lockout log and on Activity Log anomalies must be authored and tuned by the organisation.",
+      "statement": "Microsoft engineer access to Image Builder resources is gated by Customer Lockbox, which requires your explicit approval and produces an audit record you can review; just-in-time access requests are also logged. However, the logs of that access are generated and held by Microsoft, and the organisation's independent copy depends on exporting activity and audit logs to its own workspace or storage account with immutable retention. Image Builder does not provide a separate, tamper-evident log of provider access that the provider cannot alter. Timely analysis requires customer-built alerting on those exported logs. Where Microsoft performs maintenance that does not touch customer data, no approval or customer-visible record is produced, so full independent logging of all provider access is not achievable through this service alone.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-customer-lockbox",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -683,17 +741,19 @@
       "control-id": "ism-2138",
       "uuid": "d7c7615f-b7bd-40ba-b038-7042b6be06eb",
       "status": "partial",
-      "statement": "Image Builder itself does not create application registrations or OAuth consents in the customer tenant. Its own service-to-service access uses a first-party Microsoft service principal that is provisioned in the tenant when the resource provider is registered, and that principal is not customer-editable. The identities that do matter for review are the customer-created user-assigned managed identities attached to the build, which hold Azure RBAC role assignments rather than OAuth API permissions. Azure Portal and Microsoft Entra tooling can report on enterprise applications, permission grants and role assignments, and Microsoft Graph can be queried to enumerate them, so a six-monthly review is supportable, but the inventory, the judgement about excessive permissions and the revocation decisions are customer processes. Image Builder provides no consent review or expiry mechanism of its own.",
+      "statement": "Image Builder does not create application registrations or OAuth consents in the customer tenant. Its own service-to-service access uses a first-party Microsoft service principal that is not visible or consentable in the customer's enterprise applications list, so there is no consent grant for the organisation to review or revoke. What the organisation can review is the identity Image Builder uses on its behalf: the user-assigned managed identity attached to the build, and the role assignments (for example Image Contributor, or custom roles scoped to a resource group) granted to it. Those assignments are the standing privilege surface and should be inventoried and re-reviewed on the six-monthly cycle. The gap is that the platform-side first-party permissions are not exposed for customer review, so the control can only be applied to the customer-controlled half.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
-          "title": "Review and manage application permissions"
+          "title": "Configure VM Image Builder permissions using a user-assigned managed identity",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -704,17 +764,19 @@
       "control-id": "ism-2143",
       "uuid": "ff12ad80-1e16-4489-b201-4fcdef41ee8b",
       "status": "partial",
-      "statement": "Image Builder authenticates to the resources it touches through a user-assigned managed identity that you create and attach to the template, so each template can be given its own identity with rights scoped to only the gallery, storage, key vault and network it needs. That supports unique, non-shared credentials per workload and per environment, and avoids embedding secrets in templates. The limits: the identity is a credential container, not a credential generator, and the service does not stop you reusing one identity across templates or across environments; that discipline is yours. Where a customiser needs to reach a service that does not accept managed identity, the template carries a script URI or inline command and any secret must be supplied separately, which reintroduces shared secrets. Build VMs also receive a generated password for the local administrator account, which is not an environment-scoped credential you manage. Uniqueness across environments is therefore achievable but is a configuration and governance outcome, not a service guarantee.",
+      "statement": "Image Builder authenticates to the resources it touches through a user-assigned managed identity that you attach to the image template; the identity is used to read the source image, write to the staging resource group, and publish to the Compute Gallery or managed image destination. Because the identity is a distinct Azure resource, you can create one identity per environment and scope each to only that environment's gallery, storage and staging resource group, which gives unique, non-shared credentials per environment. The limits are that the service does not create or separate identities for you, nothing prevents the same identity being attached to templates in several environments, and the identity's permissions are whatever RBAC you grant it. Build customisation scripts and any secrets they consume are your responsibility, and the service provides no secret store of its own. Uniqueness and separation therefore depend on your identity design and RBAC discipline, not on a service control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-create-image-template",
           "rel": "reference",
-          "title": "Configure Azure Image Builder permissions"
+          "title": "Create an Azure VM Image Builder template",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-user-assigned-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Create an image and use a user-assigned managed identity"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -725,17 +787,19 @@
       "control-id": "ism-2146",
       "uuid": "454a8090-def8-4c50-854c-2cc4c4cdac45",
       "status": "partial",
-      "statement": "Image Builder does not issue static credentials. Builds authenticate through user-assigned managed identities, whose credentials are certificates and keys rotated by the platform and never exposed to the template author, so there is no secret in the image template to revoke. The lifecycle control that remains is detaching or deleting the identity and removing its role assignments once builds no longer need it; that is a customer action performed in Azure RBAC and managed identity tooling, not something Image Builder enforces or reports on. Where a customer instead supplies a service principal secret or storage account key in template customisers, that credential is static and its revocation is entirely outside the service's visibility. Image Builder also keeps no record of which identities were used by past builds beyond the template definition and build run history.",
+      "statement": "Image Builder itself holds no customer-issued static credentials: builds authenticate through the user-assigned managed identity, and the service does not generate client secrets, storage account keys or service principal passwords for the customer to manage. The static-credential exposure sits in what the build scripts do. Customisers can embed secrets in scripts, or reference storage accounts and key vaults by key or connection string, and those values persist in the image template definition and in the artefact history after the build finishes. The service offers no mechanism to detect or revoke such embedded credentials. Mitigation is procedural: use the managed identity for storage and registry access, reference Key Vault secrets through template parameters rather than literals, and delete or purge templates and their versions once the image pipeline is retired.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview#managed-identities",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
-          "title": "Image Builder managed identities"
+          "title": "Configure VM Image Builder permissions using a user-assigned managed identity",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/managed-identities-status",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-user-assigned-identity",
           "rel": "reference",
-          "title": "Managed identities for Azure resources"
+          "title": "Create an image and use a user-assigned managed identity",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -745,18 +809,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "fc4240e3-874d-4b8c-a429-b4f0c9659b97",
-      "status": "not-applicable",
-      "statement": "Azure Virtual Machine Image Builder does not issue credentials to users and holds no user sessions, refresh tokens or authentication artefacts of its own. Callers authenticate to the Azure Resource Manager control plane with Microsoft Entra ID tokens, and the service authenticates to the customer subscription through a user-assigned managed identity whose credentials are managed by the platform and are not retrievable. There is therefore nothing in the service to revoke when a user's credentials are reset, when a device falls out of compliance, or when risky sign-in is detected. Revocation of Entra sessions, refresh tokens and conditional access outcomes happens in Microsoft Entra ID, and removing the managed identity's role assignments is the service-side equivalent for the build identity. Neither is a capability of Image Builder itself.",
+      "status": "partial",
+      "statement": "VM Image Builder has no authentication artefacts of its own: no service sessions, refresh tokens, keys, or SAS tokens are issued to callers. Authentication artefacts belong to Microsoft Entra ID, so revocation is achieved by revoking the user's Entra ID refresh tokens and sign-in sessions, requiring re-authentication, and by resetting or re-enrolling credentials there. Azure RBAC role removal also stops new token use against the image builder resource. The limit is that revocation acts on the identity, not on the service: an access token already issued remains valid until it expires (typically up to an hour), and a build already running under the service's own managed identity or user-assigned identity continues. Revoking the image builder's user-assigned managed identity credentials is a separate action in Entra ID and does not retroactively stop a running build.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
-          "title": "Image Builder permissions and managed identities"
+          "title": "Configure Azure VM Image Builder permissions using RBAC",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -767,17 +833,19 @@
       "control-id": "ism-2151",
       "uuid": "92acb45f-fb0d-43fe-9dcb-f4a6ac82a80e",
       "status": "partial",
-      "statement": "Image Builder itself stores no backups, so immutability has to come from the stores it writes to. The artefacts it produces are Azure Compute Gallery image versions and, optionally, VHDs in a storage account; the templates and configuration live in the gallery, in source control, or in a storage account. Azure Storage supports time-based retention and legal hold on blob containers, which block overwrite and deletion for the configured period, and a locked retention policy cannot be shortened or removed. Azure Backup recovery vaults offer immutable vault storage, which must be enabled before any protected item is added and then cannot be reversed. The gap is that Image Builder does not enforce any of this: nothing in a build pipeline prevents a template or image version being deleted, and gallery image versions have no native immutability. Immutability is therefore a property of the destination you configure, not of the service.",
+      "statement": "Image Builder itself stores no backup data, so immutability has to come from the stores it writes to. Two documented options exist. First, the storage account holding the build artefacts and the generated images can use immutable blob storage with time-based retention or a legal hold, which blocks modification and deletion of blobs for the configured period; this is a storage account property, not an Image Builder setting. Second, if images are copied into an Azure Compute Gallery and protected with Azure Backup, the Recovery Services vault supports immutable vault storage with a configurable immutability period, and optionally soft delete for the vault itself. Both mechanisms are technically enforced once enabled. The gap is that Image Builder's own build resources, the temporary staging resource group and the image templates, are not covered by either mechanism, and the customer must choose and configure the target store. Nothing in Image Builder enforces immutability by default.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -788,22 +856,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "7817c1ff-eb4d-4415-b52d-a92f604d1754",
       "status": "partial",
-      "statement": "Image Builder is a build orchestration service: it emits ARM control-plane activity (template and run submissions, cancellations, RBAC changes) into the Azure Activity Log, and each build's customisation steps run through Azure Compute Gallery / managed identity resources whose activity is likewise logged. Diagnostic settings on the subscription or on the Image Builder resource can route these platform logs to a Log Analytics workspace, storage account or event hub, and storage destinations can be locked or immutably retained. What Image Builder does not do is capture the in-guest operating system and application events of the machines being built, nor the contents of the build scripts themselves; those depend on the customer's own logging agents and on the artefacts the scripts produce. Central collection, tamper protection and retention are therefore properties of the destination you configure, not of Image Builder, and must be designed and evidenced separately.",
+      "statement": "Image Builder is a build-time service: it emits ARM control-plane activity (template and run submissions, cancellations, role assignments) into the Azure Activity Log, and its build resources (image templates, build VMs, distribution targets) can have diagnostic settings or resource logs forwarded to a Log Analytics workspace, storage account or event hub. Azure Monitor activity log export and diagnostic settings are the documented mechanism for central collection, and workspace retention, immutable storage with legal hold or time-based retention, and resource locks on the destination storage account protect against modification or deletion. What Image Builder does not do itself is collect anything from the operating system or applications inside the image it produces; customisation scripts run during the build are only visible if the customer writes their output to a monitored location. Central collection, protection and retention are therefore assembled from Azure Monitor and Storage, not from Image Builder.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -814,17 +885,19 @@
       "control-id": "ism-principle-det-02",
       "uuid": "db7b5930-3638-496b-98fe-2ed43c4ade53",
       "status": "partial",
-      "statement": "Azure VM Image Builder is a managed build service: you submit a template, it runs a build VM in your subscription, customises it and distributes an image to a gallery or managed image. The service itself does not analyse behaviour or raise alerts. Detection depends on telemetry the build emits into your subscription. Build failures and cancellations surface as Azure Resource Manager activity log entries on the image template resource, and activity log alert rules can notify on those. The build VM's guest-level events, script execution and network activity are only visible if you attach diagnostics, a Log Analytics agent or AMA, and Defender for Servers, to the build subscription. Microsoft Sentinel can then correlate build activity with identity and resource changes. Nothing in the service interprets what a build did as anomalous, so timely analysis is a customer-built pipeline, not a service capability.",
+      "statement": "Azure VM Image Builder is a managed build service: you submit a template to a build, Azure runs the customisation and distributes the resulting image to a gallery or managed image. The service itself does not analyse behaviour or raise security alerts. Detection depends on the platform telemetry it emits being consumed elsewhere. Build activity is recorded in the Azure Activity Log as resource operations on the image template resource, and diagnostic settings can route those records to a Log Analytics workspace, storage account or event hub. Build customisation steps run on a temporary build VM, so guest-level and network telemetry from that VM can be collected if the build is configured to allow it, but the VM is short-lived and destroyed after the build, which limits retrospective analysis. Nothing in Image Builder performs analysis; alerting, correlation and triage must be built in Microsoft Sentinel, Defender for Cloud or a SIEM, and the customer owns that pipeline and its timeliness.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-troubleshoot",
-          "rel": "reference",
-          "title": "Troubleshoot Azure VM Image Builder"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -836,17 +909,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "5ceea75d-2377-46cc-b9bc-5e282389ba64",
       "status": "partial",
-      "statement": "Image Builder has no baseline or behavioural model of its own. What can be baselined is the surrounding control plane: who submits, updates and runs image templates (Entra ID sign-ins and role assignments), which templates exist and what customisation steps they contain, and the pattern of build runs, durations and distribution targets. Those signals land in the activity log and, if configured, in Log Analytics, where you can build your own expected-pattern queries. Guest-level identity, credential and remote access activity inside the build VM is not captured by the service; it requires an agent and Defender for Servers on the build subscription, and the build VM is short-lived, so baselining it is inherently weak. Establishing and maintaining the baseline is entirely a customer exercise.",
+      "statement": "Image Builder has no identity, credential or remote access baseline of its own. The relevant identities are the Azure RBAC principals who can create, modify or run image templates, and the managed identity the service uses to distribute images; baseline behaviour for those principals is established through Microsoft Entra ID sign-in and audit logs and Azure Activity Log, not through Image Builder. Build-time access to the temporary build VM is by the service, not by interactive users, so there is no remote access pattern to baseline within the service. A workable baseline is a defined set of principals permitted to author and run templates, the expected build frequency and distribution targets, and the expected customiser scripts; deviations such as a new principal running a build or a template change adding an unfamiliar script are the anomalies worth detecting. Establishing and maintaining that baseline is a customer governance activity supported by exported logs, not a capability the service provides.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
-          "rel": "reference",
-          "title": "Azure activity log"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions",
+          "rel": "reference",
+          "title": "Configure Azure VM Image Builder permissions using a user-assigned managed identity",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -856,18 +931,14 @@
     {
       "control-id": "ism-principle-det-05",
       "uuid": "19a247df-0f0f-41bf-b9e6-3c3c8bc94f01",
-      "status": "partial",
-      "statement": "The service offers no detection content to tune, so effectiveness evaluation applies to the customer's monitoring around it: whether activity log alerts on template changes and build failures fire, whether Sentinel analytics rules covering image template resources produce useful signal, and whether Defender for Cloud recommendations on the build subscription are acted on. Microsoft does publish threat intelligence and Defender for Cloud and Sentinel content that can be tuned, but none of it is specific to Image Builder, and the service provides no feedback loop, metrics or coverage reporting of its own. Refinement and threat-intelligence-driven improvement are therefore customer responsibilities layered on generic Azure tooling.",
+      "status": "not-supported",
+      "statement": "Image Builder offers no detection capability to evaluate or tune, and no mechanism for ingesting threat intelligence. It does not ship detection rules, scoring, or a feedback loop for false positives, and it has no integration with threat intelligence feeds. Any evaluation of detection effectiveness for image build activity has to be performed on the downstream analytics built in Sentinel or another SIEM over Activity Log and Entra ID data, using techniques such as controlled test builds, review of rule coverage against known attack paths like template tampering or unauthorised image distribution, and tuning of those rules. That work sits entirely with the customer and the SIEM, not with this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Cloud security posture management in Defender for Cloud"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
-          "rel": "reference",
-          "title": "Built-in analytics rules in Microsoft Sentinel"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -878,17 +949,25 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "72ce2190-b993-451b-af40-20b660346c9c",
       "status": "partial",
-      "statement": "Image Builder is a build orchestration service: it stores image templates, build artefacts and the resulting images in Azure-managed storage and in the customer's resource group, and it moves build traffic over Azure's network. Data at rest for the stored artefacts and for images held in Azure Compute Gallery or managed disks is encrypted by the platform with AES-256 by default, and customer-managed keys can be applied to the gallery and disk resources that receive the output. Build traffic between the service and the build VM, and between the build VM and Azure storage, uses TLS. However, Image Builder itself exposes no encryption settings of its own: the customer cannot choose the algorithm, key type or TLS version for the service's internal channels, and the build VM's own disk and network encryption depend on the VM and disk configuration the template specifies. ASD-approved cryptography is therefore achievable but is assembled from the surrounding resources, not from Image Builder.",
+      "statement": "Azure VM Image Builder is a build orchestration service: it creates temporary build resource groups containing a staging storage account, a virtual network (when you supply one), and a builder VM, then distributes the resulting image to a gallery or managed image. Data at rest in the staging storage account and in the produced managed disk/image is encrypted by Azure Storage Service Encryption and Azure Disk Encryption/SSE with platform-managed keys by default; customer-managed keys can be applied to the staging storage account and to the image/disk artefacts, and the build VM's OS and data disks can use customer-managed keys via disk encryption sets. Build artefacts in transit between the service and the staging account use HTTPS. However, the service does not itself enforce ASD-approved algorithms end to end: the choice of TLS version and ciphers on the build VM, on any customiser scripts pulling content, and on the storage account's minimum TLS setting is a customer configuration decision, and the service offers no cryptographic policy control of its own. Encryption and authentication are therefore achievable but depend on the customer's configuration of the surrounding resources.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-encrypt-custom-vm-image",
+          "rel": "reference",
+          "title": "Encrypt a custom image with customer-managed keys",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-security",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
           "rel": "reference",
-          "title": "Azure VM Image Builder security best practices"
+          "title": "Use a virtual network with VM Image Builder",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -899,17 +978,25 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "1571ba9f-7ce3-4bd9-a550-b7134184cd94",
       "status": "partial",
-      "statement": "Image Builder is a managed build service: the customer supplies a template, and the service pulls source images from Marketplace, a Shared Image Gallery, a managed image or a VHD URI, then writes the resulting image to a gallery or managed disk. The customer does not get a network path to intercept, so cross-domain control rests on the build's own network attachment. A build can be placed in a customer VNet (VNet injection) with its own subnet, which lets you apply network security groups and route build traffic through Azure Firewall or an NVA for inspection. Without VNet injection, build traffic egresses from Microsoft-managed infrastructure and cannot be filtered by your NSGs or firewall. Distribution targets are constrained by RBAC and by the image template's fixed set of destinations. There is no mechanism to inspect the service's internal control-plane traffic between Image Builder and the platform.",
+      "statement": "Image Builder is a build orchestration service: it runs a temporary build VM in your subscription and pulls artefacts from sources you nominate (Azure Compute Gallery images, Marketplace images, managed images, storage blobs, scripts) and pushes the finished image to a gallery or managed image. The cross-domain path is therefore the build VM's outbound traffic, and you control it with the standard network primitives. You can deploy the build VM into a specified virtual network and subnet, attach a network security group to that subnet, and route egress through an Azure Firewall or network virtual appliance. Image Builder also supports private endpoints for the staging storage account it creates, and you can supply your own storage account with a private endpoint. What the service does not give you is a policy engine of its own: there is no per-build allow-list of source hosts, no built-in egress deny, and no inspection of the content it downloads. Enforcement depends entirely on the network controls you place around the build subnet, and on the customiser scripts you write. Treat the control as met only when the build subnet is locked down by NSG and firewall rules and the build VM has no public IP.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-networking",
+          "rel": "reference",
+          "title": "Image Builder networking options",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
           "rel": "reference",
-          "title": "Use Azure VM Image Builder with a VNet"
+          "title": "Use Azure VM Image Builder with a virtual network",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -920,12 +1007,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "0e583eed-52d3-4ce3-9ed9-25326e42e5a3",
       "status": "partial",
-      "statement": "Image Builder is a build service, not a backup service: it has no backup schedule, no retention, and no restore function. What it does provide is repeatability, which is the practical substitute for restoring a deleted image. Because a build is defined by a template plus a customiser and a source image, the artefact can be rebuilt from source control at any time, and the templates themselves can be versioned in the gallery or in a repository. Validation of restoration is therefore a rebuild test rather than a restore test, and that test is something the customer must design and run; Image Builder does not verify that a rebuild produces an equivalent image. For the underlying storage accounts, key vaults and gallery resources, Azure Backup and recovery vaults provide scheduled backup and restore, but Image Builder does not invoke or verify them.",
+      "statement": "Image Builder is a build pipeline, not a backup product, so the backup obligation falls on the artefacts it produces and consumes. The documented pattern is to keep image templates and the surrounding build definition in source control as infrastructure as code, so the configuration can be rebuilt, and to protect the resulting images by copying them to a Compute Gallery and enrolling them in Azure Backup, which supports scheduled backup, retention policies and restore testing. Image Builder does not schedule, retain or verify backups of anything, and it offers no restore validation capability of its own. The customer must define the backup policy, run periodic test restores and record the results. Treat this as partial: the service can be rebuilt from code and its outputs can be backed up, but the backup and proven-restore process is entirely customer-operated.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms",
+          "rel": "reference",
+          "title": "Restore Azure VMs",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -936,17 +1030,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "13083b56-18e4-47e0-9407-80b0cb532324",
       "status": "partial",
-      "statement": "Azure Virtual Machine Image Builder is a control-plane service: every action (creating templates, running builds, reading run outputs) is authorised through Azure RBAC, so least privilege can be expressed natively. The built-in Image Builder roles are coarse - the contributor-style role allows full template and build lifecycle management, and the read role allows viewing templates and build runs - and there is no built-in role that separates, for example, template authoring from build execution. Finer separation requires custom role definitions built from the Image Builder resource provider operations, assigned at management group, subscription, resource group or individual image template scope. Image Builder also depends on other providers during a build (managed identity, storage, compute, networking, key vault), so the effective permission set spans several services and must be scoped deliberately. The service supplies the mechanism; whether a given environment actually holds to minimum access depends on role design, scope choice and periodic access review, which are customer processes.",
+      "statement": "Azure RBAC is the authorisation plane for Image Builder. Access to image templates, the image builder service's own operations, and the resulting images is granted through role assignments at a chosen scope: management group, subscription, resource group, or the individual template resource. Built-in roles such as Image Builder Contributor, Reader and Managed Identity Operator can be combined, and custom role definitions can be written to narrow the permitted actions (for example, allowing template creation but not distribution to a shared image gallery). Azure Policy can also deny role assignments that grant broad roles. The service itself does not enforce least privilege: it only exposes the assignable actions. Achieving minimum access depends on the customer designing role definitions, choosing the narrowest viable scope, and reviewing assignments. Image Builder has no per-template or per-image data-plane permission model beyond RBAC, so separation of duties between template authors and approvers must be built from separate roles and process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure Image Builder overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -957,17 +1059,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "01f3344e-3ae4-42be-854f-fe233748abaf",
       "status": "partial",
-      "statement": "Image Builder is a managed build service: the build VMs it creates run in a Microsoft-managed subscription, not in your virtual network, so you cannot place them in your own zones or attach your own NSGs to them. What you can control is the network path the service uses to reach your artefacts and the path your operators use to reach the service. Image Builder supports VNet injection for builds (the VNET_ISOLATION / 'virtualNetworkConfigurations' property on the image template), which places build VMs in a subnet you nominate, letting you apply NSGs and route tables to that subnet and keep build traffic off the public internet. The service also supports private endpoints for the Azure Container Registry and storage accounts it pulls from, and you can restrict those resources to selected networks. Segmentation of the build subnet from other zones is therefore achievable, but the build VMs' own zone placement and the service's internal control-plane traffic remain Microsoft-managed. Monitoring of build traffic is limited to what the injected subnet's NSG flow logs and the template's build output capture.",
+      "statement": "Azure VM Image Builder is a managed build service: the build itself runs on Microsoft-managed infrastructure in a Microsoft subscription, not in your virtual network, so you cannot place the build VM inside your own zones or apply your NSGs to it. What you can control is the boundary. Image Builder supports a virtual network integration option where the temporary build VM and the Azure Container Instance used for customisation are injected into a subnet you nominate, which lets you apply NSGs and route tables to build traffic and keep it off the public internet. The service also supports private endpoint connectivity for the image template resource and for the staging storage account, and you can disable public network access on the staging storage account. Segmentation of the build pipeline from production zones is therefore achievable, but the managed build host itself remains outside your zone model, so this is partial rather than fully met.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure VM Image Builder overview"
+          "title": "Azure VM Image Builder overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
           "rel": "reference",
-          "title": "Use Azure VM Image Builder with a virtual network"
+          "title": "Use Azure VM Image Builder with a virtual network",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -977,7 +1081,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure VM Image Builder is a build service that produces customised images via a temporary build resource group and staging storage; it is not a runtime control plane. From an Australian cloud-security perspective the applicable controls are mostly consumer-side obligations: ACSC ISM guidelines on system hardening and standard operating environments (applying hardened baselines to images), patch management, configuration management, and supply chain/software integrity for build pipelines; ASD Essential Eight (application control, patching, admin privileges, hardening) as the maturity framing; Privacy Act 1988 / APPs (APP 8 cross-border, APP 11 security) where images or build artefacts contain or derive from personal information; and APRA CPS 234 for regulated entities. Image Builder can support these only insofar as you configure hardening, signing and distribution; it does not itself evidence compliance.",
+      "summary": "Azure VM Image Builder is a build service that produces customised images from a source image plus a recipe, distributing them to a gallery or managed image. From an Australian cloud security view, the applicable controls are: ACSC ISM guidelines on system hardening and standard operating environments, configuration management, patching, supply chain and software integrity, and change management; ASD Essential Eight application control and patching; Privacy Act 1988 / APPs (APP 8 cross-border disclosure, APP 11 security) where images embed data or build artefacts; and, for government, PSPF/ISM cloud and PROTECTED markings. Image Builder can support these only through how you configure it — it does not itself enforce hardening or provenance.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -997,7 +1101,7 @@
       ]
     },
     "service_overview": {
-      "summary": "Azure VM Image Builder is a managed build service that produces customised virtual machine images (Linux and Windows) from a declarative template, using a temporary build VM and a staging resource group that are created and destroyed automatically. It supports customisation steps such as scripts, file copies, Windows updates, reboots and Azure Compute Gallery distribution, with versioning and replication. It is typically used with Azure Compute Gallery, managed identities, Key Vault, virtual networks, Azure Storage, Azure Policy and Defender for Cloud. Security relies on least-privilege custom roles, user-assigned managed identities, private build networks with no public IP, hardened source images, signed or hash-verified artefacts, and RBAC plus audit logging on the gallery and templates. Note that Image Builder builds images; it does not itself enforce runtime controls, and the resulting images must still be hardened and patched to meet ISM expectations.",
+      "summary": "Azure VM Image Builder is a managed build service that produces customised virtual machine images from a declarative template. It creates a temporary build resource group and staging VM, applies customisers (scripts, PowerShell, file copies, Windows updates, restarts, generalisation), then distributes the output to a managed image, a Shared Image Gallery version, or a VHD. Key features include Azure-managed build infrastructure, user-assigned identity for the build, customiser and distribution phases, validation and timeout controls, and integration with Azure Compute Gallery for versioning and replication. It is commonly paired with Azure Compute Gallery, Key Vault, managed identities, virtual networks and private endpoints, Azure Policy, and Azure Monitor/Log Analytics. Security relies on least-privilege custom roles, hardened build networks, private endpoints, secret handling via Key Vault, and image provenance controls. Note that Image Builder itself does not enforce ISM controls; it provides capabilities an organisation must configure and verify.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
@@ -1005,29 +1109,29 @@
           "title": "Azure VM Image Builder overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-security",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
-          "title": "VM Image Builder security best practices"
+          "title": "Image Builder permissions and identities"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-networking",
           "rel": "reference",
-          "title": "VM Image Builder networking options"
+          "title": "Image Builder networking options"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-best-practices",
           "rel": "reference",
-          "title": "VM Image Builder permissions and managed identities"
+          "title": "Image Builder best practices"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-use-optimize",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/shared-image-galleries",
           "rel": "reference",
-          "title": "Optimise and version images with Azure Compute Gallery"
+          "title": "Azure Compute Gallery"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure VM Image Builder is a build-orchestration service that produces images; Microsoft's SLA for it covers availability of the service's control plane (the ability to submit and run image builds), not the availability of the images or VMs you create from them. There is no SLA-backed RTO or RPO for Image Builder itself: it holds no customer data of record, so recovery point objectives are effectively nil, and recovery time depends on re-running a build, which is governed by the SLA of the underlying services it calls (Compute Gallery, Storage, VMs). For DR, rely on the regional availability and geo-redundancy of the Azure Compute Gallery and storage accounts you distribute images to, and on infrastructure-as-code redeployment of the build definitions. Microsoft does not publish a numeric RTO/RPO for Image Builder; any such figures must come from your own design and testing.",
+      "summary": "Azure VM Image Builder is a build-orchestration service that produces images; Microsoft's published SLA for it is a service-availability commitment (99.9% uptime for the service endpoint), not a data-durability or recovery commitment. It does not offer an RTO or RPO figure, and because it stores build artefacts in your own subscription (staging resource group, Azure Compute Gallery, storage), durability and recovery of those artefacts follow the SLAs of those underlying services. Image Builder is largely stateless and rebuildable, so DR is best addressed by keeping templates in source control and re-running builds in a secondary region. Note that SLA credits are a financial remedy, not evidence of ISM availability or backup control compliance.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1040,44 +1144,34 @@
           "title": "Azure VM Image Builder overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/",
           "rel": "reference",
-          "title": "VM Image Builder best practices"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/shared-image-galleries",
-          "rel": "reference",
-          "title": "Azure Compute Gallery"
+          "title": "Azure reliability documentation"
         }
       ]
     },
     "cost_control": {
-      "summary": "Image Builder itself is a free orchestration service; cost comes from the build resources it creates. Options: (1) Delete build resource groups after each build — Image Builder creates a staging resource group per build, and you can set a time-to-live on the template so it is auto-deleted; this is the main cost control and also removes leftover artefacts. (2) Use ephemeral/temporary VMs — builds run on short-lived VMs that are deleted at completion, so there is nothing to deallocate between builds; there is no persistent VM to stop. (3) Choose cheaper build VM sizes and use Azure Spot for build VMs where the template supports it, reducing compute cost at the risk of build interruption. (4) Use the Azure Compute Gallery with replication limits and only distribute to required regions, since storage and egress for image versions accrue cost. (5) Schedule builds via pipelines/triggers rather than leaving recurring builds running. Security implications: deleting staging groups removes build logs and evidence, so export logs to a central workspace first; Spot VMs may be pre-empted mid-build; build VMs need network access to sources, so keep them in a restricted subnet; and RBAC on the staging subscription must be tight since build VMs run customiser scripts with elevated rights. There is no \"deallocate\" option for the service itself.",
+      "summary": "Azure VM Image Builder is a free control-plane service; you pay only for the transient build resources it creates (build VMs, managed disks, snapshots, storage, and any Azure Compute Gallery storage/replication). There is no resource to deallocate or scale down in the usual sense. Cost control is therefore about build design: use the Azure Image Builder Build service (no user subscription needed) or ephemeral build VMs that are deleted after each run, minimise VM size and build duration, clean up staging resource groups, and limit gallery replication to required regions. Security implications: transient VMs and staging groups must be locked down and removed promptly, and build identities should be least-privilege.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
           "rel": "reference",
-          "title": "Azure Image Builder overview"
+          "title": "Azure VM Image Builder overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-pricing",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-costs",
           "rel": "reference",
-          "title": "Image Builder pricing"
+          "title": "Image Builder cost considerations"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-troubleshoot",
-          "rel": "reference",
-          "title": "Image Builder troubleshooting (staging resource groups)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/linux/image-builder-permissions",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-permissions-overview",
           "rel": "reference",
           "title": "Image Builder permissions"
         }
       ]
     },
     "performance": {
-      "summary": "Azure VM Image Builder is a build-orchestration service, so \"performance\" means build wall-clock time and image distribution speed, not runtime throughput. Levers: use the Azure Compute Gallery with replication to target regions (and direct shared image distribution) so images are pre-staged near consumers; choose faster builders (larger VM sizes, premium SSD/Ephemeral OS disk, or bring your own hardened builder image); parallelise with multiple customisers and reduce script work; use the VNet-injected build for proximity to internal artefacts; and cache package sources. Security implications: gallery replication widens the image's regional footprint and must be access-controlled (RBAC, private endpoints, no public sharing); larger builders and VNet injection expand the attack surface and require NSG/egress control; customiser scripts run with elevated rights and should be sourced from trusted, integrity-checked locations. ISM alignment is configuration-dependent and must be verified in your deployment.",
+      "summary": "Azure VM Image Builder builds images via a temporary build VM and Azure Compute Gallery distribution. Throughput levers are mostly indirect: choose a larger or higher-spec build VM size (more vCPUs, premium or local SSD temp disk) to speed customisation and capture; use the V2 build with a user-assigned identity and a dedicated build resource group/VNet so networking and storage are not shared; distribute to a Compute Gallery with multiple target regions and replicas to parallelise replication; use direct shared image gallery or managed image output to skip replication; and keep scripts small, pre-stage artefacts in the build container or storage account, and use the optimisation step to generalise/shrink the image. Security implications: larger build VMs widen the blast radius and cost, customiser scripts and storage access rely on the build identity, so scope its RBAC tightly, keep build VNet egress restricted, and note that multi-region replication copies image data to additional regions with data-residency and access-control consequences. Image Builder has no documented throughput or concurrency tuning knobs beyond these; build duration is largely governed by the customiser workload and Azure platform limits.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-overview",
@@ -1090,19 +1184,14 @@
           "title": "VM Image Builder best practices"
         },
         {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/linux/image-builder-permissions-powershell",
+          "rel": "reference",
+          "title": "Configure VM Image Builder permissions using a user-assigned identity"
+        },
+        {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-optimize",
           "rel": "reference",
-          "title": "Optimize image builds"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/image-builder-vnet",
-          "rel": "reference",
-          "title": "Use a VNet with VM Image Builder"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/shared-image-galleries",
-          "rel": "reference",
-          "title": "Azure Compute Gallery"
+          "title": "Optimize images with VM Image Builder"
         }
       ]
     }

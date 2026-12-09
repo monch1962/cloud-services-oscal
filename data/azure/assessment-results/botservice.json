@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:19:11Z",
+    "generated": "2026-12-09T11:23:28Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "7da1542a-ddce-435d-9a36-1e0562de9757",
-      "status": "not-supported",
-      "statement": "Azure Bot Service terminates TLS for its channel and Direct Line endpoints inside Microsoft's infrastructure; there is no documented option to have that traffic decrypted and inspected by a customer-controlled device. Azure Firewall TLS inspection applies to traffic traversing a firewall you own, and Bot Service's channel connections do not traverse your firewall. Where the bot's messaging endpoint is hosted on your own compute (App Service, AKS, Container Apps) behind Azure Firewall, you can enable TLS inspection on that firewall for the inbound leg to your endpoint, but the channel-to-Bot-Service leg remains opaque. Note also that TLS inspection requires the firewall to hold and present certificates, and the bot channel handshake uses Microsoft-managed certificates you cannot substitute. Treat this as a genuine gap: the platform does not support customer decryption of its channel traffic.",
+      "status": "partial",
+      "statement": "Azure Bot Service does not decrypt or inspect TLS itself; it is a consumer of gateways, not a gateway. The documented way to meet this is to force the bot's outbound traffic through Azure Firewall (premium SKU) with TLS inspection enabled, or through a third-party NVA, using a user-defined route on the bot's integrated subnet and a forced-tunnel egress configuration. Azure Firewall Premium can present a CA-issued certificate to the bot, decrypt, apply IDPS and application rules, and re-encrypt to the destination. Two limits apply: the bot must trust the inspection CA, and traffic between Microsoft's channel infrastructure and the bot's messaging endpoint is terminated inside Microsoft's network and is not visible to your firewall, so it cannot be decrypted by you. Certificate pinning in bot code or SDKs will also break inspection. Hence partial.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/dl-network-isolation-concept",
           "rel": "reference",
-          "title": "Bot Service security FAQ"
+          "title": "Bot Service network isolation and egress control",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features (TLS inspection)"
+          "title": "Azure Firewall Premium features including TLS inspection",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,17 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "c5862677-6199-40ab-bdca-e50a4ff06333",
       "status": "partial",
-      "statement": "Azure Bot Service is a control-plane and channel-integration service; the bot's code, conversation state and any stored transcripts live in customer-chosen backing stores (Azure Storage, Cosmos DB, SQL, App Service) rather than in a media layer the bot resource itself exposes. The service therefore offers no bot-specific media sanitisation procedure. What it does provide is a deletion audit trail: diagnostic settings on the bot resource can route AuditLog and operational categories to a Log Analytics workspace, an event hub or a storage account, and Azure Activity Log records resource delete operations. Those records evidence that a deletion occurred, not that the underlying media was sanitised. Sanitisation procedures for the storage accounts, disks and databases behind the bot must be written against those services' own capabilities (blob soft delete and purge, storage account key rotation, disk encryption set deletion). Treat the bot resource's logging as one input to a broader documented procedure, not as the procedure itself.",
+      "statement": "Azure Bot Service is a control-plane and channel-connectivity service; the bot's code, conversation state and transcripts live in customer-owned dependencies (App Service or container hosting, Cosmos DB, Azure Storage, Application Insights/Log Analytics). The service itself offers little to sanitise, so most of the control is discharged by those backing services. What Bot Service does contribute is deletion of the bot resource and its channel registrations, plus the ability to delete the associated Microsoft App ID/registration and Direct Line secrets. There is no bot-level soft delete, purge protection or immutability policy on the bot resource itself, and no native deletion audit trail for bot resources beyond Azure Activity Log entries for resource delete operations. A documented sanitisation procedure must therefore be written by the customer and cover the backing stores, with Activity Log retention and export configured to capture resource deletions.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-deployment",
           "rel": "reference",
-          "title": "Azure Bot Service identifiers and resource model"
+          "title": "Azure Bot Service deployment FAQ",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -65,22 +69,19 @@
       "control-id": "ism-0400",
       "uuid": "c240ba3b-0e26-4093-a0be-fc142d58f84e",
       "status": "partial",
-      "statement": "Azure Bot Service has no environment concept of its own: a bot is a Microsoft.BotService/botServices resource whose channels, endpoints and Direct Line secrets are configured per resource. Segregation is therefore achieved by placing each environment's bot in its own resource group, and ideally its own subscription under a separate management group, so that RBAC, Azure Policy, cost and quota boundaries align with the environment. Azure Bot Service does not itself enforce that separation, and a bot resource in one subscription can still call an app service or endpoint in another, so the boundary is only as strong as the RBAC and network rules you apply. Virtual network integration is not a property of the bot resource; it applies to the backing app or container that hosts the bot logic, and the Bot Framework channel service reaches that endpoint over the public internet unless you front it with a private endpoint or an Application Gateway/WAF. Data residency of conversation transcripts depends on the storage and Application Insights resources you attach, not on the bot resource.",
+      "statement": "Azure Bot Service has no environment concept of its own: a bot is a Microsoft.BotService/botServices resource whose channels, endpoints, Direct Line secrets and App Service or Functions backing app are all scoped to the resource and its resource group. Segregation is therefore achieved entirely through Azure's general constructs. Separate subscriptions give the strongest boundary, including separate Entra tenants if desired, separate quotas and separate billing; management groups only group subscriptions for policy and RBAC inheritance and do not isolate data; resource groups separate RBAC and lifecycle but share the subscription's limits and any subscription-scoped role assignments; virtual network integration (private endpoints for the bot's backing app, and App Service VNet integration) restricts network paths but does not partition bot configuration or channel registrations. Managed identities are per-resource and cannot be shared across environments, but they are an identity control, not a data boundary. Nothing in the service prevents a single bot resource being used by multiple environments, so the boundary depends on how you provision and assign resources.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
           "rel": "reference",
-          "title": "Azure resource groups, subscriptions and management groups"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
-          "rel": "reference",
-          "title": "Configure channels in Azure Bot Service"
+          "title": "Azure resource groups, subscriptions and management groups",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Bot Service resource identifiers and keys"
+          "title": "Bot Service resource identifiers and keys",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,17 +92,25 @@
       "control-id": "ism-0430",
       "uuid": "7144fc59-690a-4d72-b71d-dd67576e7194",
       "status": "partial",
-      "statement": "Azure Bot Service has no service-level switch that suspends a user's access to a bot. Access is governed by Entra ID identities and by the bot's own authentication configuration. Removing a user's role assignment on the bot resource (Owner, Contributor, Bot Contributor) or removing them from the Entra ID group used for access takes effect immediately for control-plane operations, and deleting the bot resource or stopping its channel registrations cuts off the bot's runtime endpoints. However, end users talking to a bot through Teams, Web Chat or another channel are not Azure identities at all; their access is controlled by the channel and by the bot's own application logic, so the service cannot suspend them. Direct Line secrets and other channel keys are shared credentials, not per-user, so rotating them removes access for every client rather than one person. Same-day removal therefore depends on customer identity governance and bot-side authorisation, not on a Bot Service control.",
+      "statement": "Azure Bot Service has no service-level switch that suspends a user's access to a bot. Access to the bot's messaging endpoints is governed by the channel registrations and the app credentials (Microsoft App ID and client secret or certificate) that the bot uses, plus any Direct Line secrets. Rotating or deleting the client secret in the bot's Entra ID app registration, or regenerating Direct Line keys, immediately invalidates the old credential and is reversible by issuing a new one, but this removes access for the bot application rather than for individual users, and it does not stop end users reaching the bot through Teams, Web Chat or other channels. Stopping the bot's compute (App Service or container) removes availability but is a blunt instrument. Per-user removal depends on the identity provider fronting the channel, such as Entra ID group membership or Teams app permission policies, which sit outside Bot Service. Azure Policy can deny new resource creation or deployment but does not revoke existing access.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-channel-connect-directline",
           "rel": "reference",
-          "title": "Bot Service identifiers and keys"
+          "title": "Connect a bot to Direct Line and manage keys",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Manage channels in Azure Bot Service",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-settings",
+          "rel": "reference",
+          "title": "Configure bot settings and app credentials",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -112,16 +121,18 @@
       "control-id": "ism-0445",
       "uuid": "cd68fbfe-3dd4-44e2-b81c-b60c1e7b1077",
       "status": "partial",
-      "statement": "Azure RBAC lets an organisation give a person a separate identity for privileged work: a distinct Entra ID account can hold Owner, Contributor or a Bot Service-specific role on the bot resource, while their day-to-day account holds only Reader or nothing. Azure Policy and PIM can enforce that privileged assignments are eligible rather than permanent and require activation. What the service does not do is create or mandate the dedicated account. Bot Service has no notion of a privileged account; it trusts whatever identity the token presents. Separation of accounts, and preventing the ordinary account from being granted Contributor, is a customer identity-governance process. Assigning Owner or Contributor at subscription scope to a shared group would defeat the intent, since every member then holds privileged rights on the bot and on everything else in the subscription.",
+      "statement": "Azure Bot Service has no privileged account model of its own. Administrative access to a bot resource is granted through Azure RBAC role assignments on the bot (or its parent resource group or subscription), so the separation of privileged from unprivileged identities is achieved by giving a person a distinct Entra ID account and assigning the bot-scoped roles only to that account. The service supports this because role assignments are made to individual principals and can be scoped narrowly to the bot resource. However, nothing in Bot Service enforces that the account used for bot administration is dedicated to privileged duties; that depends on the customer's identity governance, conditional access and account lifecycle processes. Note also that the bot's own application identity (the Microsoft App ID and its secret or certificate) is a separate credential that can be used to change bot configuration through the management APIs, and it is not covered by the human privileged-account control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "RBAC for Azure Bot Service"
+          "title": "Azure Bot Service identifiers and app credentials",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference"
+          "rel": "reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -131,18 +142,14 @@
     {
       "control-id": "ism-1030",
       "uuid": "f91505c6-d982-4c46-99b5-979155bf1e7b",
-      "status": "not-supported",
-      "statement": "Azure Bot Service is a PaaS messaging endpoint, not a network gateway, and it does not provide or position a network intrusion detection or prevention system inside an outer firewall. The service offers no NIDS/NIPS capability and generates no alerts for traffic that breaches a firewall ruleset. Customers can restrict inbound access to the bot's messaging endpoint using App Service access restrictions, private endpoints, or Azure Front Door with WAF, and can capture flow logs via NSG flow logs or Virtual Network flow logs, but these are firewall and flow-visibility controls, not signature-based intrusion detection. Meeting this control requires a separate NIDS/NIPS product deployed in the customer's network path, or a cloud-native equivalent such as Microsoft Defender for Cloud's network detection features where applicable.",
+      "status": "not-applicable",
+      "statement": "Azure Bot Service is a PaaS messaging and channel-integration service. It does not expose a customer-managed network perimeter with a firewall ruleset through which bot traffic passes, so there is no outermost firewall inside which a network intrusion detection or prevention system could be positioned for the bot service itself. Bot traffic terminates at Microsoft-managed channel endpoints and the bot's own messaging endpoint. Where the bot's backing app service or AKS cluster is placed behind Azure Firewall or an NVA, network inspection is a property of that hosting service, not of Bot Service, and should be assessed against that service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-overview",
           "rel": "reference",
-          "title": "Bot Service channels and endpoint configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-flow-logs-overview",
-          "rel": "reference",
-          "title": "Virtual network flow logs"
+          "title": "Azure Bot Service overview",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -153,17 +160,17 @@
       "control-id": "ism-1139",
       "uuid": "98902f97-b71f-4f38-83a6-c9ccc243ae38",
       "status": "partial",
-      "statement": "The Azure Bot resource exposes a minimum TLS version setting that can be raised to TLS 1.2, and Microsoft documents TLS 1.2 as the minimum for its service endpoints; TLS 1.3 is not offered as a selectable minimum for the Bot Service resource. Because the control asks for the newest TLS version, the service cannot be configured to meet it as written. The bot's own messaging endpoint, and any channel such as Direct Line used by clients, negotiate TLS separately, so the effective floor depends on the customer's web app and client configuration as well as the Bot Service setting.",
+      "statement": "Bot Service endpoints accept TLS 1.2 and, for the public channel endpoints, TLS 1.3 where the client supports it. The minimum TLS version for the bot's own messaging endpoint is not a per-bot setting; it is governed by the Azure platform-wide minimum TLS setting on the subscription and by the TLS configuration of the customer-hosted bot application behind the endpoint. Microsoft documents TLS 1.2 as the floor for Azure front-end services and is retiring TLS 1.0/1.1, but the customer cannot pin a bot to TLS 1.3 only through Bot Service configuration. Enforcing TLS 1.3 exclusively requires the customer to terminate TLS on their own App Service, Application Gateway or Front Door in front of the bot and set the minimum there, which is a customer-built arrangement rather than a Bot Service capability.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-how-to-manage-bot",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
           "rel": "reference",
-          "title": "Manage a bot in Azure Bot Service"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "Azure encryption overview"
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -174,11 +181,13 @@
       "control-id": "ism-1175",
       "uuid": "096c2874-8ec8-4bda-b6ee-0563334146da",
       "status": "not-applicable",
-      "statement": "Bot Service does not provide user accounts, internet browsing, email or web services to privileged users; it is a bot hosting and channel-registration service. The control concerns privileged user accounts and their access to internet, email and web services, which is a property of the identity provider and endpoint estate, not of this service. The relevant Azure-side measure is Conditional Access in Entra ID applied to privileged roles, which is outside the scope of the bot resource itself.",
+      "statement": "This control concerns privileged user accounts and their ability to browse the internet, use email and reach web services. Bot Service is a service resource, not an identity or endpoint platform: it holds no user accounts, mailboxes or browser sessions, and it neither grants nor withholds internet access for a person. The privileged identities that can administer a bot (Owner, Contributor, Bot Service Operator roles, and the Entra app registration secrets) are governed by Entra ID Conditional Access, PIM and Intune policy, not by anything in Bot Service. There is no Bot Service setting that restricts a privileged user's internet or email access, so the control has no subject matter here and must be assessed against the identity and endpoint services instead.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
+          "rel": "reference",
+          "title": "Azure Bot Service role-based access control",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -188,12 +197,18 @@
     {
       "control-id": "ism-1263",
       "uuid": "d77771a7-583b-4446-84f8-1f4113877c87",
-      "status": "not-applicable",
-      "statement": "This control concerns unique privileged accounts for administering individual server applications, which presumes an operating system or server instance with its own local or application-level administrator identity. Azure Bot Service is a managed PaaS offering: there is no server, no guest operating system and no application-local administrator account for a customer to create. Administrative access is entirely through Azure RBAC on the bot resource and through the Azure portal, CLI or ARM APIs, using Entra ID identities. The nearest equivalent, scoping a distinct role assignment to each individual bot resource rather than to a resource group or subscription, is a useful practice but is not the subject matter this control addresses.",
+      "status": "partial",
+      "statement": "Bot Service is a platform service, not a server application with local accounts, so the notion of a per-application privileged account maps onto two things: the Azure RBAC principal used to administer the bot resource, and the bot's own application registration credentials. The provider lets you assign bot-scoped roles to a dedicated Entra ID account or group, which supports unique administrative accounts per bot. The application credential is unique per bot by design. What the service does not do is require that each bot be administered by its own distinct human account, or prevent a shared group or a subscription-level assignment from being used across many bots. That separation is a customer configuration decision, and the presence of a single app secret shared among operators would defeat it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-howto-app-insights",
+          "rel": "reference",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
+          "rel": "reference",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -204,17 +219,12 @@
       "control-id": "ism-1369",
       "uuid": "3952a0e1-3de0-46f8-8a0c-715868df8bf2",
       "status": "partial",
-      "statement": "Cipher suite selection is not exposed on the Azure Bot resource; the TLS handshake for the Bot Service endpoints is terminated on Microsoft-managed front ends whose suites are chosen by the platform and are not customer-configurable. Microsoft documents that its TLS implementations prefer AEAD suites including AES-GCM, but the organisation cannot pin or restrict the Bot Service endpoint to AES-GCM only, and cannot audit the negotiated suite from the Bot Service configuration. Where the bot runs in an App Service or similar host, the customer can influence cipher order and TLS policy on that host, but that covers only the bot's own endpoint, not the Bot Service channel endpoints.",
+      "statement": "The cipher suites offered on the Bot Service front end are chosen by Microsoft and are not configurable per bot. Microsoft's documented TLS configuration for Azure front-end services prefers AEAD suites including AES-GCM, and TLS 1.3 connections use AES-GCM or ChaCha20-Poly1305 by design. However, Bot Service does not publish a per-service cipher suite list that a customer can audit, and there is no setting to restrict a bot endpoint to AES-GCM only. Where the customer terminates TLS themselves in front of the bot, they can select an AES-GCM-only cipher suite policy on Application Gateway or Front Door, but that is outside Bot Service. The control is therefore only partly supportable from the service's own documented options.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/app-service/overview-tls",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/transport-layer-security-configure-minimum-version",
           "rel": "reference",
-          "title": "App Service TLS overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
-          "rel": "reference",
-          "title": "Azure encryption overview"
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -225,15 +235,19 @@
       "control-id": "ism-1385",
       "uuid": "cc1bcc5c-20bf-4b08-ac87-ae88127998d5",
       "status": "partial",
-      "statement": "Bot Service has no administrative plane of its own that can be placed in a segregated management zone; administration is via the Azure portal, ARM APIs and CLI, which are internet-facing Microsoft endpoints. Segregation is achieved at the Azure platform level: Entra ID privileged roles (Bot Service Contributor, Owner) with PIM and Conditional Access, and for the bot's backing compute, Azure Bastion for VM administration, just-in-time access, and private endpoints for the ARM/Key Vault/Storage dependencies. Azure Bastion removes the need for public RDP/SSH on any VM hosting bot code. The bot resource's own management traffic cannot be routed through a private management network, so the control is only partly satisfiable for the service itself.",
+      "statement": "Bot Service has no administrative network path of its own to segregate: administration is via the Azure portal, ARM API, CLI and the Bot Framework portal, all of which are internet-facing Microsoft control planes authenticated by Entra ID. Segregation is achieved by (a) restricting who can reach those control planes using Entra ID Conditional Access with named locations and compliant/private-network conditions, (b) using Azure Bastion to reach any jump host or build agent used to administer the bot's hosting compute, and (c) placing the bot's compute in a management subnet with NSGs that permit only Bastion and the deployment pipeline. Bot Service does not offer a private-only management plane or an option to disable its public ARM endpoint, so the control-plane path remains internet-reachable and must be constrained by identity and policy rather than by network isolation.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Microsoft Entra Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -243,12 +257,20 @@
     {
       "control-id": "ism-1416",
       "uuid": "d8f5888b-2b5a-413c-be7f-628cbecfcac4",
-      "status": "not-applicable",
-      "statement": "Bot Service is a managed PaaS offering; the customer has no operating system, no host firewall and no ability to install or configure a software firewall on the service's own infrastructure. Microsoft manages host-level filtering. The control's subject matter — a software firewall on workstations and servers — does not exist within the bot resource. Where the bot's code runs on customer-managed compute (VMs, AKS nodes), the customer is responsible for host firewalls on that compute, but that is a property of the hosting service, not of Azure Bot Service.",
+      "status": "partial",
+      "statement": "Bot Service does not run a host firewall and does not provide a software firewall for the bot resource; there is no OS or host to protect on the service side. Host-based filtering must be applied to the customer-controlled components: the bot's application code and its hosting compute. On App Service, outbound traffic can be constrained with VNet integration plus NSG and Azure Firewall rules on the integration subnet, and inbound with access restrictions; on VMs, Defender for Cloud and the guest OS firewall (Windows Firewall or nftables) provide the host-level allow-list. Azure Firewall supplies FQDN-based egress filtering for the bot's calls to channel endpoints and downstream APIs. The service itself cannot enforce an approved-application allow-list on its own traffic, so the control is only partly addressable and depends on the hosting choice.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/shared-responsibility",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration",
+          "rel": "reference",
+          "title": "App Service VNet integration",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/fqdn-filtering-network-rules",
+          "rel": "reference",
+          "title": "Azure Firewall FQDN filtering",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -259,22 +281,19 @@
       "control-id": "ism-1431",
       "uuid": "4c867147-f2a5-4821-a387-f4daaf7fa3f4",
       "status": "partial",
-      "statement": "Azure Bot Service itself is a control-plane and channel-connectivity service; the bot's compute (App Service, Functions, AKS, containers) and any backend it calls are separate resources, so DoS capacity and cost questions must be answered per component. Microsoft publishes Azure DDoS Protection's mitigation capacity and SLA, and Azure DDoS Protection with attack analytics, alerts and rapid-response support is available for public IPs in the customer's subscription; Front Door provides edge absorption and rate limiting. Bot Service messaging endpoints are Microsoft-managed and not directly tunable by the customer, and Microsoft does not publish per-service DoS capacity figures or cost commitments for Bot Service. Notification thresholds, service-shutdown thresholds, pre-approved actions and upstream-provider traffic-blocking arrangements are contractual and must be agreed with Microsoft (account team, support plan, DDoS Rapid Response) and documented by the organisation; the platform supplies the telemetry and controls but not the agreed thresholds.",
+      "statement": "Azure Bot Service itself is a control-plane and channel-connectivity service; the DoS-relevant capacity sits in the messaging endpoint you register (App Service, Container Apps, Functions, AKS) and in the channels Microsoft operates. Microsoft publishes DDoS Protection Standard/SDK, Front Door, and WAF as the documented mitigations, and Azure DDoS Protection provides attack telemetry, metrics and alerting, plus a rapid-response team during active attacks. Cost exposure is documented only in general terms: DDoS Protection Standard is a fixed monthly plus overage charge, and outbound data transfer during volumetric attacks can still be billed, so the organisation must model this itself. Bot Service exposes no native rate limiting, no per-bot capacity ceiling, and no documented threshold at which Microsoft disables a bot; the decision to disable or throttle a bot is a customer action via the bot's configuration or the backing endpoint. Upstream scrubbing is Microsoft's, not something the customer negotiates per bot. Treat the discussion, cost modelling, notification thresholds and pre-agreed shutdown actions as customer workstreams.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-availability",
           "rel": "reference",
-          "title": "Bot Service availability FAQ"
+          "title": "Bot Service availability FAQ",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
-          "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -285,17 +304,19 @@
       "control-id": "ism-1436",
       "uuid": "996ea53a-2209-4500-892d-c796668b2261",
       "status": "partial",
-      "statement": "Bot Service does not segregate anything on the customer's behalf: the bot's public-facing endpoint, its channel registrations and its backend dependencies are deployed wherever the customer places them. Segregation is achievable by design — hosting the critical bot in its own subscription, resource group, App Service plan or AKS node pool, its own Front Door profile and WAF policy, and its own backend (separate SQL, Storage or API), so that a DoS against a more exposed workload does not consume shared capacity or shared platform limits. Bot Service's own per-bot and per-channel quotas are Microsoft-managed and not adjustable for isolation. Because the separation is entirely a customer architecture decision and Bot Service offers no built-in tenancy or network isolation between bots beyond standard Azure resource boundaries, this is only partially supported by the service itself.",
+      "statement": "Bot Service does not provide isolation between bots or between a bot and other workloads by itself; each bot is a registration that points at a messaging endpoint, and the isolation that matters is the isolation of that endpoint. Documented options are to host the bot's endpoint in a dedicated App Service plan, Container Apps environment or AKS namespace/cluster separate from other internet-facing services, to place a dedicated Front Door profile or WAF policy in front of it, and to apply a DDoS Protection plan scoped to the virtual network holding the endpoint. The Bot Service channels themselves are shared Microsoft infrastructure and cannot be segregated. Because the bot's public surface is the endpoint, segregation is achievable but is a deployment-design decision the customer must make and evidence; the service will not enforce it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-segmentation",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-design-pattern-multitenant",
           "rel": "reference",
-          "title": "Azure Well-Architected: segmentation"
+          "title": "Bot Service multitenant design pattern",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-quota",
+          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
           "rel": "reference",
-          "title": "Bot Service quotas and limits"
+          "title": "Azure Front Door overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -306,17 +327,19 @@
       "control-id": "ism-1508",
       "uuid": "819ab95e-9887-45ce-a9a1-786a28efe704",
       "status": "partial",
-      "statement": "Privileged access to a bot resource can be constrained with Azure RBAC: assign Bot Service Contributor or a custom role limited to the specific bot resource rather than Owner or Contributor at subscription scope, and avoid broad roles that also carry role-assignment or secret-reading rights. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and a bounded activation window, and PIM for Azure resources supports role assignments at management group, subscription, resource group and resource scope. What the Bot Service does not do is enforce separation of duties or prevent a subscription Owner from granting themselves access; that depends on tenant-level configuration, access reviews and the absence of standing Owner assignments. The control is therefore supported by documented mechanisms but only satisfied once those tenant and subscription-level settings are applied and monitored.",
+      "statement": "Privileged access to a bot resource is bounded by the same Azure RBAC assignments, and the privileged built-in roles (Owner, Contributor, Bot Service Contributor) can be scoped to a single bot resource or its resource group rather than the subscription, which limits blast radius. Custom roles can exclude destructive operations such as delete, and deny assignments can block specific actions even where a broader role is held. Two gaps remain. First, several highly privileged operations on a bot are not governed by the bot resource's RBAC at all: regenerating the app registration's client secret, changing the Microsoft App ID or tenant, and editing the messaging endpoint are performed through the bot's configuration and the associated Entra ID application, so a person with application ownership can change the bot's identity without holding a Bot Service role. Second, the service provides no built-in separation between who can read channel secrets and who can administer the bot; anyone able to read the resource can typically retrieve configuration. Restricting privileged access therefore requires customer-defined role design plus controls on the linked app registration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
           "rel": "reference",
-          "title": "Steps to assign an Azure role"
+          "title": "Azure Bot Service role-based access control",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Azure deny assignments",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -327,17 +350,25 @@
       "control-id": "ism-1509",
       "uuid": "d115ab48-a856-42c4-b7e7-c39926223a39",
       "status": "partial",
-      "statement": "Bot Service itself does not emit a privileged-access audit trail. Privileged actions on a bot — creating or deleting the Azure Bot resource, changing channel configuration, rotating the Microsoft App ID secret or certificate, altering the endpoint — are recorded in the Azure Activity Log as control-plane operations, and Entra ID sign-in and audit logs capture the identity events behind them. Both can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings, and Entra logs via the tenant diagnostic settings, so central logging is achievable. The gap is that the service provides no bot-specific privileged-action log beyond generic ARM operations, and nothing is enabled by default: the organisation must configure the export and treat the destination as the central log. Data-plane activity inside the bot's own code is not covered.",
+      "statement": "Privileged actions on a bot resource are logged, but not by the bot service itself. Control-plane changes (creating or deleting a bot registration, changing the messaging endpoint, managing channel configuration, regenerating the app secret or Microsoft App ID password) surface in the Azure Activity Log and can be routed to a Log Analytics workspace, storage account or event hub via a diagnostic setting. Entra ID sign-in and audit logs capture privileged role activation and assignment, including PIM activations, and can be exported the same way. The bot's own runtime activity is not a privileged-access log and is only visible if the bot application emits telemetry. Centralisation therefore depends on the organisation configuring diagnostic settings and a workspace; the service does not ship a pre-wired central log destination, and secret regeneration is recorded as an operation but the secret value is not logged.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-data",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Export Entra ID logs to Azure Monitor"
+          "title": "Bot Service identifiers and keys",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "rel": "reference",
+          "title": "Microsoft Entra audit logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -348,17 +379,19 @@
       "control-id": "ism-1511",
       "uuid": "461fa141-7716-438c-9c8a-7123f70f7561",
       "status": "partial",
-      "statement": "Azure Bot Service provides no backup scheduling, retention policy or business-criticality tiering of its own. Retention of the bot resource after deletion is governed by the soft delete window, which is a fixed platform behaviour rather than a configurable retention policy aligned to business continuity requirements. To meet the control, the organisation must classify the bot by criticality, place its configuration under infrastructure as code with version history, and back up dependent data stores using Azure Backup policies whose schedule and retention are set to match that classification. Recovery objectives for the bot are met by redeployment from source control plus restoration of dependent data, so the achievable recovery time depends on how quickly the bot can be rebuilt, not on a restore operation. This is a design and process obligation the platform supports but does not discharge.",
+      "statement": "Bot Service does not define a retention or backup schedule, so business criticality must drive a customer-built process. The practical approach is to treat the bot's ARM/Bicep template, parameter files and channel configuration as the backup artefact, store them in a version-controlled repository, and replicate them to a storage account with a retention policy matched to the bot's criticality. Direct Line secrets should be rotated and re-issued on recovery rather than archived. Resource locks (CanNotDelete) on the bot resource and its dependencies reduce accidental deletion but do not constitute a backup. Because the service offers no native retention settings, cadence, retention period and storage location are entirely the organisation's responsibility, and the control can only be met through that external process.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-architecture",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Azure Backup architecture and retention"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-deployment",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-quickstart-create-bot",
           "rel": "reference",
-          "title": "Azure Bot Service deployment FAQ"
+          "title": "Create an Azure Bot resource",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -369,17 +402,19 @@
       "control-id": "ism-1574",
       "uuid": "96be13ee-2dd7-4574-a0f3-9515e42f8b7b",
       "status": "partial",
-      "statement": "Bot Service configuration is exportable in portable form: bot resources can be described as ARM/Bicep templates and exported, and the bot's channel configuration, endpoint and Microsoft App ID are recoverable from the resource definition, which supports migration and redeployment. However, the bot resource itself stores almost no data of value; conversation state, transcripts and any knowledge sources live in the backing stores, and their portability depends on those services' export and backup features, not on Bot Service. The service also does not produce a data export of conversation content. Contractual coverage of data portability, backup and decommissioning is a matter for the Microsoft Products and Services Agreement and the Microsoft Data Protection Addendum, which the customer must review and reflect in its own contract documentation; no Bot Service setting creates that obligation. Document the split explicitly: resource definition portable via templates, data portable only via the backing services.",
+      "statement": "Bot Service does not itself store the bot's data, so portable backup and migration of that data is a property of the backing services (App Service content and configuration, Cosmos DB or Storage state, Log Analytics workspaces). What Bot Service does provide is a declarative, exportable definition of the bot: ARM/Bicep templates and the Azure CLI can export the bot resource and its channel configuration, and the bot's source code and app settings can be retrieved from the hosting service, allowing the bot to be recreated in another subscription or tenant. Conversation state held in external stores is portable via those services' own export tools. There is no Bot Service-native backup or export of conversation data, and no service-level decommissioning export. Contractual documentation of portability must reference the backing services and Microsoft's published data-retention and deletion terms.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/manage-resource-groups-portal",
           "rel": "reference",
-          "title": "Export templates for Azure resources"
+          "title": "Export ARM templates",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-australia",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-cli-tools",
           "rel": "reference",
-          "title": "Microsoft compliance offerings for the ACSC ISM"
+          "title": "Bot Framework CLI tools",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -390,17 +425,19 @@
       "control-id": "ism-1579",
       "uuid": "6733ba5e-ae52-497b-afb8-22f60a88b17c",
       "status": "partial",
-      "statement": "Bot Service does not scale the bot's own compute; the App Service plan, Container Apps environment, AKS node pool or Functions plan hosting the messaging endpoint provides the autoscale capability, with rules based on CPU, memory, queue length or custom metrics, and App Service autoscale supports scheduled and metric-based profiles. Bot Service itself has documented throughput and message-rate limits per channel and per bot, and Microsoft publishes these quotas, but the customer cannot request dynamic scaling of the Bot Service resource and there is no autoscale control on it. Capacity planning must therefore model channel throttling and the bot host's scale-out rate together. Verification is by load testing the bot endpoint through the channel or the Direct Line API while watching host scale events and any throttling responses, and by reviewing the documented quota limits against expected peak message rates.",
+      "statement": "Bot Service itself does not autoscale: the bot resource is a control-plane registration with no throughput-based scaling, and Microsoft does not publish a dynamic scaling capability for it. Scaling is a property of the hosting tier the customer chooses. App Service autoscale rules (metric- or schedule-based, with scale-out and scale-in bounds) and Functions premium or dedicated plans with elastic scaling can absorb genuine demand spikes, and App Service Environment or plan-level instance counts can be pre-warmed. Verification is by load testing the bot endpoint through the channel (Direct Line or the target channel) while watching instance count, CPU, response latency and throttling responses, and by confirming scale-out completes within the spike window. Because the scaling behaviour belongs to the hosting service rather than to Bot Service, the discussion and verification must be documented against the hosting tier, and the control is only partly addressed by Bot Service alone.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale",
+          "rel": "reference",
+          "title": "Azure Functions scale and hosting",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
           "rel": "reference",
-          "title": "Autoscale overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-quotas",
-          "rel": "reference",
-          "title": "Bot Service quotas and limits"
+          "title": "Azure autoscale overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -411,17 +448,25 @@
       "control-id": "ism-1580",
       "uuid": "ff1fd13c-403e-43e3-9ad2-a6ea3c2e5e2c",
       "status": "partial",
-      "statement": "Azure Bot Service is a regional control-plane service that connects to a messaging channel and forwards activity to a customer-hosted bot endpoint. The bot's compute (App Service, Container Apps, AKS, Functions) is where zone resilience is actually configured, and those hosts support zone-redundant deployment across availability zones in regions that offer them. The Bot Service resource itself is a Microsoft-managed regional resource with no customer-selectable zone pinning or zone-redundant replica option; Microsoft's regional resilience documentation describes the service as zone-redundant where the platform supports it, but the customer cannot configure or verify zone placement of the channel endpoint. Automatic transition between zones therefore depends on the bot host's configuration, not on Bot Service. Cross-region failover requires the customer to deploy a second bot registration and host in a paired region and repoint the channel, which is a manual or scripted process rather than automatic.",
+      "statement": "Azure Bot Service is a managed control-plane service: the bot's messaging endpoint is a customer-hosted web app or function, and the channel registrations, keys and directory objects live in the resource's home region. Microsoft documents that Bot Service resources are not zone-redundant and that the service does not offer availability-zone pinning or automatic cross-zone failover of the bot resource itself; the resource is regional and a zone outage in the home region can affect channel connectivity. Automatic transition between zones is therefore achieved only in the compute tier the bot runs on: App Service plan zone redundancy (three zones, minimum three instances) or zone-redundant Functions, plus a zone-redundant data store. The bot resource's own regional dependency remains, so the control is only partly met by this service and needs a multi-region or redeploy-on-failure design around it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/app-service/overview-zone-redundancy",
           "rel": "reference",
-          "title": "Availability zone service support"
+          "title": "App Service zone redundancy",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-availability",
+          "rel": "reference",
+          "title": "Bot Service availability FAQ",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-bot-service",
           "rel": "reference",
-          "title": "Reliability in Azure Bot Service"
+          "title": "Reliability in Azure Bot Service",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -432,17 +477,19 @@
       "control-id": "ism-1581",
       "uuid": "66f83f1d-c45d-4688-80c4-ec0ba5fe4cfc",
       "status": "partial",
-      "statement": "Bot Service emits platform metrics and diagnostic logs that can be routed to Azure Monitor, including request and channel-level telemetry, and Azure Monitor alert rules can fire on those metrics and on log queries. Availability of the bot endpoint is monitored by Application Insights availability tests or Azure Monitor availability tests against the messaging endpoint, and capacity signals come from the host's autoscale metrics. What Bot Service does not provide is a built-in capacity or availability dashboard or alert set for the service resource itself; the customer must author metric alerts, log alerts and workbooks, and must separately monitor the bot host. Real-time monitoring is therefore achievable but is assembled by the customer rather than delivered by the service, and alert latency depends on the metric or log pipeline chosen.",
+      "statement": "Bot Service emits platform metrics and diagnostic logs to Azure Monitor, including request counts, latency, channel-level errors and dependency telemetry, and these can drive metric alerts, log search alerts and action groups. Azure Monitor also provides activity-log alerts on the bot resource and service health alerts for platform incidents. However, Bot Service exposes no capacity metric of its own (no quota utilisation or throughput headroom signal), so real-time capacity monitoring must be built on the hosting tier's metrics (instance count, CPU, memory, queue length, HTTP 5xx and throttling) and on synthetic probes against the bot endpoint. Availability monitoring is likewise only as good as the customer-configured tests. The service supports the monitoring tooling but does not by itself deliver continuous capacity and availability monitoring, so the control is partly met and requires customer-configured alerts and probes.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-analytics",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-monitor",
           "rel": "reference",
-          "title": "Bot Service analytics and telemetry"
+          "title": "Monitor bots with Azure Monitor",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -453,17 +500,19 @@
       "control-id": "ism-1586",
       "uuid": "2934c357-178f-49fb-a168-a850938a3f02",
       "status": "partial",
-      "statement": "Bot Service can emit diagnostic logs to a Log Analytics workspace, storage account, or event hub via diagnostic settings, covering bot activity and channel/Direct Line events, and Azure Monitor can retain and query them. However, the platform does not produce a record of every message payload imported or exported through a bot; message content is not logged by default and there is no native data-transfer audit trail at the message level. To record all imports and exports you must build it: application-level logging in the bot code for each inbound activity and outbound reply, plus storage account diagnostic logs (read/write/delete with request bodies where enabled) for any storage the bot reads or writes, Key Vault audit logs, and Azure Firewall or NSG flow logs for the network path. Direct Line and Web Chat conversation transcripts can be retained via the channel's own transcript logging, but that is per-channel and not a complete transfer record. So the control is only partly met natively and needs customer-built logging to be complete.",
+      "statement": "Bot Service can emit diagnostic settings to a Log Analytics workspace, storage account or event hub: the BotRequest table records each request to the bot's messaging endpoint with channel, activity type, result code and latency, and audit logs record management-plane changes. Azure Firewall and NSG flow logs, plus storage account access logs, record the network-level imports and exports if egress is forced through them. What the service does not give you is a content-level record of data moved in and out of conversations: message bodies are not logged by default, and capturing them requires the customer to add transcript logging in bot code (with its own privacy and retention obligations). So the plumbing for transfer records exists natively, but a complete import/export record depends on customer-built logging and on the firewall being in path.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Bot Service identifiers and diagnostic logging"
+          "title": "Bot Service identifiers and diagnostic logging",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -474,17 +523,25 @@
       "control-id": "ism-1591",
       "uuid": "a915e47b-3925-41b6-8920-29ba5b1caea4",
       "status": "partial",
-      "statement": "For malicious activity by an Azure operator, the fastest documented levers are removing the person's role assignment on the bot resource, which applies at once, and, for a compromised automation identity, rotating the bot's app secret or certificate and the channel secrets (Direct Line, Web Chat) so existing clients fail authentication. Deleting the bot resource or its channel registrations stops all traffic but is disruptive and slow to reverse. Azure Policy can deny new deployments or changes but does not revoke existing access, and deny assignments block even owners, so they are a blunt instrument. None of these act on an end user of the bot: the service has no per-user revocation, no way to block a single Teams or Web Chat user, and no built-in detection of malicious use. Containment of a hostile end user has to be implemented in the bot's own code or in the channel's user controls.",
+      "statement": "For malicious activity traced to the bot's own application identity, the fastest documented levers are rotating the app registration secret or certificate and regenerating Direct Line secrets, both of which take effect immediately and can be reversed quickly. Disabling the bot's channel registrations or stopping the backing compute also cuts off traffic. None of these are user-level: Bot Service does not maintain a directory of end users whose access it can suspend, so suspending a specific person who is misusing a bot must be done in the identity provider or channel (for example blocking the account in Entra ID or removing it from the Teams app's audience). Azure Policy deny assignments can block changes to the bot resource but do not stop runtime traffic. There is no documented Bot Service feature that detects malicious activity and auto-suspends access; detection would come from Microsoft Defender for Cloud or Entra ID Protection and the response would be manual or Logic App driven.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-channel-connect-directline",
+          "rel": "reference",
+          "title": "Connect a bot to Direct Line and manage keys",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
           "rel": "reference",
-          "title": "Connect a bot to channels"
+          "title": "Manage channels in Azure Bot Service",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/deny-assignments",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-settings",
           "rel": "reference",
-          "title": "Azure Policy deny assignments"
+          "title": "Configure bot settings and app credentials",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -495,17 +552,25 @@
       "control-id": "ism-1610",
       "uuid": "17e1987f-74a9-4d6a-afcc-70d74218d6b2",
       "status": "partial",
-      "statement": "Azure Bot Service has no emergency-access mechanism of its own. Break-glass access to a bot is really break-glass access to the Azure control plane (Entra ID accounts, subscription RBAC, resource-group scope) and to the bot's runtime dependencies: the App Service or Functions host, the Key Vault holding the Microsoft App ID secret or certificate, and the channel registrations. Microsoft documents emergency accounts for Entra ID and PIM emergency activation, and those can be scoped to the subscription or resource group containing the bot. What the service does not provide is any documented, testable emergency path specific to bot configuration, and it cannot verify that a break-glass sign-in actually reaches a working bot. The organisation must write and rehearse that procedure itself, including rotating the app secret or certificate after use, and re-test whenever the bot's hosting, identity or channel configuration changes.",
+      "statement": "Azure Bot Service itself has no emergency-access construct: a bot is a registration plus a messaging endpoint, and the break-glass path is really the identity and subscription layer beneath it. Microsoft documents emergency access accounts in Microsoft Entra ID (two or more cloud-only accounts, permanently assigned Global Administrator, excluded from conditional access and MFA-via-authenticator flows, credentials held offline) and Privileged Identity Management can be configured so that a break-glass account is permanently eligible or permanently active while ordinary administrators must activate. Customer Lockout (now the customer lockbox / no-access-by-default approval model) is a tenant-level setting that governs Microsoft engineer access to customer data, not a bot-specific control. None of these are enabled or tested by the service; the organisation must document the procedure, hold the credentials, and re-test after changes to the tenant, subscription or bot resource topology. The service provides no built-in test or attestation of emergency access.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Azure Bot Service identifiers and app registration"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -516,17 +581,19 @@
       "control-id": "ism-1649",
       "uuid": "c90f0fd0-7bda-4b9b-aa42-17358945ba46",
       "status": "partial",
-      "statement": "Just-in-time administration for bot resources is delivered by Microsoft Entra Privileged Identity Management, not by the Bot Service itself. PIM can make Azure RBAC roles such as Bot Service Contributor eligible, require approval, MFA and a ticket or justification at activation, cap activation duration, and require re-authentication, with notifications and audit history of activations. This applies to control-plane administration of the bot resource at management group, subscription, resource group or resource scope. It does not cover the bot's runtime: application-level administrative functions built into the bot, Direct Line secret use, or access to the bot's backing data stores are outside PIM's reach and need their own just-in-time mechanism or must be eliminated. The control is met only where all standing privileged assignments on the bot and its dependencies are converted to eligible assignments and activation is enforced.",
+      "statement": "Bot Service has no just-in-time mechanism of its own. JIT administration is delivered by Microsoft Entra Privileged Identity Management, which can make eligible rather than active any Azure RBAC role assignment on a bot resource, resource group, subscription or management group, including Owner, Contributor, Bot Service Contributor and custom roles. Configuration involves marking the assignment as eligible in PIM for Azure resources, setting maximum activation duration, requiring justification, approval by a nominated approver, and optionally requiring multifactor authentication or a conditional access authentication context at activation. Eligible assignments can also be time-bound with an expiry date. The gap is coverage: PIM governs Azure RBAC roles only. Access obtained through the linked Entra ID application (client secrets, application ownership, federated credentials) and access to channel secrets are outside PIM's scope, so a complete JIT model requires separate treatment of the app registration, for example through PIM for Entra roles or short-lived credentials.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure Privileged Identity Management settings",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-configure-security-alerts",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-assign-roles",
           "rel": "reference",
-          "title": "PIM security alerts"
+          "title": "Assign Azure resource roles in Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -537,11 +604,12 @@
       "control-id": "ism-1689",
       "uuid": "dee62e17-73db-41b7-b6d7-83ad1072cf0d",
       "status": "not-applicable",
-      "statement": "This control restricts where privileged accounts may be used to log on, which requires an operating environment that a privileged account can be used to log on to. Azure Bot Service exposes no operating environment to the customer: bots run on Microsoft-managed infrastructure and the customer never obtains an interactive logon to a host. All administrative actions are control-plane operations authorised by Entra ID and Azure RBAC, and the service has no mechanism to constrain which environment a privileged identity may authenticate from. Conditional Access in Entra ID can restrict sign-in by device or network, but that governs the identity provider, not the bot service, and is outside this service's scope.",
+      "statement": "This control concerns preventing privileged accounts from authenticating to unprivileged operating environments, which presupposes operating systems that accounts log on to. Azure Bot Service is a managed platform: customers do not receive or log on to an operating environment for the bot runtime, and there are no local administrator accounts. Administrative actions occur through the Azure control plane and the bot management APIs using Entra ID identities, and the runtime is hosted by Microsoft. There is therefore no unprivileged operating environment in this service to which the control could apply. The related concern for a bot is that its application credential must not be usable to reach other environments, which is addressed through the app registration's scope and secret handling rather than through logon restrictions.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-overview",
+          "rel": "reference",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -552,17 +620,19 @@
       "control-id": "ism-1707",
       "uuid": "fccdacc6-4c22-4ce4-82fa-0ccdf9aec3e8",
       "status": "partial",
-      "statement": "For the bot resource itself, Azure RBAC and resource locks (CanNotDelete, and ReadOnly where appropriate) restrict who can delete or alter it, and soft delete means a deletion is recoverable rather than final. However, a resource lock is a management-plane control that any principal holding Owner or User Access Administrator at that scope can remove, so it does not by itself prevent a sufficiently privileged account from deleting the bot. For backups held in Azure Backup vaults, the vault's multi-user authorisation (a Resource Guard in a separate subscription or tenant) is the mechanism that stops even privileged operators from deleting recovery points, and it must be configured deliberately. For blob immutability, locked time-based retention policies cannot be shortened or removed by any account. The gap is that the bot resource has no equivalent of Resource Guard: privileged deletion of the bot is prevented only by RBAC discipline and recoverable only via soft delete.",
+      "statement": "Where backups are held in Azure Storage, role-based access control separates data-plane deletion from control-plane administration: a Storage Account Contributor can manage the account but cannot read or delete blob data without a data-plane role such as Storage Blob Data Contributor, and the immutable retention policy blocks deletion regardless of role. In Azure Backup, the Backup Contributor and Backup Operator roles can be withheld from general administrators, and an immutable vault with a locked policy prevents even a vault owner from removing recovery points early. The gap is that subscription Owners and User Access Administrators can still change role assignments, and Bot Service's own resource-level access does not protect exported configuration. Separation of backup administration from other privileged roles is a design decision the organisation must implement and monitor, not something Bot Service enforces.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
           "rel": "reference",
-          "title": "Lock your Azure resources"
+          "title": "Azure Backup role-based access control",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access",
           "rel": "reference",
-          "title": "Multi-user authorisation for Azure Backup"
+          "title": "Assign an Azure role for access to blob data",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -573,12 +643,13 @@
       "control-id": "ism-1735",
       "uuid": "a0239094-fefb-416e-91b7-7bc3946a7149",
       "status": "not-applicable",
-      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure Bot Service holds no physical media in the customer's custody: the bot registration is a metadata object in Microsoft's regional infrastructure, and any data the bot persists sits in customer-owned storage, database or App Service resources. There is no bot-service artefact that a customer could destroy, and no media-handling decision for the customer to make at the bot layer. Destruction of decommissioned physical media in Microsoft datacentres is a provider-side obligation, evidenced through Microsoft's audit reports rather than through any Bot Service configuration. The control's subject matter does not exist at this service boundary.",
+      "statement": "Bot Service does not hold or dispose of physical media. The bot resource is a metadata and channel-registration object in a Microsoft-operated control plane; there is no customer-visible storage medium, disk or backup tape associated with the bot registration that the customer could destroy. Destruction of media is a Microsoft datacentre responsibility and is not something the customer configures or evidences through this service. Where the customer's bot data sits on Azure Storage or Cosmos DB, media destruction obligations attach to those services, not to Bot Service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-deployment",
           "rel": "reference",
-          "title": "Azure Bot Service identifiers and resource model"
+          "title": "Azure Bot Service deployment FAQ",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -589,17 +660,17 @@
       "control-id": "ism-1781",
       "uuid": "942f5844-e265-41fb-80fd-b2917903d831",
       "status": "partial",
-      "statement": "Traffic between the bot, the Bot Service channel endpoints and the client channels is carried over TLS, and the Azure Bot resource can be set to require a minimum TLS version, so the service's own communications are encrypted in transit. However, the Bot Service does not offer private endpoints or VNet integration for the Azure Bot resource, so the bot's messaging endpoint is reached over the public internet and the organisation cannot place that path inside its own network boundary or inspect it with an NSG. Encryption of the bot's own endpoint and of any downstream calls it makes is the customer's responsibility, configured on the hosting service. The control is therefore only partly supported by the Bot Service itself.",
+      "statement": "Traffic between the user's channel client and the Bot Service front end, and between Bot Service and the customer's messaging endpoint, is carried over HTTPS/TLS by default; the service does not offer a plaintext channel option for the standard channels. The bot's messaging endpoint must be an HTTPS URL. What the service does not provide is a way to enforce that all traffic is encrypted with a specific ASD-approved algorithm set, nor a private network path: Bot Service is a multi-tenant public endpoint and does not support private endpoints or VNet injection for the bot resource itself, so the channel traffic necessarily traverses the public internet. Customers needing private connectivity must front the bot with Application Gateway or Front Door with private link to their own backend, which secures only the customer-side leg. Network security groups cannot be applied to the Bot Service resource.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-how-to-manage-bot",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
           "rel": "reference",
-          "title": "Manage a bot in Azure Bot Service"
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-about-bot-service",
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/availability",
           "rel": "reference",
-          "title": "About Azure Bot Service"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -610,17 +681,19 @@
       "control-id": "ism-1852",
       "uuid": "2e79b6fa-6a7a-4beb-8f59-5db4314dcf3d",
       "status": "partial",
-      "statement": "For users who only need to read bot configuration or view channel status, the Reader and Bot Service Operator style roles can be assigned at the narrowest scope that covers the bot, and custom roles can be defined that exclude write, delete and secret-listing operations. This gives a documented way to keep unprivileged users to view-only access on the bot resource. However, the Bot Service has no separate unprivileged data plane of its own: anyone who can read the bot's channel configuration or regenerate keys through the control plane is effectively privileged, and the bot's conversational data and backing stores sit in other services. Restricting unprivileged access therefore also requires scoping roles on the App Service or Functions host, storage account and Key Vault, and using access reviews to catch drift. The Bot Service contributes the resource-scoped role model but does not by itself cover the whole access path.",
+      "statement": "For unprivileged users, the Bot Service Reader role grants visibility of bot configuration, channels and settings without the ability to change them, and it can be assigned at resource group or individual bot scope so that a developer or support analyst sees only the bots relevant to their work. Custom roles can go further and allow read of the bot resource while excluding access to channel secret retrieval or to the linked application. The limitation is that the service does not distinguish read-only access to configuration from read-only access to secrets: a reader can generally see settings that include sensitive values, and there is no per-channel or per-field authorisation. There is also no data-plane authorisation for conversations handled by the bot; who may interact with the bot is decided by the channel and by the bot's own application logic, not by Azure RBAC. Least privilege for unprivileged users is therefore supported at the management-plane level but must be supplemented by customer controls over secret handling and by the bot's own authentication design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
           "rel": "reference",
-          "title": "RBAC for Azure Bot Service"
+          "title": "Azure Bot Service role-based access control",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-definitions",
           "rel": "reference",
-          "title": "What is Azure role-based access control"
+          "title": "Azure custom role definitions",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -631,17 +704,19 @@
       "control-id": "ism-2124",
       "uuid": "18281cae-594f-4360-bc66-a7fb6e945391",
       "status": "not-supported",
-      "statement": "Azure Bot Service has no mechanism to constrain provider or administrative access to approved remote management tools, source addresses or time windows. The service is a managed platform: Microsoft operates the Bot Framework channel service and the underlying infrastructure, and the customer's own management access is governed by Azure RBAC, Entra ID conditional access and network controls on the Azure control plane rather than by anything in the bot resource itself. The bot's messaging endpoint is a public HTTPS URL that the channel service calls from Microsoft's network, and there is no documented option to restrict those inbound calls to a nominated address range or schedule. Any restriction on who may administer the bot, and from where, must be implemented in Entra ID and Azure Policy, not in Azure Bot Service.",
+      "statement": "Azure Bot Service is a platform service that the customer configures and calls; it is not a remote-access channel into the customer's systems, and it offers no mechanism to constrain provider access by approved management tool, source address or time window. The relevant provider-side access is Microsoft's own privileged access to the platform, which is governed by Microsoft's engineering access controls and contractual terms rather than by anything the customer can configure in the bot resource. The customer can restrict who reaches the bot's messaging endpoint and the bot's own outbound calls using network controls, private endpoints, IP restrictions on the hosting app and Entra ID conditional access, but these govern the customer's users and workloads, not service-provider access. There is therefore no service capability that satisfies this control as written; it must be addressed through contractual and provider-assurance arrangements outside the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
           "rel": "reference",
-          "title": "Connect a bot to channels"
+          "title": "Configure bot channels",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-bot-framework-faq",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/dl-network-isolation-concept",
           "rel": "reference",
-          "title": "Azure Bot Service FAQ"
+          "title": "Network isolation for Bot Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -652,17 +727,19 @@
       "control-id": "ism-2125",
       "uuid": "abf1d022-456d-4057-a580-f5b185ed416f",
       "status": "partial",
-      "statement": "Microsoft's own administrative access to the platform is governed by Lockbox (customer lockout), which requires an approval by the customer's designated approver before a Microsoft engineer is granted just-in-time access, and by Customer Lockbox for support-initiated data access. Approvals and access records are surfaced in the Azure Activity Log and can be exported to the organisation's own workspace, giving an independent record Microsoft cannot edit. However, Lockbox is not enabled by default and requires an eligible role assignment, and the exported record is a summary of the approval rather than a full session transcript. Timely analysis depends entirely on the organisation's own alerting on those events. Bot Service has no service-specific provider-access log, so the control is met only through tenant-level configuration plus customer-built monitoring.",
+      "statement": "Microsoft engineer access to customer data is governed by customer lockbox, which requires an explicit customer approval for each request, records the request and approval in the Activity Log, and can be routed to a Log Analytics workspace or SIEM. That gives the organisation an independent record it can retain and analyse. However, the record is generated by Microsoft's platform and delivered through Microsoft-operated logging infrastructure, so it is not strictly independent of the provider in the sense of being produced and held outside the provider's control; the organisation can export and retain it, which is the practical mitigation. Bot Service holds little customer content of its own — the bot's data lives in the application and its connected services — so provider access to bot configuration is the relevant surface. Timely analysis requires the organisation to build alerting on lockbox and Activity Log events; the service provides no anomaly detection for provider access.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-requests",
           "rel": "reference",
-          "title": "Approve or deny Customer Lockbox requests"
+          "title": "Customer Lockbox requests and auditing",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -673,17 +750,25 @@
       "control-id": "ism-2138",
       "uuid": "15101980-83f9-43d1-8772-29c21d33efe3",
       "status": "partial",
-      "statement": "Azure Bot Service does not create application registrations or service principals on the customer's behalf in a way that grants standing tenant-wide consent. The customer (or a deployment tool acting for them) creates the Microsoft Entra app registration that backs the bot, and the bot's OAuth connections are configured per connection in the Azure Bot resource, each holding a client secret or certificate plus the scopes the bot requests from the identity provider. The service provides no inventory, expiry report or consent review workflow for these registrations or for the OAuth connections; reviewing granted permissions and revoking unused bots, connections and app credentials is a customer process using Entra ID sign-in and audit logs, the Azure Bot resource list and the connection settings. The service supports the review by exposing connection metadata and by allowing deletion of unused resources, but the six-monthly review and revocation decision is entirely organisational.",
+      "statement": "Azure Bot Service creates and relies on identity objects in the customer's Entra ID tenant, and the customer owns the review obligation for them. When a bot is registered through the Azure Bot resource, the portal can create a Microsoft app registration (with a client secret) and, for some channels and features, additional app registrations or service principals. The bot's own app registration typically carries Microsoft Graph delegated or application permissions depending on the channel and on features such as Teams SSO, and the Azure Bot Service resource principal (the 'Azure Bot Service' first-party application) is consented to act on the bot resource. Microsoft does not review these consents on the customer's behalf or expire unused ones. Entra ID supplies the tooling to support a six-monthly review: app registration and enterprise application inventories, sign-in and consent logs, permission grants, and access reviews for service principals. The cadence, judgement about excessive permissions and revocation remain customer processes, so the control is only partly met by the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-builder-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Add authentication to a bot"
+          "title": "Bot Service identifiers and app registration",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-bot-framework-faq",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
           "rel": "reference",
-          "title": "Azure Bot Service FAQ"
+          "title": "Access reviews for service principals",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "rel": "reference",
+          "title": "Review and remove API permissions for an application",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -694,22 +779,19 @@
       "control-id": "ism-2143",
       "uuid": "03f1ee9b-22c5-49be-9451-cd3a3df5c0d4",
       "status": "partial",
-      "statement": "Each bot resource is issued its own Microsoft App ID and password (client secret) plus channel-specific secrets such as Direct Line and Web Chat keys, so credentials are unique per bot resource rather than shared across bots. That gives you a natural per-environment credential boundary if each environment has its own bot resource. The limits are significant: the app registration behind the bot is an Entra ID object, and nothing prevents the same app registration being reused by bots in several environments, so uniqueness is a configuration discipline, not an enforced property. Secrets are generated by the platform and rotated manually or via the portal/ARM API; there is no built-in automatic rotation schedule. Storing them in Key Vault and referencing them from the bot's configuration is supported and is the documented pattern, but the bot resource itself does not consume Key Vault references for its own channel secrets. Preferring managed identity or federated credentials over a client secret removes the shared-secret problem for the bot's outbound authentication, but channel secrets for Direct Line remain static until rotated.",
+      "statement": "Each bot resource generates its own app ID and password (client secret) plus channel-specific secrets such as Direct Line and Web Chat keys, and these are unique per resource, so separate bot resources per environment give distinct credentials by default. Managed identity for the bot's backing app removes the stored secret entirely and is inherently per-resource. The limits: the service does not enforce uniqueness, so a team can copy a bot's app registration or Direct Line secret into another environment's configuration and it will work; secrets are regenerated per resource but old keys remain valid until explicitly regenerated; and the bot's app registration lives in Entra ID, where a single multi-environment app registration with one secret is a common and permitted pattern. Key Vault references and per-environment Key Vaults are the documented way to keep secrets separate, but that separation is a customer configuration choice, not a service guarantee.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
           "rel": "reference",
-          "title": "Channel authentication and keys"
+          "title": "Manage bot channels and keys",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Bot Service app ID and password"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
-          "rel": "reference",
-          "title": "Managed identities for Azure resources"
+          "title": "Bot Service identifiers and secrets",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -720,17 +802,25 @@
       "control-id": "ism-2146",
       "uuid": "588944b3-327d-4f3b-8c71-56208c49243f",
       "status": "partial",
-      "statement": "Azure Bot Service relies on static credentials in two places: the Microsoft app ID and password (client secret or certificate) that the bot uses to authenticate to the Bot Framework channel service, and the client secret or certificate stored in each OAuth connection setting used for user sign-in. The service lets you rotate these by updating the app registration and the bot's configuration, and supports certificate-based authentication instead of a shared secret, but it does not expire, auto-rotate or revoke them for you, and there is no built-in report of credentials that are no longer in use. Revoking a secret in Entra ID immediately breaks the bot's channel authentication, which is the practical revocation lever. Identifying and removing credentials for retired bots or unused connections is a customer task, so the control is only partly supported by the platform.",
+      "statement": "Azure Bot Service authentication is built on static secrets by default. Creating a bot through the Azure Bot resource generates a Microsoft app registration with a client secret, and that secret is what the bot runtime uses to obtain tokens; the secret is long-lived and does not expire on its own unless an expiry is set. The service supports alternatives that reduce or remove static credentials: the bot can authenticate with a user-assigned managed identity (for example for Azure Bot's own token acquisition and for connections to Key Vault, Storage or other resources), and certificates or federated credentials can replace client secrets on the app registration. Entra ID lets you set secret lifetimes, monitor credential expiry and delete secrets. However, nothing in the service automatically revokes a secret when it is no longer needed, and the default portal flow still produces one, so revocation and rotation remain customer-run processes.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-builder-authentication",
           "rel": "reference",
-          "title": "Add authentication to a bot"
+          "title": "Add authentication to a bot",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-authentication",
           "rel": "reference",
-          "title": "Connect a bot to channels"
+          "title": "Configure bot authentication",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials",
+          "rel": "reference",
+          "title": "Add and manage credentials for an app registration",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -741,17 +831,25 @@
       "control-id": "ism-2148",
       "uuid": "51f7e007-4f4f-45ad-be91-da2cc2e6c625",
       "status": "partial",
-      "statement": "Bot Service itself does not issue or track user sessions, refresh tokens or sign-in artefacts, so it cannot revoke them. What it does expose is credential material: the bot's Microsoft app ID secret or certificate, and per-channel secrets such as Direct Line and Web Chat keys. Rotating or regenerating these in the bot's configuration invalidates the old value for new token exchanges, but tokens already issued against a Direct Line secret remain valid until they expire, so revocation is not instantaneous. Where the bot authenticates users through Entra ID (for example SSO in Teams), session and refresh token revocation is performed in Entra ID, not in Bot Service, and the bot must re-validate tokens rather than cache them. There is no mechanism in the service to revoke sessions on device non-compliance or on risk detection; that requires Entra ID Conditional Access and continuous access evaluation in front of the bot's identity.",
+      "statement": "Bot Service itself issues no user sessions or refresh tokens; the authentication artefacts it holds are the bot's app credentials and the Direct Line and other channel secrets. Rotating the client secret or certificate in the bot's Entra ID app registration, and regenerating Direct Line keys, invalidates the previous values immediately, which is the closest equivalent to revoking authentication artefacts for the bot identity. However, tokens already issued to clients by a channel (for example a Direct Line token or a Teams conversation reference) are not necessarily invalidated by a key rotation until they expire, and Bot Service documents no bulk token revocation endpoint. Revoking end-user sessions and refresh tokens is done in Entra ID, not in Bot Service, so the control is only partly met by this service alone and depends on the identity provider for the user-facing half.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-builder-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-channel-connect-directline",
           "rel": "reference",
-          "title": "Add authentication to a bot"
+          "title": "Connect a bot to Direct Line and manage keys",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-settings",
           "rel": "reference",
-          "title": "Bot Service identifiers and keys"
+          "title": "Configure bot settings and app credentials",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -762,17 +860,19 @@
       "control-id": "ism-2151",
       "uuid": "6ffcd0c9-cdc6-4909-a167-a07e185d5b68",
       "status": "partial",
-      "statement": "Azure Bot Service itself has no backup store, so immutability has to be applied to whatever holds the bot's configuration and data. The bot's own resource definition is recoverable only through soft delete of the Azure Bot resource, which is not an immutability mechanism. Where bot state, transcripts or knowledge content are kept in Azure Storage, version-level immutability policies and legal holds on blob containers, combined with a locked (read-only) time-based retention policy, give a technically enforced write-once store for the retention period. Where the bot relies on Azure Backup for VMs, files or databases, recovery points in a Recovery Services or Backup vault can be made immutable through the vault's immutability setting. The gap is that none of this is native to the bot resource: the organisation must choose a store, enable immutability on it, and accept that the bot's own configuration has no immutable copy unless it is exported to such a store.",
+      "statement": "Azure Bot Service itself has no backup store, so immutability has to be delivered by the storage or vault that holds the copies. Azure Storage supports time-based retention and legal hold policies on blob containers, which block overwrite and deletion for the configured period, and Azure Backup recovery vaults support immutable vault configuration with a locked policy that cannot be shortened or removed once set. Both are technically enforced rather than advisory. The gap is that Bot Service does not create or manage these stores for you: the bot's registration, channel configuration, Direct Line secrets and connected app registration are not automatically captured into an immutable container or vault. An organisation must build the export and write it to an immutable target, so the control is only partly satisfied by the service's own capabilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -783,22 +883,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "9a9d3c08-e7e0-4b10-8924-44f360ec76b7",
       "status": "partial",
-      "statement": "Azure Bot Service emits control-plane activity to the Azure Activity Log automatically, and each bot resource can have diagnostic settings that route BotService audit and request logs to a Log Analytics workspace, storage account, or event hub for central collection. Azure Monitor log alerts and Microsoft Sentinel can then consume those streams. Protection against tampering is inherited from the destination: storage accounts support immutability policies and legal hold, Log Analytics supports workspace-level retention and resource locks, and Activity Log export is append-only. However, the service does not itself enforce immutability or retention; the customer must configure diagnostic settings per bot, choose a protected destination, and set retention. Bots built on the SDK run customer code in App Service or containers, whose logs are a separate configuration. Nothing is collected by default beyond the Activity Log.",
+      "statement": "Azure Bot Service emits control-plane activity through Azure Activity Log and, when diagnostic settings are configured on the bot resource, can route logs to a Log Analytics workspace, storage account, or Event Hubs for central collection. Bot Service diagnostic categories cover bot request/response activity and channel-level events, and the AzureActivity category captures configuration changes such as channel additions, endpoint changes, and credential updates. Protection against modification or deletion is not inherent to the service: it depends on the chosen sink. Log Analytics workspace data can be made immutable via workspace-level retention and lock, storage accounts can use immutable blob policies and resource locks, and Event Hubs can forward to a SIEM. Retention beyond the default is a customer configuration choice. Note that conversation content and channel-specific telemetry are not fully captured by Bot Service diagnostics, so application-level logging must be built into the bot code itself.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
-          "rel": "reference",
-          "title": "Azure Activity Log"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Bot Service identifiers and resource names"
+          "title": "Azure Bot Service identifiers and diagnostic logging",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -809,27 +906,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "d144bab7-7bfe-4286-8128-e964b9bd2da2",
       "status": "partial",
-      "statement": "Azure Bot Service itself does not analyse behaviour; it emits telemetry that other services can analyse. Bot Service diagnostic settings can stream activity and bot-specific logs to a Log Analytics workspace, and the Azure Activity Log records control-plane operations on the bot resource (creation, channel configuration, key regeneration, deletion). Microsoft Defender for Cloud can raise alerts on suspicious activity in the subscription, and Microsoft Sentinel can run analytics rules over the ingested Bot Service and Entra ID sign-in data. Anomalous events worth alerting on include channel configuration changes, secret or key regeneration, unexpected direct-line or web chat endpoint traffic, spikes in failed authentication to the bot, and bot resource deletion. The gap: no Bot Service-native anomaly detection or alerting exists, so timely analysis depends entirely on the customer enabling diagnostic settings, writing or tuning analytics rules, and staffing triage. Without that, events are logged but not analysed.",
+      "statement": "Azure Bot Service itself does not analyse behaviour; it emits telemetry that other services analyse. Bot Service can send activity logs and diagnostic settings to a Log Analytics workspace, and Application Insights integration captures conversation and channel traffic, request failures, latency and exceptions. Microsoft Defender for Cloud can raise alerts for anomalous access to the bot's connected resources (Key Vault, storage, App Service hosting the bot) and for suspicious activity on the Azure subscription, but it has no bot-specific detection model. Microsoft Sentinel can run analytics rules over Bot Service and Application Insights data, including custom rules for unusual message volume, new channel enablement or direct-line secret use, but these must be authored by the customer. Entra ID Protection risk detections cover the bot's app registration and service principal sign-ins. Activity log alerts cover control-plane changes such as channel or endpoint modification. Timely analysis depends entirely on the customer building and staffing the detection pipeline.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-alerts",
           "rel": "reference",
-          "title": "Azure Activity Log"
+          "title": "Activity log alerts",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-analytics",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Bot Service analytics and Application Insights",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Bot Service identifiers and resource model"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
-          "rel": "reference",
-          "title": "Microsoft Sentinel overview"
+          "title": "Bot Service identifiers and telemetry",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -841,22 +936,19 @@
       "control-id": "ism-principle-det-04",
       "uuid": "9dbd875e-9e13-4897-8039-371f6dbfd80e",
       "status": "partial",
-      "statement": "Bot Service does not build or maintain baselines of identity, credential or remote access activity. What it does provide is the raw material: Entra ID sign-in and audit logs for the bot's app registration and managed identity, Azure Activity Log entries for management operations, and Bot Service diagnostic logs for channel and endpoint activity. Baselines for who administers the bot, which service principals and channels authenticate to it, and from where, must be established by the customer in Log Analytics or Sentinel using scheduled queries or watchlists. Entra ID Protection contributes risk baselines for the identity side. The gap is that no default baseline, anomaly threshold or behavioural profile is generated for a bot resource, and bot-specific credential use (direct line secrets, channel service principals) is not modelled as a distinct access pattern, so the customer must define what normal looks like and keep it current as channels and deployments change.",
+      "statement": "Bot Service provides no built-in baseline of identity, credential or remote access behaviour. Baselines must be assembled from adjacent sources: Entra ID sign-in logs and Entra ID Protection for the bot's app registration and managed identity, Azure Activity logs for control-plane operations on the bot resource, and Application Insights or Log Analytics queries over bot conversation traffic for message volume, user and channel patterns. Microsoft Sentinel can hold these as scheduled analytics with entity mapping and anomaly rules, and Defender for Cloud provides behavioural baselining for the underlying compute and data stores rather than for the bot service itself. Establishing and maintaining the baseline, including tuning thresholds and reviewing drift, is a customer responsibility; nothing in Bot Service documents or maintains such a baseline for you.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/log-analytics-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-analytics",
           "rel": "reference",
-          "title": "Log Analytics overview"
+          "title": "Bot Service analytics",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
           "rel": "reference",
-          "title": "Manage bot channels"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/overview-identity-protection",
-          "rel": "reference",
-          "title": "Entra ID Protection overview"
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -867,22 +959,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "dbaf91df-cb90-48b2-be48-e02aa41ef26b",
       "status": "partial",
-      "statement": "Bot Service offers no detection content of its own to evaluate or refine. Effectiveness testing therefore applies to the surrounding stack: Sentinel analytics rules covering Bot Service and Entra ID data can be exercised through scheduled rule health, incident review and, where licensed, attack simulation or purple-team exercises; Defender for Cloud recommendations and secure score give a posture view but not detection efficacy. Microsoft does publish threat intelligence and security research that feeds Defender and Sentinel content, and Sentinel supports threat intelligence connectors, but none of this is Bot Service-specific. The gap is material: there is no vendor-supplied detection catalogue, no built-in simulation for bot abuse scenarios, and no feedback loop from Bot Service into detection tuning. The customer must author the rules, measure their precision and recall against real incidents, and refresh them using sector threat intelligence on their own initiative.",
+      "statement": "Bot Service offers no detection content to evaluate or refine. Effectiveness testing therefore means exercising the customer's own Sentinel analytics, Defender for Cloud alerts and activity log alerts against simulated bot abuse, such as secret exfiltration from the bot's configuration, unauthorised channel changes or abnormal message floods, and reviewing whether alerts fired and were triaged. Microsoft Sentinel supports this through analytics rule health and incident metrics, and Defender for Cloud through alert simulation and secure score tracking. Microsoft threat intelligence is available to Sentinel as threat intelligence indicators and matching analytics, and customers can ingest sector-specific feeds, but mapping that intelligence to bot-specific detection logic is entirely customer work. There is no vendor-provided feedback loop or detection tuning service for Bot Service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/secure-score-security-controls",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
           "rel": "reference",
-          "title": "Secure score and security controls in Defender for Cloud"
+          "title": "Import threat intelligence into Microsoft Sentinel",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/monitor-analytics-rule-integrity",
           "rel": "reference",
-          "title": "Connect threat intelligence to Sentinel"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-solutions-catalog",
-          "rel": "reference",
-          "title": "Sentinel solutions and content catalog"
+          "title": "Monitor analytics rule health",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -893,17 +982,18 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "3c59c086-5d61-42d8-9273-f2a454aa032d",
       "status": "partial",
-      "statement": "Azure Bot Service stores bot configuration and channel registration data in the Azure Bot resource, which is encrypted at rest by Microsoft-managed keys by default; customer-managed keys are not offered for the Bot Service resource itself, so key custody and rotation cannot be brought under the organisation's own Key Vault or Managed HSM. In transit, the Bot Service endpoint and the Direct Line/Teams channels use TLS, and the service can be configured to require a minimum TLS version, but the bot's own application endpoint and any storage or database it uses are separate services whose encryption must be assessed and configured independently. Network isolation is limited: private endpoints and VNet integration are not available for the Azure Bot resource, so the control can only be partly satisfied by the service's own capabilities and depends on the customer's bot code and downstream services for the remainder.",
+      "statement": "Azure Bot Service stores bot configuration, channel registration secrets and conversation transcripts in Microsoft-managed storage. Data at rest is encrypted by Microsoft with AES-256 using platform-managed keys; the service does not expose a customer-managed key option for its own stores, so a customer cannot bring their own key from Key Vault or Managed HSM for the bot resource itself. Customers can and should keep channel secrets and app credentials in Key Vault and reference them, which gives CMK protection for those secrets but not for the bot's internal data. In transit, the Bot Service endpoint and the Direct Line/Teams channels negotiate TLS, and the minimum version can be raised through the channel configuration and the Azure subscription-level TLS policy. The gap is that the customer cannot select or verify the cipher suite set used on Microsoft's front end, and cannot apply CMK to the service's own data stores.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-how-to-manage-bot",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
           "rel": "reference",
-          "title": "Manage a bot in Azure Bot Service"
+          "title": "Bot Service security FAQ",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-about-bot-service",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-atrest",
           "rel": "reference",
-          "title": "About Azure Bot Service"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -914,17 +1004,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "8099566a-70cc-4ce7-ad08-6dceede485d2",
       "status": "partial",
-      "statement": "Azure Bot Service is a managed PaaS control plane plus a runtime that reaches outbound to channels (Teams, Direct Line, Web Chat, custom endpoints) and to your back-end services. The service itself offers no customer-configurable egress filtering, no NSG attachment, and no Azure Firewall insertion point on its own outbound traffic; the bot's network boundary is Microsoft-managed. What you can control is the inbound side and the back-end side: private endpoints with public network access disabled for the bot's connected resources (Key Vault, Storage, Cosmos DB, App Service/Container Apps hosting the bot code), NSGs and Azure Firewall on the virtual network or hub that hosts the bot's compute and its private endpoints, and Conditional Access on the Entra tenant for administrative and Direct Line token issuance paths. Inspection and verification of traffic between the bot and external channels is therefore only achievable where you host the bot's messaging endpoint behind your own gateway; the platform's own channel connections cannot be inspected by you.",
+      "statement": "Azure Bot Service is a managed PaaS control plane plus a runtime that reaches out to channels and to your back-end. The documented options that bear on cross-domain traffic are: network isolation of the bot resource via private endpoints and the 'public network access' setting, so the Direct Line/Teams channel endpoints are only reachable through your VNet; VNet integration or App Service environment for the bot's app; NSGs on the delegated subnet; and Azure Firewall (with TLS inspection) or an NVA as the egress path for outbound calls to channel services and back-end APIs. Conditional Access and Entra ID govern who can administer the bot and call its management plane. What is not covered natively: the channel-to-bot leg is Microsoft-operated and cannot be inspected by your firewall, and the service does not itself verify or filter payload content. Inspection and verification of that traffic depends on your own gateway or proxy design, so this is partial.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
           "rel": "reference",
-          "title": "Bot Service security FAQ"
+          "title": "Bot Service security FAQ",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/dl-network-isolation-concept",
           "rel": "reference",
-          "title": "Network isolation for bots using Direct Line"
+          "title": "Network isolation for Azure Bot Service",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -935,17 +1027,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "9800f40a-ee0e-461b-9411-8b3bad085194",
       "status": "partial",
-      "statement": "Azure Bot Service does not back itself up. The bot resource supports soft delete, which allows a deleted bot to be recovered within the retention window, and that is the only native recovery path for the bot's own configuration. Everything else depends on adjacent services: Azure Backup for any VM, file share, SQL database or blob container the bot depends on, with restore validation performed through test restores and, for larger estates, Azure Backup's restore testing capability. Configuration is best treated as code in source control so it can be redeployed. The organisation must define the backup scope, schedule and restore-test cadence itself; the platform supplies the mechanisms but no bot-specific backup policy, and there is no native way to restore a bot to a prior configuration state other than redeployment.",
+      "statement": "Bot Service has no native backup or restore feature. The bot resource is a thin control-plane object: its recoverable state is the resource definition (SKU, endpoint, channel and channel-specific settings, Direct Line and Web Chat secrets, and the Microsoft App ID linkage), which can be captured as an ARM/Bicep or Terraform template and redeployed. Azure Resource Manager also retains a deployment history that can be re-applied. Restoration validation is therefore a customer process: redeploy the template into a test resource group, re-issue Direct Line keys, and confirm channel connectivity. Azure Backup does not have a workload-aware backup for Bot Service, so there is no built-in restore test or recovery point reporting. The service supports a proven, repeatable recovery approach through infrastructure as code, but the backup cadence, storage and validation testing must be designed and evidenced by the organisation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-restore-test-extension",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/manage-resource-groups-portal",
           "rel": "reference",
-          "title": "Azure Backup restore testing"
+          "title": "Azure Resource Manager deployment history",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-deployment",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-identifiers-guide",
           "rel": "reference",
-          "title": "Azure Bot Service deployment FAQ"
+          "title": "Bot Service identifiers and keys",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -956,22 +1050,19 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "524057be-d238-407c-9633-f42dcfeee740",
       "status": "partial",
-      "statement": "Azure RBAC is the authorisation layer for the Bot Service resource itself: built-in roles such as Bot Service Contributor, Bot Service Operator and Website Contributor can be assigned at management group, subscription, resource group or individual bot resource scope, and custom role definitions can be built from the Microsoft.BotService resource provider operations to narrow actions to exactly what a team needs. Because the bot's channels, secrets and Direct Line keys are managed through these control-plane operations, least privilege on the resource is achievable. The gap is data-plane and runtime access: the bot's own application code, its backing storage, Key Vault secrets, App Service or Functions host and the messaging channels are governed by separate services with their own role assignments, so RBAC on the Bot Service resource alone does not deliver minimum access across the whole system. The control is met only when role assignments are also scoped on those dependencies and reviewed.",
+      "statement": "Azure RBAC is the authorisation plane for Bot Service resources. Access to a bot resource (Microsoft.BotService/botServices) is granted through role assignments at management group, subscription, resource group or individual resource scope, and the built-in roles are coarse: Owner, Contributor and Reader, plus Bot Service-specific roles such as Bot Service Contributor and Bot Service Reader. Least privilege is achievable in principle by assigning the narrowest built-in role at the narrowest scope, and by defining custom roles whose Actions list only the Bot Service operations a team needs (for example read and channel configuration but not delete or key regeneration). However, the service itself does not enforce or recommend a minimum; it only offers the mechanism. Deciding which operations each duty requires, keeping custom role definitions current as the resource provider adds operations, and periodically reviewing assignments are customer responsibilities. Note also that the bot's messaging endpoint, channel secrets and app registration credentials are separate objects with their own access paths, so RBAC on the bot resource alone does not bound all access to the bot's data and configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-role-based-access-control",
           "rel": "reference",
-          "title": "RBAC for Azure Bot Service"
+          "title": "Azure Bot Service role-based access control",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
-          "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -982,16 +1073,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "3d98d079-b6b1-42a6-b831-564999bed1f8",
       "status": "partial",
-      "statement": "Azure Bot Service is a multi-tenant PaaS control plane: the bot's messaging endpoint is a public HTTPS URL that the Azure Bot Service channels call, and the bot resource itself has no virtual network integration, no private endpoint and no public network access toggle. Segmentation therefore has to be built around the bot rather than inside it. The bot's application (App Service, AKS, Container Apps or a VM) can be placed in a delegated subnet with a private endpoint, and the bot resource can be configured with a private endpoint for the Direct Line/Teams channel via Private Link, but the standard channels (Teams, web chat, Slack) still reach the bot through Microsoft's public infrastructure. NSGs, Azure Firewall and route tables can zone the compute and restrict egress, and the bot's messaging endpoint can be fronted by Application Gateway or Front Door with WAF. The residual gap is that inbound channel traffic cannot be wholly denied at the bot resource.",
+      "statement": "Azure Bot Service is a PaaS control-plane service: the bot's messaging endpoint is an HTTPS URL that the Azure Bot Service channels call, and the bot application itself runs in a separate compute service (App Service, AKS, Container Apps, Functions or a VM). Bot Service itself exposes no VNet injection, no private endpoint and no public-network-access toggle on the bot resource, so inbound access to the bot resource cannot be restricted by network controls; the only inbound control is authentication of channel traffic via the MicrosoftAppId/MicrosoftAppPassword (or managed identity) and the channel's own signing. Segmentation must therefore be applied to the hosting compute: App Service private endpoints plus access restrictions, AKS private clusters with internal ingress, or Container Apps with an internal-only environment, with NSGs on the delegated subnet and Azure Firewall for egress. Direct Line and the Direct Line App Service Extension can be hosted inside a VNet for private connectivity. Treat the bot resource as a control-plane object and zone the compute and data tiers.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-availability",
+          "rel": "reference",
+          "title": "Azure Bot Service FAQ - availability and networking",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/dl-network-isolation-concept",
           "rel": "reference",
-          "title": "Network isolation for Azure Bot Service"
+          "title": "Network isolation in Direct Line App Service Extension",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1001,7 +1095,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Bot Service is a PaaS bot-hosting and channel-registration service. From an Australian cloud-security perspective the applicable controls are: ACSC ISM (InfoSec Manual) chapters on cryptographic fundamentals, data transfers, system hardening, event logging, access control and outsourced/cloud services; the Privacy Act 1988 / Australian Privacy Principles (OAIC) for personal information processed in bot conversations; the Notifiable Data Breaches scheme; and, where relevant, sector rules such as APRA CPS 234 (prudential), ASD Essential Eight (mitigation strategies) and PSPF/ISM for government. Bot Service itself supports TLS in transit, Entra ID auth, Azure Monitor/App Insights logging and CMK via the underlying storage/App Service, but it does not itself provide data residency guarantees, content moderation of user input, or ISM-assessed cryptographic modules — those must be designed and evidenced by the deploying organisation.",
+      "summary": "Azure Bot Service is a PaaS bot-hosting and channel-registration service. From an Australian cloud-security perspective the controls that bite are: ISM (ACSC) governance, cryptographic, logging, boundary-protection and data-location controls; Privacy Act 1988 APP 8/11 (OAIC) for personal information flowing through bot conversations and third-party channels; and sector overlays such as APRA CPS 234, ASD/ACSC Essential Eight for the hosting subscription, and the Security of Critical Infrastructure Act where the bot supports a critical function. Bot Service itself provides limited native controls — no built-in content moderation, no native data-residency guarantee beyond the chosen region, and channel connectors (Teams, Web Chat, third-party channels) introduce data flows outside the assessed boundary. Controls must be met through the surrounding platform (Key Vault, Log Analytics, Front Door/WAF, Private Link, Entra ID) rather than the bot resource alone.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1009,24 +1103,24 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-security-guidelines",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-security",
           "rel": "reference",
-          "title": "Azure Bot Service security guidelines"
+          "title": "Azure Bot Service security FAQ"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
+          "rel": "reference",
+          "title": "Bot Service channels"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
           "rel": "reference",
-          "title": "Australian Privacy Principles (OAIC)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-compliance",
-          "rel": "reference",
-          "title": "Azure Bot Service compliance offerings"
+          "title": "OAIC Australian Privacy Principles"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Bot Service is a managed hosting and channel-registration platform for conversational bots. You register a bot resource, which creates a Microsoft Entra ID app registration and a messaging endpoint, then connect it to channels (Teams, web chat, Direct Line, Slack, telephony) through the Azure Bot Service relay. Key features: multi-channel connectivity, Direct Line and Direct Line Speech, the Bot Framework SDK/Composer, language understanding via CLU/LUIS, QnA Maker, and integration with Azure AI services. It is commonly paired with App Service or Azure Functions for compute, Key Vault for secrets, Application Insights for telemetry, Storage for bot state, and Azure AI Language/OpenAI for cognition. Security rests on Entra ID app credentials, managed identities, private endpoints and network isolation, Direct Line enhanced authentication with user-assigned identities, and WAF/API Management in front of the messaging endpoint. Note that the Bot Service relay itself is a shared Microsoft-operated front door, so some ISM controls (for example, full customer control of the inbound path and TLS termination) depend on the channel and hosting choices rather than the bot resource alone.",
+      "summary": "Azure Bot Service is a managed hosting and channel-registration platform for conversational bots. You register a bot resource, which creates a Microsoft Entra ID app registration and a messaging endpoint, then connect it to channels (Teams, web chat, Direct Line, Slack, telephony) through the Azure Bot Service relay. Key features: multi-channel connectivity, Direct Line and Direct Line Speech, the Bot Framework SDK/Composer, Azure AI Language and QnA Maker integration, and optional regional/data-residency deployment. It is usually paired with App Service or AKS for the bot's compute, Key Vault for secrets, Application Insights for telemetry, Azure AI services for language understanding, and API Management or a WAF for the public endpoint. Security relies on Entra ID authentication of the bot, secret/certificate rotation, private endpoints and network isolation for the backing app, Direct Line enhanced authentication with per-user tokens, and monitoring of channel traffic.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/",
@@ -1047,21 +1141,21 @@
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-builder-authentication",
           "rel": "reference",
           "title": "Bot authentication"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/rest-api/bot-framework-rest-direct-line-3-0-authentication",
-          "rel": "reference",
-          "title": "Direct Line authentication"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Bot Service is covered by the Azure Service Level Agreement, which commits to a monthly uptime percentage for the service (the standard Azure SLA offers a service credit if availability falls below the stated threshold). That SLA addresses availability of the control plane and messaging endpoint only. It does not provide any disaster recovery guarantee, does not state a recovery time objective or recovery point objective, and does not cover bot logic you host yourself (for example App Service, Functions, or AKS backing the bot), nor downstream dependencies such as the channels, Azure AI services, or storage. For ISM purposes, treat the SLA as an availability commitment only: RTO and RPO must be derived from your own architecture, multi-region design, and backup arrangements, and documented in your business continuity and disaster recovery plans rather than inferred from the SLA.",
+      "summary": "Azure Bot Service is covered by the Microsoft Azure Service Level Agreement, which commits to a monthly availability percentage for the bot runtime (the \"Bot Service\" component) and a separate commitment for the channels/direct-line connectivity. The SLA is an availability guarantee with service credits, not a recovery guarantee: it says nothing about RTO or RPO, and Microsoft does not publish RTO/RPO figures for Bot Service. Disaster recovery is therefore a customer design responsibility — you must decide on multi-region deployment, state store replication (e.g. Cosmos DB or Storage with geo-redundancy), and channel re-registration. Treat the SLA as one input to availability, and derive RTO/RPO from your own architecture and tested failover, not from the SLA.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
           "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://azure.microsoft.com/support/legal/sla/",
+          "rel": "reference",
+          "title": "Azure Service Level Agreements"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-availability",
@@ -1076,12 +1170,22 @@
       ]
     },
     "cost_control": {
-      "summary": "Azure Bot Service itself has no compute to deallocate: the bot resource is a metadata/registration object (bot type, endpoint, channel registrations, Direct Line keys) and is free. Cost sits in the backing compute and channels. Options: (1) delete the bot resource and its channels — removes all cost but destroys registration, keys and channel config; (2) stop or delete the backing App Service / Container App / Functions plan — App Service can be stopped (compute billing stops, storage and IP reservations continue) or scaled down to a lower tier; Functions Consumption and Container Apps scale to zero automatically; (3) remove premium channels (Direct Line Speech, Teams, SMS via Twilio) and disable Direct Line site keys; (4) use Azure Cost Management budgets and alerts. Security implications: stopping compute leaves the bot registration and Direct Line secrets live, so an attacker can still obtain tokens and the endpoint fails open to errors; deleting the resource removes that exposure but loses audit history. Scaling down may drop private endpoints, WAF, managed identity support or diagnostic settings. Deleting Direct Line keys and channel registrations reduces credential sprawl. Cost data and budgets should be restricted by RBAC.",
+      "summary": "Azure Bot Service itself has no compute to deallocate: the bot resource is a metadata/registration object (channels, endpoint, credentials) and is free, so deleting it saves nothing directly. Cost sits in the backing compute (App Service, AKS, Functions, containers), the Azure AI services the bot calls, and channel fees. Options: delete the bot resource when unused (removes the MicrosoftAppId registration and channel config — irreversible, so export config first); stop or scale down the backing App Service plan (stopped web apps still bill on the plan, so scale the plan down or delete it); scale AKS node pools to zero; use Functions consumption or App Service autoscale; set budgets and cost alerts; use Direct Line/Web Chat rather than premium channels. Security implications: deleting the bot invalidates the app secret and breaks channel trust; scaling to zero removes the endpoint, so channel registrations fail and may need revalidation; autoscale and stop/start need tightly scoped RBAC and should be audited; secrets must be rotated after any teardown, and cost data in budgets should not leak tenant detail.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-usage",
           "rel": "reference",
-          "title": "Azure Bot Service FAQ - usage and billing"
+          "title": "Azure Bot Service FAQ"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
+          "rel": "reference",
+          "title": "Connect a bot to channels"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "rel": "reference",
+          "title": "Create and manage budgets"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/app-service/manage-scale-up",
@@ -1089,14 +1193,14 @@
           "title": "Scale up an app in Azure App Service"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "href": "https://learn.microsoft.com/en-us/azure/aks/scale-cluster",
           "rel": "reference",
-          "title": "Create and manage budgets"
+          "title": "Scale an AKS cluster"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Bot Service is largely a control-plane and channel-connectivity layer; the bot's own compute (App Service, Functions, AKS, containers) does the work, so most throughput tuning happens there. Options: choose the right hosting plan and scale out/up (autoscale, premium plans, or AKS with HPA); use the Direct Line and Direct Line Speech channels with regional/global endpoints and keep the bot in the same region as the channel to cut latency; enable App Service/Front Door caching and connection reuse; use premium channels and the Bot Framework SDK's adaptive dialogs with state in Cosmos DB or Redis for low-latency state; and use the Azure Bot resource's streaming endpoint for lower-latency, higher-throughput voice/Direct Line traffic. Security implications: autoscale and multi-region increase the attack surface and key/secret sprawl, so use managed identities and Key Vault; Direct Line secrets must be rotated and ideally replaced with token-based auth; streaming endpoints need TLS and network restrictions; caching and state stores must be encrypted and access-controlled; and scaling out does not itself satisfy ISM availability or monitoring controls — logging, WAF, and DDoS protection must be configured separately.",
+      "summary": "Azure Bot Service is largely a control-plane and channel-connectivity layer; the bot's own compute (App Service, Functions, AKS, containers) does the work, so most throughput tuning happens there. Options: choose the right hosting plan and scale out/up (autoscale, premium plans, or AKS with HPA); use the Direct Line and Direct Line Speech channels with regional/global endpoints and keep the bot in the same region as the channel to cut latency; enable App Service/Front Door caching and connection reuse; use premium channels and the Bot Framework SDK's adaptive dialogs with state in Cosmos DB or Redis for low-latency state; and use the Azure Bot resource's streaming endpoint for lower-latency, higher-throughput voice/Direct Line traffic. Security implications: autoscale and multi-region increase the attack surface and key/secret sprawl, so use managed identities and Key Vault; Direct Line secrets must be rotated and ideally exchanged for tokens; streaming endpoints need TLS and network restrictions; caching and state stores must be encrypted and access-controlled; and scaling out does not itself satisfy ISM availability or monitoring controls — logging, WAF, and DDoS protection must be configured separately.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-resources-faq-availability",
@@ -1111,12 +1215,12 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-manage-channels",
           "rel": "reference",
-          "title": "Configure channels"
+          "title": "Connect a bot to channels"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-how-to-connect-to-azure-bot-service",
+          "href": "https://learn.microsoft.com/en-us/azure/bot-service/bot-service-howto-app-insights",
           "rel": "reference",
-          "title": "Connect a bot to Azure Bot Service"
+          "title": "Bot telemetry with Application Insights"
         }
       ]
     }

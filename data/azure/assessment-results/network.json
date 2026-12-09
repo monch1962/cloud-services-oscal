@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T22:36:04Z",
+    "generated": "2026-12-09T13:22:24Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -23,17 +23,19 @@
       "control-id": "ism-0263",
       "uuid": "abb4e2cd-5cf4-47ed-b040-44a3a6f28b96",
       "status": "partial",
-      "statement": "Azure Firewall Premium supports outbound and inbound TLS inspection: it presents a certificate to the client, decrypts the session, applies IDPS and application rules, then re-encrypts to the destination. It requires the Premium SKU, a customer-supplied CA certificate in Key Vault, the intermediate certificate installed on the firewall, and a policy setting that enables TLS inspection with per-rule bypass lists for destinations that must not be broken open. Two gaps matter. First, inspection only covers traffic that actually traverses the firewall, so spoke route tables, peering and service tags must force egress through it; traffic to private endpoints inside the VNet, or over ExpressRoute with peering configured to bypass the firewall, is not inspected. Second, certificate pinning, mutual TLS and non-HTTP TLS protocols will fail or be bypassed, and Azure Firewall does not decrypt traffic it cannot proxy. The control is therefore supported by a documented capability but not satisfied by the service alone.",
+      "statement": "Azure Firewall Premium supports outbound and east-west TLS inspection: you enable TLS inspection on the policy, provide a certificate in Key Vault, and the firewall presents a generated certificate to internal clients while validating the server certificate against a trusted CA set. This decrypts and inspects traffic that is routed through the firewall. It does not cover everything: inbound inspection requires the firewall to be the entry point, traffic that does not traverse the firewall subnet is never decrypted, and clients that pin certificates or do not trust the firewall CA will fail rather than be inspected. Traffic to destinations excluded from inspection, and non-TLS protocols, are also outside it. So the capability exists and is documented, but satisfying the control depends on routing all relevant gateway traffic through the firewall and on certificate trust being deployed to clients.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features#tls-inspection",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium TLS inspection",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
           "rel": "reference",
-          "title": "TLS inspection configuration"
+          "title": "Tutorial: Inspect traffic with Azure Firewall",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -44,17 +46,19 @@
       "control-id": "ism-0348",
       "uuid": "113da80d-1dba-4209-845e-cf38936d790f",
       "status": "partial",
-      "statement": "Azure Network is a family of networking services (virtual networks, NSGs, Azure Firewall, VPN/ExpressRoute gateways, Load Balancer, Private Endpoint, DDoS Protection) rather than a data store, so there is no media to sanitise in the sense of disks or tapes. What the platform does expose is control-plane deletion of network resources, and that can be recorded: Azure Activity Log captures delete operations on network resources and can be routed to a Log Analytics workspace, a storage account or an event hub via a diagnostic setting on the subscription, with retention set on the workspace. Resource-level diagnostic logs (for example Azure Firewall, NSG flow logs, VPN gateway logs) record traffic and configuration events but not the destruction of stored data. Soft delete, purge protection and immutability policies are not features of Azure Network resources; they belong to Storage, Key Vault and Backup. So the logging half of a disposal mechanism can be built natively, but the sanitisation procedure itself is a customer process that Azure Network does not implement.",
+      "statement": "Azure Network is a family of networking services (virtual networks, NSGs, Azure Firewall, Load Balancer, VPN/ExpressRoute gateways, Private Endpoints, DDoS Protection) rather than a data store, so there is no media to sanitise in the sense of disks or tapes. What the platform does offer is control-plane deletion logging: every resource delete is an ARM operation recorded in the Azure Activity Log, which can be routed to a Log Analytics workspace, storage account or event hub via a diagnostic setting on the subscription, and resource-level diagnostic settings on Azure Firewall, NSGs, Bastion and gateways can capture flow and policy logs. Retention is set on the workspace or storage account. This gives an auditable record of when a network object was removed, but it does not by itself constitute a documented sanitisation process or procedure, and it does not evidence sanitisation of the underlying host media, which remains a Microsoft responsibility. The organisation must write the procedure and define retention and review.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -65,22 +69,31 @@
       "control-id": "ism-0400",
       "uuid": "aaa96687-bee3-4af7-8e12-42e07c9af077",
       "status": "partial",
-      "statement": "Azure Network is a set of networking primitives (virtual networks, subnets, NSGs, Azure Firewall, private endpoints, peering, route tables) rather than a platform that segregates environments by itself. Isolation is achieved by how the customer arranges those primitives: separate subscriptions per environment gives the strongest boundary, since subscription is the primary Azure management, quota, policy and identity boundary; management groups add policy and RBAC inheritance above subscriptions but do not themselves separate network traffic; resource groups only group resources and provide RBAC scoping, not a network boundary; separate virtual networks per environment prevent default connectivity because VNets are isolated unless explicitly peered. Limits: peering, VPN/ExpressRoute gateways, hub-and-spoke topologies and shared private DNS zones can all re-create paths between environments, and NSGs are stateful allow/deny filters that do not provide identity-based segmentation. Nothing in the network layer prevents a workload in one environment from being given credentials or configuration pointing at another; that must be enforced by policy and identity design. The service supports segregation; it does not guarantee it.",
+      "statement": "Azure Network is a family of networking primitives (virtual networks, subnets, NSGs, Azure Firewall, private endpoints, peering, VPN/ExpressRoute gateways) rather than a single deployable service, so environment segregation is achieved by how those primitives are arranged. The strongest documented boundary is the subscription: virtual networks, route tables, firewalls and private DNS zones are scoped to a subscription, and cross-subscription traffic requires explicit peering or gateway transit, so separate subscriptions per environment give a real administrative and quota boundary. Management groups and resource groups add policy and RBAC scoping but are not network boundaries on their own — a resource group does not stop traffic, and management group policy inheritance can be overridden by exclusions. Within one subscription, separate virtual networks with no peering, or subnets with NSGs and deny-by-default rules, isolate traffic, but a shared address space, shared firewall, shared DNS or a hub-spoke topology with permissive peering can reintroduce a path between environments. Nothing in the network layer prevents data commingling in storage or databases; that needs separate data-plane resources.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions",
           "rel": "reference",
-          "title": "Subscription design and considerations"
+          "title": "Subscription design and environment segregation",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
           "rel": "reference",
-          "title": "Azure management groups overview"
+          "title": "Azure management groups overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview",
+          "rel": "reference",
+          "title": "Virtual network peering",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview",
           "rel": "reference",
-          "title": "Azure virtual network overview (isolation and connectivity)"
+          "title": "Azure Virtual Network overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -91,20 +104,19 @@
       "control-id": "ism-0430",
       "uuid": "c4284394-24d2-4142-9665-ca5458ee0486",
       "status": "partial",
-      "statement": "Azure Network is a platform capability rather than a resource with its own access list, so there is no single switch that removes a person's access to it. What can be done is to remove the person's standing rights over the network resources: delete or disable their Entra ID account, remove their role assignments on the virtual networks, subnets, network security groups, firewalls, private endpoints and DNS zones, and remove their access to the management plane. Azure Policy can deny new role assignments or restrict which principals may hold network roles, but policy evaluates at deployment time and does not itself revoke an existing assignment. Deleting a shared key or SAS token is not a per-user action and does not remove a person's ability to re-read keys if they still hold a role that permits it. The same-day requirement therefore depends on the organisation's joiner-mover-leaver process driving Entra ID and role assignment changes; the platform provides the mechanisms but does not enforce the timing.",
+      "statement": "Azure Network is a family of platform services (VNets, NSGs, Azure Firewall, Private Endpoints, Load Balancer, DNS, DDoS Protection) rather than a single resource with one access switch, so there is no single 'disable access' control. What can be done: NSG and Azure Firewall deny rules can be applied to cut traffic paths, and Azure Policy in Deny or DeployIfNotExists mode can block new or changed network resources. Public network access can be turned off on services that expose it (for example storage, Key Vault, SQL and App Service endpoints reached over the network), but the VNet, NSG and firewall resources themselves have no public-network-access toggle. Deleting or rotating keys and SAS tokens is not a network control and does not remove a user's access to the network. Removing a user's legitimate access is done through Azure RBAC role assignments and Entra ID group membership, which is outside this service. Re-enablement is quick because NSG and policy changes are reversible, but policy Deny assignments can block remediation work and must be scoped carefully.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effect-deny",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-remove",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-policy/policy-effects",
           "rel": "reference",
-          "title": "Remove Azure role assignments"
+          "title": "Azure Policy effects",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Azure network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -115,22 +127,25 @@
       "control-id": "ism-0445",
       "uuid": "511711ae-4642-4564-bb7f-1c65529d265c",
       "status": "partial",
-      "statement": "Azure Network is a set of resource types (virtual networks, subnets, NSGs, route tables, private endpoints, Azure Firewall, Bastion, DDoS Protection, and so on) governed by Azure RBAC, not a service with its own identity store. The built-in roles that apply are Owner, Contributor, Reader, Network Contributor, and narrower roles such as Private DNS Zone Contributor, DNS Zone Contributor, Traffic Manager Contributor, CDN Endpoint Contributor, and the classic network roles. Owner grants full control including role assignment; Contributor grants full management of network resources but cannot grant access; Reader is view-only; Network Contributor manages networks and related resources but cannot grant access. RBAC does not itself create or enforce a dedicated privileged account. What it supports is the separation that makes such an account meaningful: a distinct privileged identity can be given Network Contributor or Contributor at a defined scope while day-to-day identities hold Reader, and Privileged Identity Management can make the assignment eligible and time-bound. The creation, naming, and exclusive-use discipline for the privileged account remains a customer identity-governance process, so this is only partly supported by the service.",
+      "statement": "Azure Network is a platform capability rather than a discrete resource with its own role set: the roles that govern it are the subscription-scoped built-ins (Owner, Contributor, Reader) plus service-specific roles such as Network Contributor, Classic Network Contributor, Network Reader, DNS Zone Contributor, Private DNS Zone Contributor, Traffic Manager Contributor, CDN Endpoint Contributor and CDN Profile Contributor. Azure RBAC and Microsoft Entra ID can support dedicated privileged identities: you can create separate admin accounts, exclude them from routine use, and enforce separation through Conditional Access, PIM eligibility and time-bound activation. However, nothing in the network service itself forces a human to hold a distinct privileged account, and the built-in roles are assignable to any account type. The control is therefore met only through Entra ID governance configuration and customer process, not by the network service's own capabilities.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/networking",
           "rel": "reference",
-          "title": "Azure built-in roles for Networking"
+          "title": "Azure built-in roles for Networking",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -140,23 +155,20 @@
     {
       "control-id": "ism-1030",
       "uuid": "4be1720d-f555-4cda-be82-35ea2a3c30e8",
-      "status": "partial",
-      "statement": "Azure Firewall Premium includes an intrusion detection and prevention system that inspects traffic flowing through the firewall, with signature-based rules, alert-only and alert-and-deny modes, and TLS inspection to see inside encrypted flows. It logs and alerts on traffic matching its signatures, and Azure Firewall logs can be sent to Log Analytics, storage or an event hub. However, the ISM control describes a NIDS/NIPS placed immediately inside the outermost firewall and reporting traffic that breaches the firewall ruleset. Azure Firewall's IDPS is integrated into the firewall itself rather than deployed as a separate sensor behind it, and it reports on signature matches rather than on traffic contravening the customer's own NSG or firewall rule set. Azure Network Security Groups and Azure Virtual Network Manager security admin rules log allowed and denied flows, which gives visibility of rule breaches, but they are not an IDS. A customer wanting a distinct in-line sensor inside the perimeter would need a marketplace NVA or a partner NIDS/NIPS, which Microsoft does not provide natively.",
+      "status": "not-supported",
+      "statement": "Azure Network does not provide a network intrusion detection or prevention system positioned immediately inside the outermost firewall for a gateway, and no Azure-native option is documented as meeting that placement and function. Azure Firewall is itself the outermost firewall in most designs, so an IDPS inside it would have to be a separate appliance or a third-party NVA in a peered or chained subnet, deployed and licensed by the customer. Azure Firewall Premium does include a signature-based intrusion detection and prevention capability that inspects traffic traversing the firewall and can alert or block, and it writes those events to its diagnostic logs, but that is inspection at the firewall rather than a sensor immediately inside it, and it is a Premium-tier feature. Network security group flow logs and Network Watcher traffic analytics record permitted and denied flows and can surface rule violations retrospectively, which is detection after the fact rather than inline prevention. Treating any of these as satisfying the control would overstate what the platform does.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/idps-protection-overview",
-          "rel": "reference",
-          "title": "Azure Firewall IDPS"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium features",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-manager-concepts",
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics",
           "rel": "reference",
-          "title": "Azure Virtual Network Manager security admin rules"
+          "title": "Traffic analytics with NSG flow logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -167,17 +179,13 @@
       "control-id": "ism-1139",
       "uuid": "320a2502-d096-44fd-9479-9222aa4dfc18",
       "status": "partial",
-      "statement": "The virtual network itself does not terminate TLS, so there is no single TLS version setting on Azure Network. Where the service does expose TLS endpoints, such as Azure Bastion, VPN Gateway control paths and the public endpoints of PaaS services reached through private endpoints, the minimum version is set on the individual resource or on the target service, not on the network. Azure Bastion and Application Gateway allow a minimum TLS version to be selected, and Application Gateway additionally offers a predefined policy that restricts connections to TLS 1.2 and above. Private endpoints remove public exposure but do not themselves constrain the TLS version of the service behind them. Achieving a latest-version-only posture requires per-resource configuration and ongoing verification across every endpoint in the topology.",
+      "statement": "Azure Network does not terminate TLS for customer traffic, so it has no TLS version setting of its own; the version used on any connection is chosen by the client and server at each end. Microsoft documents that its own service endpoints accept TLS 1.2 as a minimum and that TLS 1.3 is available on many platform front ends, but the network layer neither enforces nor reports the negotiated version for traffic traversing it. Azure Front Door and Application Gateway, which are separate services, do expose a minimum TLS version setting, and Azure Policy can audit platform services that permit older versions. For traffic between virtual machines or to private endpoints, enforcing a floor depends on the operating system and application configuration on the endpoints, which is outside this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-ssl-policy-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
           "rel": "reference",
-          "title": "Application Gateway TLS policy overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
-          "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -188,22 +196,25 @@
       "control-id": "ism-1175",
       "uuid": "086abcf5-ecc5-40f6-a57a-c0c34bbf080d",
       "status": "partial",
-      "statement": "Azure can enforce this at the network layer but not at the identity layer. Egress control is achievable: Azure Firewall with default-deny outbound rules, FQDN allow-lists, and TLS inspection can block internet, email and web access from the subnets where privileged sessions run; user-defined routes can force all egress through the firewall; and network security groups can deny outbound to internet service tags. Private endpoints remove the need for public egress to Azure services. The limitation is that these controls act on the network path, not on the account. A privileged user working from an unmanaged device, or from a subnet not covered by the egress policy, is unaffected. Preventing a privileged identity from using internet, email or web services requires Conditional Access and identity protection policies in Microsoft Entra ID, plus device compliance and dedicated privileged access workstations. Azure Network contributes the egress enforcement point; the identity-side restriction is a separate service.",
+      "statement": "Azure can enforce this at the network layer but not at the identity layer. For privileged accounts used to administer Azure resources, the control is largely met by design: Entra ID accounts have no inherent internet access, and administrative access to the portal and APIs is a separate, logged path that can be constrained with conditional access, PIM and named locations. For privileged accounts that log on to virtual machines, egress restriction is achieved with network security groups denying outbound internet, Azure Firewall rules that allow only approved destinations, and forced tunnelling of subnet traffic to an on-premises or inspection point. Azure Bastion keeps administrative sessions off the public internet. The gap is that Azure cannot stop a privileged user from browsing from their own workstation, and it cannot distinguish privileged from unprivileged traffic inside a VM session; the exclusion for accounts authorised to reach online services must be defined and maintained by the customer, and enforcement depends on egress rules being complete.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/rule-processing",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/forced-tunneling",
           "rel": "reference",
-          "title": "Azure Firewall rule processing logic"
+          "title": "Azure Firewall forced tunnelling",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Virtual network traffic routing and user-defined routes"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Microsoft Entra Conditional Access overview"
+          "title": "Microsoft Entra Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -214,12 +225,13 @@
       "control-id": "ism-1263",
       "uuid": "8ba12c2f-87e3-44b5-a68c-6c9a748998ab",
       "status": "not-applicable",
-      "statement": "This control concerns unique privileged accounts for administering individual server applications. Azure Network is a platform networking capability: virtual networks, subnets, NSGs, route tables, firewalls, and private endpoints are control-plane resources, not server applications with their own administrative accounts. There is no per-application administrative identity inside the service to make unique. The closest relevant construct is scoping RBAC assignments to individual network resources so that an administrator of one virtual network or firewall does not inherit rights over others, which is a resource-scoping practice rather than a per-application account. Because the subject matter of the control does not exist in this service, it is not applicable here; it would be assessed against the server applications themselves.",
+      "statement": "This control concerns unique privileged accounts for administering individual server applications. Azure Network is a set of platform networking constructs (virtual networks, subnets, NSGs, route tables, load balancers, private endpoints, DNS zones) administered through the Azure control plane; it hosts no server applications of its own and has no per-application administrative account model. Administrative access is expressed as Azure RBAC role assignments to Entra ID identities, optionally narrowed by resource scope or by conditions in role-assignable conditions, but that is a control-plane authorisation mechanism, not an application-level privileged account. There is no server application here for which a unique privileged account could be created, so the control's subject matter does not exist in this service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
           "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "What is Azure role-based access control?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -230,17 +242,13 @@
       "control-id": "ism-1369",
       "uuid": "68e53a43-1097-4ad0-b2e7-8ca1c7204b3e",
       "status": "partial",
-      "statement": "Cipher suite selection is not a property of the virtual network. It is exposed on the TLS-terminating resources you place in it: Application Gateway supports named predefined policies and custom policies in which you list the permitted cipher suites, and the predefined policies are ordered to prefer AES-GCM suites. Azure Bastion and the platform front ends for PaaS services present their own suite sets, which are documented but not customer-selectable in the same granular way. For traffic that traverses VPN Gateway or ExpressRoute, the cipher question becomes the IPsec or MACsec suite, which is configured on the gateway connection rather than on the network. There is no network-level control that forces AES-GCM across all flows, so this is only achievable resource by resource.",
+      "statement": "Cipher suite selection is a property of the TLS endpoint, not of the virtual network, so Azure Network cannot be said to use AES-GCM for connections it merely forwards. Microsoft documents that its TLS front ends prefer AES-GCM suites and that TLS 1.3, where offered, uses AES-GCM exclusively. For traffic inside a virtual network, the suite is negotiated by the guest operating system and application, and the customer controls it through OS cipher suite ordering or application settings. Azure Network provides no mechanism to inspect or constrain the cipher suite of traffic crossing it; that would require a terminating proxy such as Application Gateway or a third-party appliance, which is a different service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-ssl-policy-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
           "rel": "reference",
-          "title": "Application Gateway TLS policy and cipher suites"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices",
-          "rel": "reference",
-          "title": "VPN Gateway IPsec parameters"
+          "title": "Azure encryption overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -251,22 +259,25 @@
       "control-id": "ism-1385",
       "uuid": "03d31904-c6f9-4f42-865c-529135337c3a",
       "status": "partial",
-      "statement": "Azure Bastion gives administrative access to virtual machines over TLS through the Azure portal or a native client, without exposing RDP or SSH ports on the VM or requiring a public IP address, and without a site-to-site VPN or ExpressRoute. It is deployed into a dedicated subnet named AzureBastionSubnet, which the platform requires and which can be isolated with network security groups and route tables. For management of Azure resources themselves, private endpoints on the control plane, just-in-time VM access in Microsoft Defender for Cloud, and privileged identity management restrict standing administrative exposure. The gap is that Bastion secures the access path, not the separation of administrative networks: the organisation must still place Bastion and management tooling in their own zone, restrict who can reach the portal or Bastion, and keep administrative traffic off general-purpose subnets. Bastion also does not cover non-Azure administrative infrastructure.",
+      "statement": "Azure Bastion is the native mechanism for separating administrative access from the general network and the internet: it provides browser or native-client RDP and SSH to virtual machines over a private address inside the virtual network, so management ports 3389 and 22 need not be exposed to the internet or to user subnets. Bastion is deployed into a dedicated subnet named AzureBastionSubnet, and the standard SKU supports IP-based restrictions, private-only deployment (no public IP, reached via private endpoint or peering), and session recording to a storage account. Combined with just-in-time VM access in Microsoft Defender for Cloud and NSG rules that deny management ports from the internet, this removes the common exposure path. The gap is that segregation is not automatic: the customer must place Bastion in its own subnet, restrict who can reach it through Entra ID roles and conditional access, and ensure no other management paths (public IPs, VPN, serial console) bypass it. Azure does not enforce that the administrative plane is isolated from the wider network.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-faq",
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-connect-vm-rdp-windows",
           "rel": "reference",
-          "title": "Azure Bastion FAQ (AzureBastionSubnet requirements)"
+          "title": "Connect to a Windows VM using RDP through Bastion",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
           "rel": "reference",
-          "title": "Just-in-time VM access"
+          "title": "Just-in-time VM access",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -277,22 +288,25 @@
       "control-id": "ism-1416",
       "uuid": "0b407ee1-b34d-4eaf-b7b9-2fef492e6c30",
       "status": "partial",
-      "statement": "Azure does not install or manage a host-based software firewall on virtual machines. What it offers is network-level filtering: network security groups on subnets and NICs, Azure Firewall for centralised policy, and Azure Firewall Manager for policy inheritance. These restrict connections by address, port and protocol, and Azure Firewall adds FQDN-based egress rules, which approximates an approved application and service list for outbound traffic. However, the control names a software firewall on the workstation or server itself, filtering per application. That is a guest-OS responsibility: the customer must deploy and manage Windows Defender Firewall with Advanced Security, or a third-party host firewall, inside each VM, ideally through Azure Policy guest configuration or an extension so the configuration is enforced and reported. NSGs alone do not satisfy this control because they do not see which application is making a connection.",
+      "statement": "Azure does not install or manage a host firewall on virtual machines; the guest operating system firewall (Windows Defender Firewall or a Linux firewall) is the software firewall, and it is the customer's to configure, typically through Azure Policy guest configuration, Desired State Configuration, or an endpoint management tool. What Azure does natively is the network-layer equivalent: network security groups filter traffic per subnet and per NIC with allow and deny rules in both directions, and Azure Firewall provides centralised filtering with application and FQDN rules. These restrict connections to an approved set of services at the network level but do not constrain which applications on the host may open connections. For workstations, Azure has no role at all unless they are Entra-joined and managed by Intune, where firewall policy can be pushed. So the control is partly supported: NSGs and Azure Firewall give the approved-destination filtering, but the on-host software firewall must be deployed and maintained by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/fqdn-filtering-network-rules",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
           "rel": "reference",
-          "title": "Azure Firewall FQDN filtering in network rules"
+          "title": "What is Azure Firewall?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/governance/machine-configuration/overview",
           "rel": "reference",
-          "title": "Azure Machine Configuration (guest configuration)"
+          "title": "Azure Machine Configuration overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -303,22 +317,31 @@
       "control-id": "ism-1431",
       "uuid": "cac4ecd1-9fb4-4bb1-b8d8-81ab43cbc710",
       "status": "partial",
-      "statement": "Azure supplies the technical building blocks for a denial-of-service discussion but not the discussion itself. Azure DDoS Protection (Network Protection) gives per-VNet attack telemetry, mitigation reports, attack analytics and metric alerts, and Azure Front Door absorbs and filters volumetric and application-layer floods at the edge. Cost exposure is partly documented: DDoS Network Protection is a fixed monthly plan with protected public IPs, while bandwidth and scale-out charges during an attack are governed by the customer's agreement and are not capped by the platform. Azure Monitor alerts and Service Health notifications provide availability monitoring and thresholds, but the thresholds, the criteria for disabling online services, the pre-approved response actions and any upstream-provider traffic-blocking arrangements are commercial and procedural matters the organisation must agree with Microsoft and its ISP. Front Door and DDoS Protection do not by themselves constitute an agreed arrangement with upstream providers.",
+      "statement": "Azure Network is a set of platform constructs (VNets, subnets, NSGs, Azure Firewall, Private Link, load balancing) rather than a single data-processing service, so the DoS discussion splits across several provider offerings. Azure DDoS Protection (Network Protection) documents attack-mitigation capacity, adaptive tuning, attack telemetry and alerting, and rapid-response support during an active attack; Azure Front Door documents edge absorption capacity, WAF rate limiting and caching to shed load. Cost exposure is documented in the DDoS Protection pricing and Front Door pricing pages, including data-transfer charges that can rise during volumetric attacks. What the platform does not supply is the organisational half of the control: agreed notification thresholds, pre-approved shutdown actions, and escalation contacts must be negotiated in the support agreement and recorded in the organisation's own DoS plan. Upstream scrubbing arrangements are partly documented (Azure's own transit providers, plus Front Door/edge), but the specific upstream blocking commitments need to be confirmed contractually.",
       "links": [
+        {
+          "href": "https://azure.microsoft.com/en-us/pricing/details/ddos-protection/",
+          "rel": "reference",
+          "title": "Azure DDoS Protection pricing",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/telemetry",
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison",
           "rel": "reference",
-          "title": "DDoS Protection telemetry and alerts"
+          "title": "DDoS Protection SKU comparison",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
           "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "Azure Front Door overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -328,23 +351,32 @@
     {
       "control-id": "ism-1436",
       "uuid": "8b8817d8-7855-4698-905a-718a3ff17f91",
-      "status": "partial",
-      "statement": "Azure Network provides the segmentation primitives needed to isolate a critical online service from more exposed ones, but the segregation is only as good as the design the customer implements. Virtual networks, subnets, network security groups, application security groups, Azure Firewall with FQDN and threat-intelligence filtering, private endpoints and Azure DDoS Protection plans scoped to specific virtual networks all allow a critical workload to sit in its own VNet or subnet with its own protection plan and inbound path, separate from internet-facing services. Front Door profiles and WAF policies can also be separated per application. Nothing in the platform enforces this separation automatically: there is no default isolation between workloads in the same subscription, and shared public IPs, shared DDoS plans or a common perimeter can couple the critical service to a targeted one unless the customer deliberately architects and maintains the split.",
+      "status": "implemented",
+      "statement": "Azure Network gives the documented building blocks to separate internet-facing, attack-prone workloads from critical internal services. Dedicated VNets and subnets with NSGs, Azure Firewall with network and application rules, Private Endpoints and Private Link to remove public exposure of backends, and DDoS Protection plans scoped to specific VNets all allow a critical service to sit in its own protected network segment with no inbound path from the more exposed tier except through a controlled ingress point. Front Door with WAF can front the high-risk public endpoints while critical services remain private, and Azure Policy can enforce subnet and NSG association. The segregation is achievable and documented, but it is a design outcome the customer must implement and maintain; the platform does not segregate workloads automatically, and a shared DDoS Protection plan or shared Front Door profile across tiers would weaken the separation if not scoped deliberately.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-link-overview",
           "rel": "reference",
-          "title": "Azure Firewall overview"
+          "title": "Azure Private Link overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-vnet-plan-design-arm",
           "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Plan virtual networks",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview",
+          "rel": "reference",
+          "title": "Azure WAF on Front Door overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -355,22 +387,25 @@
       "control-id": "ism-1508",
       "uuid": "15cdbc8a-f8c4-4a43-808d-814227c04bc4",
       "status": "partial",
-      "statement": "Privileged access to Azure Network resources can be constrained in several documented ways. Assign privileged roles at the resource group or individual resource scope rather than at subscription or management group level, so a network administrator's rights do not extend to unrelated workloads. Use custom roles to strip out actions that are not needed, for example a role that can read and modify virtual networks and network security groups but cannot create peerings or delete resources. Privileged Identity Management can make eligible (rather than permanent) assignments to roles such as Network Contributor, requiring activation with justification, approval, ticket reference and multi-factor authentication, and expiring after a set duration. Access reviews and PIM audit history support periodic revalidation. The residual gap is that subscription-level Owner and User Access Administrator remain able to escalate their own rights, and the platform does not itself determine what a role should contain; that judgement and the review cycle remain customer responsibilities.",
+      "statement": "Privileged access to Azure Network resources can be constrained using the same RBAC primitives: assign privileged network roles (for example Network Contributor or a custom role containing Microsoft.Network/* write actions) at the narrowest scope that works, such as a single resource group or individual virtual network, rather than at subscription or management group level. Custom roles can exclude sensitive actions such as Microsoft.Network/virtualNetworks/subnets/delete or route table and firewall policy modification, and deny assignments (where available) can block writes even where a role assignment exists. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and time-bound activation. The gap is that Azure Network does not itself define what is privileged or enforce separation of duties; the organisation must classify roles, scope them and govern activation. Some network operations, such as modifying an Azure Firewall policy or a route table attached to a subnet, can have broad blast radius even when scoped to one resource, so scope alone does not guarantee minimum privilege.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
           "rel": "reference",
-          "title": "Best practices for Azure RBAC"
+          "title": "Understand deny assignments",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Understand scope for Azure RBAC",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -380,28 +415,26 @@
     {
       "control-id": "ism-1509",
       "uuid": "6dd02fcb-2924-409f-90ea-9a869371d48e",
-      "status": "partial",
-      "statement": "Privileged access events across Azure networking are recorded in several places rather than one. Entra ID sign-in and audit logs capture privileged role activation and assignment through PIM, including justification and approval outcomes. Azure Activity Log records control-plane operations on network resources such as virtual networks, NSGs, firewalls, route tables and private endpoints, and can be routed to a Log Analytics workspace or storage account via diagnostic settings. Resource-level diagnostic logs (for example NSG flow logs, Azure Firewall logs, VPN and ExpressRoute gateway logs) capture data-plane and connectivity events. Microsoft Defender for Cloud and Defender for Resource Manager add alerting on suspicious management activity. Centralisation is achievable by sending all of these to a single Log Analytics workspace or Microsoft Sentinel instance, but the organisation must configure the diagnostic settings, retention and export itself; nothing is centrally logged by default beyond the platform's own short-retention activity records.",
+      "status": "implemented",
+      "statement": "Privileged access events across Azure Network can be routed to a central log store. Azure Activity Log records every control-plane operation on network resources (NSGs, route tables, firewalls, gateways, peerings, public IPs) including who made the change, from where, and when, and can be exported via diagnostic settings to a Log Analytics workspace, storage account or event hub. Entra ID sign-in and audit logs capture privileged role activation and assignment changes, including PIM activations, and can likewise be exported. Resource-level diagnostic logs for Azure Firewall, NSGs (flow logs), VPN and ExpressRoute gateways, and Bastion session records add data-plane visibility. All of these can be consolidated in a single workspace or Sentinel instance, giving one central destination. The organisation must still configure the diagnostic settings and retention; nothing is centrally logged by default beyond the Activity Log's short retention.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/network-watcher-nsg-flow-logging-overview",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "NSG flow logs",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-resource-manager-introduction",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-diagnostic-settings",
           "rel": "reference",
-          "title": "Microsoft Defender for Resource Manager"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
-          "rel": "reference",
-          "title": "Microsoft Entra audit logs"
+          "title": "Entra ID diagnostic settings",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -412,17 +445,19 @@
       "control-id": "ism-1511",
       "uuid": "30283bff-35a0-4fcb-905c-770dc8d34474",
       "status": "partial",
-      "statement": "Retention and frequency for Azure Network configuration are set by the customer, not by the service. Azure Backup retention policies (daily, weekly, monthly, yearly, with vault immutability) apply only to backup-eligible resources, which network objects are not. For the network itself, the practical mechanism is version-controlled infrastructure as code with a retention policy on the repository and on the storage account holding Terraform state, plus scheduled exports of resource configuration to immutable blob storage. Azure Policy can enforce that exports and state storage carry the required retention and immutability settings. Business criticality mapping, retention periods and continuity alignment are decisions the organisation must document; the platform provides the enforceable settings but no default that reflects your BCP.",
+      "statement": "Azure Network itself does not perform backups, so retention and criticality alignment must be designed around the configuration artefacts and the workloads the network carries. Documented levers: Azure Backup policies set daily/weekly/monthly/yearly retention per workload, and recovery services vaults support multiple policies so tiers can match business criticality. Immutable vault storage fixes a minimum retention that cannot later be shortened. For network configuration, retention is governed by the version history of the Git repository or the immutable blob retention on the storage account holding templates and state. Resource locks (CanNotDelete) reduce accidental deletion but are not a retention mechanism. The service provides no way to declare a business criticality tier for a VNet or NSG and have retention follow automatically; mapping criticality to policy is a customer responsibility, and the retention period must be set before immutability is locked.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-policy-configure-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Azure Backup policies and diagnostics"
+          "title": "Lock resources to prevent changes",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-time-based-retention-policy-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-policy-configure",
           "rel": "reference",
-          "title": "Time-based retention policies for blob storage"
+          "title": "Configure Azure Backup policies",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -433,17 +468,19 @@
       "control-id": "ism-1574",
       "uuid": "29eb00b3-ad57-40f8-8ab1-bdf766c1fd89",
       "status": "partial",
-      "statement": "Azure Network resources are defined declaratively and can be exported: ARM/Bicep templates and Terraform can capture virtual network, NSG, firewall policy, route table and gateway configuration, and Azure Resource Graph or the Resource Manager API can enumerate them, which supports migration and decommissioning without losing configuration. However, Azure Network holds no customer data payloads, so the backup and data-portability element of this control is not something the service itself provides; any data traversing the network lives in Storage, SQL, Key Vault or another data service whose own export and backup features apply. Contractual documentation of portability and decommissioning is a matter for the Microsoft Products and Services Agreement, the Microsoft Online Services Terms and any negotiated agreement, not a service capability. Azure Network can support the technical half of the requirement; the contractual half must be addressed in the agreement and in the customer's own decommissioning runbook.",
+      "statement": "Azure Network configuration is declarative and exportable: virtual networks, subnets, NSGs, route tables, firewall policies and gateways can be exported as ARM/Bicep templates or retrieved via Resource Graph and CLI, which supports migration and decommissioning without loss of configuration. However, the requirement concerns contractual documentation of portable data storage, and no Azure service can satisfy a contract clause. Microsoft's Product Terms, Data Protection Addendum and the Azure data portability and retention documentation describe export mechanisms and post-termination retention periods, and these are the artefacts an organisation would cite in its agreement. Note the gap: Azure Network itself stores no customer data to back up or migrate, so the contractual obligation must be anchored to the data-bearing services (Storage, SQL, Key Vault) that the network connects, not to the network service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/manage-resource-groups-portal",
           "rel": "reference",
-          "title": "Azure Resource Manager overview"
+          "title": "Export templates in Azure Resource Manager",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/governance/resource-graph/overview",
+          "href": "https://www.microsoft.com/licensing/docs/view/Microsoft-Products-and-Services-Data-Protection-Addendum-DPA",
           "rel": "reference",
-          "title": "Azure Resource Graph overview"
+          "title": "Microsoft Products and Services Data Protection Addendum",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -454,22 +491,25 @@
       "control-id": "ism-1579",
       "uuid": "48072764-c4ad-4e4d-829b-9ef81ead22d8",
       "status": "partial",
-      "statement": "Azure provides documented autoscaling for the network-adjacent tiers that front online services: Virtual Machine Scale Sets with autoscale rules, Application Gateway v2 autoscaling, Azure Firewall Premium with autoscale, and NAT gateway SNAT port scaling. These can be exercised by driving synthetic load and observing scale-out events, activity log entries and metric changes. The gap is that core network resources themselves do not autoscale: virtual networks, subnets, private endpoints, route tables and most gateway SKUs have fixed capacity, and gateway throughput is raised by changing SKU or instance count, not by a dynamic rule. Verifying that the provider scales in response to genuine demand spikes is therefore a customer test activity against the autoscaled tiers, plus a documented capacity plan for the fixed-capacity network components.",
+      "statement": "Azure provides the mechanisms to scale network resources dynamically, but the discussion and verification of provider scaling behaviour is a customer planning activity. Virtual machine scale sets behind a load balancer support autoscale rules based on metrics or schedules; Application Gateway v2, Azure Front Door and Traffic Manager autoscale or fail over by design; NAT Gateway and public IP prefixes scale with the SKU. Azure Monitor autoscale exposes scale-out history, and the subscription's compute quotas and regional capacity constrain how far scaling can go, so quota headroom must be checked. The provider does not publish per-region capacity figures or guarantee that a spike will be absorbed, so verification means load testing the deployed architecture (for example with Azure Load Testing) against realistic spikes, confirming scale-out latency and that quotas are not hit, and recording the results in capacity planning. This is partial because the service supplies the scaling controls and telemetry, while the discussion and verification of the provider's dynamic scaling remain customer responsibilities.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-autoscaling-zone-redundant",
-          "rel": "reference",
-          "title": "Application Gateway autoscaling"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
           "rel": "reference",
-          "title": "Autoscale overview"
+          "title": "Autoscale overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/nat-gateway/nat-gateway-design",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits",
           "rel": "reference",
-          "title": "NAT gateway design and scaling"
+          "title": "Azure subscription and service limits",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/load-testing/overview-what-is-azure-load-testing",
+          "rel": "reference",
+          "title": "Azure Load Testing overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -480,22 +520,25 @@
       "control-id": "ism-1580",
       "uuid": "3dbb4089-1f41-49e8-9b35-be27cdab252a",
       "status": "partial",
-      "statement": "Azure networking services differ in whether they can span zones automatically. Zone-redundant public IP addresses, Standard Load Balancer, Application Gateway v2, Azure Firewall, VPN Gateway and ExpressRoute Gateway can be deployed across availability zones, and zone-redundant services continue serving traffic if a zone fails without customer intervention. However, several network constructs are zone-bound or regional singletons: a virtual network and its subnets exist per region, private endpoints and network virtual appliances are pinned to the zone you choose, and a single-zone NAT gateway or appliance will not fail over on its own. Automatic transition therefore depends on the customer designing zone-redundant SKUs and multiple appliance instances behind a load balancer; Azure does not reconfigure a zone-pinned resource for you. Cross-region resilience relies on paired-region replication of dependent services rather than on the network layer itself.",
+      "statement": "Azure networking services differ in whether they can span zones automatically. Zone-redundant public IP addresses, Standard Load Balancer, Application Gateway v2, Azure Firewall, VPN Gateway and ExpressRoute Gateway can be deployed across availability zones, and zone-redundant services continue serving traffic from surviving zones without customer intervention. However, the transition is not automatic for every component: virtual networks and subnets are regional rather than zonal, private endpoints and some gateway SKUs are zonal or single-zone, and a zone-redundant front end only helps if the back-end instances are themselves spread across zones. Cross-region resilience relies on paired-region replication (for example geo-redundant storage or zone-redundant gateway SKUs with cross-region failover), which is a separate design decision and not automatic. Testing: deliberately fail a zone (or use Azure Chaos Studio zone-down experiments and simulated zone outages), then observe load balancer health probes, gateway failover and traffic re-routing; validate with Azure Resource Graph that each resource reports zones correctly.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/chaos-studio/chaos-studio-overview",
+          "rel": "reference",
+          "title": "Azure Chaos Studio overview",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
           "rel": "reference",
-          "title": "Availability zone service and region support"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-azure-firewall",
-          "rel": "reference",
-          "title": "Reliability of Azure Firewall"
+          "title": "Availability zones overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-load-balancer",
           "rel": "reference",
-          "title": "Reliability of Azure Load Balancer"
+          "title": "Load Balancer reliability",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -506,22 +549,25 @@
       "control-id": "ism-1581",
       "uuid": "e9012c6f-df6a-4a8d-bc7e-b309b3746efa",
       "status": "partial",
-      "statement": "Azure Monitor supplies the telemetry needed for continuous capacity and availability monitoring of network resources: platform metrics for load balancers, Application Gateway, Azure Firewall, VPN and ExpressRoute gateways, NAT gateway and virtual network flow logs, plus Resource Health for platform-initiated availability events and metric alerts, log search alerts and activity log alerts. Diagnostic settings stream this to Log Analytics for retention and querying. What Azure does not do is define or operate the monitoring regime: alert rules, thresholds, action groups, dashboards and on-call response are customer configuration, and Resource Health reports only platform events, not the availability of the workload behind the network. Continuous real-time monitoring is therefore achievable with these tools but is a customer-built and customer-operated capability.",
+      "statement": "Azure Monitor provides continuous, near real-time platform metrics for network resources — load balancer health probe status and SNAT port usage, Application Gateway backend health and capacity units, VPN and ExpressRoute gateway throughput and tunnel status, Firewall throughput, and public IP metrics — plus activity logs, resource health and diagnostic logs to a Log Analytics workspace. Metric alerts, log search alerts and resource health alerts can notify or trigger automation. This is partial because the service supplies the monitoring capability and alerting, but continuous real-time monitoring as an organisational practice requires the customer to enable diagnostic settings, define alert rules with appropriate thresholds and action groups, and route them to an on-call process; nothing is monitored by default beyond platform-level resource health. Testing: use metric alert test-fire, verify action group delivery, and inject synthetic failures to confirm alerts fire within the expected window.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/platform/diagnostic-settings",
           "rel": "reference",
-          "title": "Virtual network flow logs"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/service-health/resource-health-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/load-balancer/monitor-load-balancer",
           "rel": "reference",
-          "title": "Azure Resource Health overview"
+          "title": "Monitor Load Balancer",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -532,22 +578,25 @@
       "control-id": "ism-1586",
       "uuid": "dc486fbb-b62f-43a9-ad9b-7d72b0f7e714",
       "status": "partial",
-      "statement": "Azure Network generates flow and event records that can evidence data movement, but it does not produce a data-transfer log in the sense of a record of every import and export. NSG flow logs (now delivered through Virtual Network flow logs) capture allowed and denied flows with source, destination, port, protocol, bytes and packets, and can be written to a storage account and optionally processed by Traffic Analytics. Azure Firewall provides structured logs for allowed and denied network, application and NAT rules, including FQDN and URL, and firewall policy analytics. Diagnostic settings on public IP addresses, load balancers, VPN and ExpressRoute gateways, Bastion and private endpoints record connection-level events. These are metadata, not content: they show that a transfer occurred and to where, not what was transferred. Correlating them into an import/export record, retaining them for the required period and reviewing them is a customer process, typically via Log Analytics, Microsoft Sentinel or a SIEM.",
+      "statement": "Azure provides the raw material for transfer records but not a ready-made import/export register. Azure Firewall logs structured and application rule hits, including allowed and denied flows with source, destination, URL and byte counts, to Log Analytics, Storage or Event Hubs; NSG flow logs (now via Virtual Network flow logs) record accepted and rejected flows with byte and packet counts; storage analytics and diagnostic settings record access to storage accounts and other resources; Microsoft Purview Data Loss Prevention can log policy matches on data leaving via supported channels. Together these can evidence what crossed a boundary. The gap is that no native feature produces a consolidated, retained record of all imports and exports across the environment, and flow logs capture metadata rather than content. Assembling the register, choosing retention, and correlating sources is customer work.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-diagnostics",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/firewall-diagnostics",
           "rel": "reference",
-          "title": "ExpressRoute monitoring and diagnostics"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/logs-and-metrics",
-          "rel": "reference",
-          "title": "Azure Firewall logs and metrics"
+          "title": "Azure Firewall monitoring and diagnostics",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
           "rel": "reference",
-          "title": "Virtual network flow logs overview"
+          "title": "Virtual network flow logs overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/purview/dlp-learn-about-dlp",
+          "rel": "reference",
+          "title": "Learn about data loss prevention",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -558,20 +607,19 @@
       "control-id": "ism-1591",
       "uuid": "a52dfbef-1c4e-4eb9-afa5-8f1919c75964",
       "status": "partial",
-      "statement": "For a suspected malicious insider or compromised identity, the fastest levers are in Entra ID rather than in Azure Network itself: disable the account, revoke its refresh tokens and sign-in sessions, and remove its network role assignments. Conditional Access can block sign-in for a named user or group, and Azure Policy deny effects can prevent new network resources or role assignments being created by that principal. Limits are significant. Network security groups, Azure Firewall and private endpoints are shared infrastructure, so blocking a user means changing their identity or role, not the network path. Removing a role assignment can take several minutes to propagate, and any credential the person already copied (a shared key, a SAS token, a connection string) keeps working until that credential is rotated or the resource's key access is disabled. Azure Policy cannot terminate an existing session or revoke a token. Rapid containment therefore relies on the identity controls plus a documented key rotation runbook, not on Azure Network alone.",
+      "statement": "For malicious activity, the fastest network-level levers are NSG and Azure Firewall deny rules, which take effect within minutes and can be reverted by removing the rule, and Azure Policy Deny assignments that prevent further network changes. Azure Firewall threat intelligence mode can block known-malicious traffic automatically. Limits: these controls act on traffic, not on identity, so a user who still holds a valid token and an allowed path retains access; there is no per-user 'suspend' action in Azure Network. Deleting or rotating keys and SAS tokens only affects the specific credential and only for services that use them; SAS revocation requires a stored access policy or key rotation, and key rotation can break legitimate workloads. Revoking sign-in sessions is an Entra ID function, not an Azure Network capability. Rapid containment therefore depends on combining network deny rules with identity actions performed elsewhere.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/threat-intel",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Azure Firewall threat intelligence-based filtering",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Azure network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -582,27 +630,25 @@
       "control-id": "ism-1610",
       "uuid": "4c21d163-f2b7-41f8-afc9-c92a1afb1cdb",
       "status": "partial",
-      "statement": "Azure networking has no single emergency-access construct of its own; break-glass access is assembled from platform identity and network controls. Entra ID emergency accounts can be excluded from Conditional Access and given standing directory roles, and PIM can allow eligible role activation with reduced approval and justification requirements for a nominated emergency principal. For network-level lockout, the organisation can hold a documented out-of-band path such as Azure Bastion, a jump host in a separate subscription, or serial console access, and can use Azure Resource Locks and deny-assignments to limit accidental removal of the emergency path. Microsoft's customer lockout feature covers provider-initiated support access, not organisation-initiated emergency access. What the platform cannot do is document or test the procedure: the runbook, the decision to invoke it, and the periodic test (including after changes to identity, routing, firewall or hybrid connectivity) are customer obligations. The service supplies the mechanisms; the documented and tested method is the customer's to build and evidence.",
+      "statement": "Azure provides the mechanisms an emergency access method would be built from, but does not document or test one for you. Break-glass identities can be created as cloud-only accounts with permanent, non-federated directory roles, excluded from Conditional Access and from PIM so that a failure of federation, MFA or the PIM service cannot lock administrators out. PIM supports eligible assignments with emergency activation, but PIM itself is a dependency, so a break-glass path should not rely on it. For network-specific lockout, Azure Firewall Policy and NSG rules can be maintained in a pre-staged, version-controlled 'break-glass' rule collection that is enabled only during an incident, and Azure Bastion or just-in-time VM access can provide an out-of-band management path. Customer Lockout for provider access is a separate control (approval-based access to customer data) and does not restore your own administrative access. What Azure does not supply is the documented procedure, the periodic test, and the re-test on fundamental change; those are customer obligations, and the test evidence must be produced by the organisation.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
-          "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/policy-rule-sets",
           "rel": "reference",
-          "title": "Configure Microsoft Entra Privileged Identity Management"
+          "title": "Azure Firewall Policy rule sets",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -613,17 +659,25 @@
       "control-id": "ism-1649",
       "uuid": "25aef7c7-3868-406b-a6b8-d677963995e8",
       "status": "partial",
-      "statement": "Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including roles used to administer Azure Network resources. A role can be configured as eligible rather than active, with activation requiring justification, optional approval by a nominated approver, multi-factor authentication, a maximum activation duration, and a ticket number where configured. Notifications and audit history record each activation. PIM covers Azure resource roles and Entra directory roles; it does not gate every administrative path. Operations performed through the Azure portal, CLI or API against a resource are governed by the RBAC role, so PIM applies, but break-glass accounts and any permanently active assignments remain outside just-in-time control unless the customer removes them. PIM also does not provide session-level or command-level brokering for network device configuration; it controls role activation, not individual actions within a session.",
+      "statement": "Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including network roles. An administrator makes a principal eligible for a role at a chosen scope (management group, subscription, resource group or resource), and the user activates it for a bounded window with a stated justification; policy settings can require Entra multifactor authentication, manager or approver sign-off, ticket information, and a maximum activation duration, and can require re-approval or justification on extension. Activation and deactivation events are recorded in PIM audit history and can be exported to Log Analytics or a SIEM. This gives time-bound, auditable privileged access to Azure Network resources. The gap is that PIM governs the role assignment, not the network operation: once activated, the user holds the full role for the window, and PIM does not cover non-RBAC paths such as direct data-plane access or shared local credentials. It also requires Entra ID P2 licensing and disciplined role design to be meaningful.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-pim",
+          "rel": "reference",
+          "title": "Assign Azure roles using Privileged Identity Management",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-change-default-settings",
           "rel": "reference",
-          "title": "Configure PIM role settings"
+          "title": "Configure Microsoft Entra role settings in PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -633,13 +687,20 @@
     {
       "control-id": "ism-1689",
       "uuid": "bef489bf-8381-4289-9bd6-e83d71b19d8e",
-      "status": "not-applicable",
-      "statement": "This control is about privileged accounts being unable to log on to unprivileged operating environments, which presupposes operating systems and interactive logon. Azure Network exposes no operating system to the customer: virtual networks, subnets, NSGs, route tables, private endpoints, and the managed firewall and Bastion services are control-plane resources administered through the Azure Resource Manager API, the portal, CLI, and SDKs. There is no host, no local logon, and therefore no unprivileged operating environment within this service for a privileged account to reach. Access is instead governed by Azure RBAC role assignments and, for the data plane of Bastion, by its own role requirements. The control is not applicable to this service and should be assessed against the virtual machines and other compute workloads that the network connects.",
+      "status": "partial",
+      "statement": "Azure Network has no operating environments of its own, so the service cannot itself prevent a privileged account from being used against unprivileged systems. What it does offer is enforcement at the identity layer: Entra ID Conditional Access can restrict privileged accounts to compliant, managed or administrative workstations, block them from unmanaged devices, and apply authentication strength or sign-in risk conditions, while PIM can require activation and approval before a privileged role is used. These controls are configured in Entra ID and Intune, not in the network service, and they depend on device compliance signals and on the customer enrolling all endpoints. Without that configuration, a privileged account can authenticate from anywhere. The network service contributes no native restriction on where a privileged identity may be used.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/control-plane-and-data-plane",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
           "rel": "reference",
-          "title": "Azure control plane and data plane"
+          "title": "What is Conditional Access?",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-admin-phish-resistant",
+          "rel": "reference",
+          "title": "Require phishing-resistant MFA for administrators",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -650,17 +711,19 @@
       "control-id": "ism-1707",
       "uuid": "5a98ec04-1330-4599-b748-1f113e084736",
       "status": "partial",
-      "statement": "Azure Network itself has no backup store, so the control lands on the stores that hold network configuration and dependent secrets. Recovery Services vaults support resource locks on the vault and its resource group, and immutable vault storage which, once enabled, blocks even vault owners from shortening retention or deleting recovery points; the documented path to remove it requires disabling immutability first, which is audited. Key Vault soft delete plus purge protection stops privileged users purging secrets and certificates used by gateways and firewalls. Azure RBAC separates Backup Contributor from Owner, and Azure Policy can deny lock removal. The gap: a subscription Owner or User Access Administrator can still remove resource locks and change RBAC, so true separation of the backup administrator role from platform administration is an organisational control, not something the service enforces.",
+      "statement": "For backups held in Azure Backup, immutable vault storage with the immutability lock prevents any principal, including subscription Owners and backup administrators, from deleting recovery points or reducing retention before expiry. Multi-user authorisation adds a second approver for critical operations. For configuration held in storage, immutable blob storage with a locked time-based policy or legal hold blocks deletion and overwrite regardless of RBAC role. However, Azure Backup does not back up Azure Network configuration, so the primary artefact here is infrastructure-as-code in Git or a storage account. Protection of that artefact depends on the repository or storage account being configured with immutability and on branch protection rules; a subscription Owner can still delete a VNet or NSG outright, and resource locks only stop that until someone with rights removes the lock. Separation of the backup administrator role from general privileged access is a customer design decision, not something the network service enforces.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mua-eligibility",
           "rel": "reference",
-          "title": "Azure Key Vault soft-delete and purge protection"
+          "title": "Multi-user authorisation for Azure Backup",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -671,12 +734,13 @@
       "control-id": "ism-1735",
       "uuid": "96eed8f7-931e-44bf-84d8-0b070fce19fd",
       "status": "not-applicable",
-      "statement": "This control concerns physical media that survives sanitisation attempts and must therefore be destroyed. Azure Network resources are logical control-plane objects: virtual networks, subnets, route tables, security rules, gateways and public IP addresses. There is no media in the customer's possession or under the customer's control to destroy, and no customer-visible media lifecycle. Physical destruction of disks and hardware in Microsoft datacentres is a provider responsibility governed by Microsoft's own certified media handling processes, not something a customer configures or evidences through Azure Network. The control's subject matter therefore does not exist for this service, and no Azure Network capability should be presented as satisfying it.",
+      "statement": "Azure Network services do not hold media that could be destroyed. Virtual networks, firewalls, gateways and load balancers are logical control-plane constructs; the physical hosts, network appliances and storage media beneath them are owned and disposed of by Microsoft under its own asset disposal processes, and customers have no visibility of or role in that destruction. There is no customer-accessible media object in this service to sanitise or destroy, so the requirement has no subject matter here. Where customer data does pass through network services (for example firewall logs or packet captures written to a storage account), the destruction obligation attaches to that storage service, not to Azure Network.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-ism-ism",
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/physical-security",
           "rel": "reference",
-          "title": "Microsoft compliance offerings: Australian ISM"
+          "title": "Azure physical security",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -686,18 +750,20 @@
     {
       "control-id": "ism-1781",
       "uuid": "ef4bcc47-77a8-4c81-840b-726b5417ee31",
-      "status": "not-supported",
-      "statement": "Azure Network cannot guarantee that all traffic crossing it is encrypted. Virtual networks, peering, user-defined routes and ExpressRoute carry packets and do not encrypt them; encryption on those paths is the responsibility of the protocols and gateways you deploy. ExpressRoute in particular is private and physically separated but unencrypted by default, and Microsoft documents that you should add IPsec or MACsec if you need confidentiality over it. NSGs filter traffic but do not encrypt it. The service provides the building blocks, including VPN Gateway with configurable IPsec parameters and private endpoints that keep traffic on the Microsoft backbone, yet it offers no mechanism that enforces encryption on every flow, and unencrypted traffic will pass if the workloads send it.",
+      "status": "partial",
+      "statement": "Azure Network gives strong architectural support for keeping data off untrusted paths: virtual network peering, VPN and ExpressRoute gateways, private endpoints and Private Link service all keep traffic on Microsoft's backbone or a private circuit, and network security groups and Azure Firewall can deny egress to the internet. What it does not do is encrypt that traffic itself. Traffic inside a virtual network, across peered networks and over ExpressRoute is not encrypted by the platform by default, so confidentiality depends on the protocols the workloads run. IPsec is available through VPN Gateway for site-to-site and point-to-site links, and MACsec is offered on ExpressRoute Direct, but these are opt-in and cover only those specific paths. Encryption of intra-VNet and peered traffic must be applied by the customer at the application or transport layer.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-encryption",
           "rel": "reference",
-          "title": "ExpressRoute encryption overview"
+          "title": "ExpressRoute encryption",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-gateway-settings",
           "rel": "reference",
-          "title": "Private endpoint overview"
+          "title": "VPN Gateway settings",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -708,22 +774,19 @@
       "control-id": "ism-1852",
       "uuid": "ec633765-b903-4a21-8abe-63a798f9082a",
       "status": "partial",
-      "statement": "For users who only need to see or operate network resources, Azure RBAC supports narrow built-in roles: Reader at a resource group or resource scope gives visibility without change rights, and the Network Contributor role can be scoped down to a single virtual network or resource group. Custom roles can be built from a minimal action list, and deny assignments (where supported) can block specific operations even where a broader role is inherited. Azure Policy can audit or deny role assignments that exceed an approved set. The service does not know what an unprivileged user's duties are, and it does not automatically right-size assignments; achieving minimum unprivileged access depends on the customer's role design, scope choice and periodic access review. Note also that Reader exposes resource configuration and, for some network resources, diagnostic information, so read scope should still be granted deliberately.",
+      "statement": "For unprivileged users, Azure Network supports read-oriented built-in roles such as Reader, Network Reader and Monitoring Reader, which allow inspection of network topology, NSG rules and diagnostic data without the ability to change configuration. Custom roles can be built from read-only action sets, and scoping to a resource group or single virtual network limits visibility to the relevant network segment. Azure Policy can be used alongside RBAC to constrain what any principal may deploy, for example restricting which address ranges or NSG rule patterns are permitted, which reduces the impact of a mis-scoped assignment. The limitation is that Azure Network has no concept of a user's duties or job function; it cannot determine what is required for a role. Least privilege for unprivileged access therefore depends entirely on the customer's role design, scope selection and periodic access reviews, and the platform will happily grant broader access if assigned.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/overview",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "What is Azure Policy?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/general",
           "rel": "reference",
-          "title": "Understand Azure deny assignments"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
-          "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "Azure built-in roles - General (Reader, Contributor, Owner)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -734,22 +797,25 @@
       "control-id": "ism-2124",
       "uuid": "b00cf20d-93bb-4664-8e8d-60d3ae6baa6a",
       "status": "partial",
-      "statement": "Microsoft's own administrative access to the Azure platform is not customer-configurable through Azure Network; Microsoft documents its personnel access controls, just-in-time elevation and customer approval options such as Customer Lockbox for support cases, but the organisation cannot set source addresses or time windows for Microsoft engineers. For the organisation's own remote management of network devices, Azure Network supplies the building blocks: network security groups and Azure Firewall to restrict management traffic to approved source addresses, Azure Bastion for RDP/SSH without public exposure, VPN and ExpressRoute for private paths, private endpoints for PaaS management planes, and just-in-time VM access in Microsoft Defender for Cloud for time-bounded management. These are controls the customer configures; nothing in Azure Network enforces approved source ranges or time windows by default, and Bastion or JIT must be deliberately deployed and scoped. Where a third-party provider manages the network, restricting their access relies on those same NSG, firewall and Bastion constructs plus Entra ID conditional access.",
+      "statement": "Microsoft's own access to customer networks for support is governed by Lockbox and Customer Lockbox, which require explicit customer approval for data-access operations, and by just-in-time elevation with approval and audit. That covers the provider side of the control. For the organisation's own service providers, Azure Network supplies the enforcement points but not the policy: Azure Firewall and NSG rules can restrict management access to named source addresses, Azure Bastion and just-in-time VM access can confine administrative sessions, Private Link and private endpoints can keep management planes off the public internet, and Microsoft Entra Privileged Identity Management can time-bound role activation. None of these are preconfigured to an approved address list or time window, and Azure Network does not itself define which remote management tools a third party may use. The restriction is only as good as the rule sets and PIM assignments the customer builds and maintains.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
-          "rel": "reference",
-          "title": "Just-in-time VM access"
+          "title": "Azure Bastion overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -760,27 +826,25 @@
       "control-id": "ism-2125",
       "uuid": "e85cee41-72a8-4f8e-a887-d753783f87a4",
       "status": "partial",
-      "statement": "Two distinct provider-access paths exist and they are handled differently. For Microsoft support engineers, Customer Lockout for Microsoft Entra ID and Azure requires the customer to approve each just-in-time access request, and approved access is recorded in the customer's own audit trail; the customer can also configure the Lockbox approval model and review requests in the Azure portal. For third-party service providers operating in the tenant, the organisation can require PIM activation, Conditional Access, and access reviews, and can route their activity to a customer-owned Log Analytics workspace or immutable storage. The gap is immutability and independence: logs written to a workspace in the same subscription remain deletable by anyone holding sufficient rights, including a provider granted Owner. Meeting the requirement that the provider cannot modify or delete the record needs a separate, customer-controlled destination such as a locked storage account with immutable blob policy, an export to a distinct tenant or SIEM, or Azure Monitor immutable/exported logs. Timely analysis is also customer-built, typically via Sentinel analytics rules and alerting.",
+      "statement": "Two distinct provider-access paths exist and they are handled differently. Microsoft's own support and engineering access to customer subscriptions is governed by Customer Lockout, which requires an explicit customer approval for data-access requests and generates an audit record; that record is visible to the customer and Microsoft cannot silently bypass the approval workflow. However, the audit trail for that access is produced and held by Microsoft, so it is not independently generated by the organisation in the strict sense the control describes. For third-party service providers working in the tenant, the organisation can achieve independent logging: Activity Log and Entra ID logs are written to a customer-owned workspace or storage account, and Azure Policy deny-assignments, resource locks, and scoped RBAC can prevent a provider from disabling diagnostic settings or deleting the log store. Timely analysis requires the customer to build alerting (for example Sentinel analytics rules on privileged operations and unusual sign-ins). The gap is that the organisation must design and operate the tamper-resistant log pipeline and the detection content itself; Azure supplies the components but not the assurance.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/azure-monitor-logs-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Azure Monitor Logs overview"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effects",
+          "rel": "reference",
+          "title": "Azure Policy effects including deny",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
-          "rel": "reference",
-          "title": "Microsoft Sentinel overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
-          "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -791,22 +855,19 @@
       "control-id": "ism-2138",
       "uuid": "c085267d-4d3f-414f-8568-518f63eace20",
       "status": "partial",
-      "statement": "Azure Network is not a single service principal. The networking resource providers (Microsoft.Network, Microsoft.NetworkFrontDoor, Microsoft.Cdn, Microsoft.NetworkFunction, Microsoft.NetworkCloud) are first-party Microsoft applications that are pre-consented tenant-wide when a subscription is created or a resource provider is registered; the customer never sees or approves that consent, and it cannot be revoked without breaking networking. Customer-created objects are the ones that matter for review: service principals and app registrations used by automation, Azure AD Application Proxy connectors, VPN/ExpressRoute automation, and managed identities attached to gateways, firewalls, load balancers and virtual machines. Microsoft Entra ID provides the review tooling — enterprise app sign-in logs, the 'sign-in activity' and 'last used' data, access reviews for application assignments, and the OAuth consent policy that can restrict or require admin approval for user consent. None of this is automatic for networking resources: the six-monthly review, the identification of unused applications and the removal of excessive permissions are customer processes run against Entra ID data. Azure Network itself neither schedules reviews nor revokes consents.",
+      "statement": "Azure Network is a family of platform services (VNets, NSGs, Azure Firewall, Load Balancer, Application Gateway, Private Link, DNS, Virtual WAN, ExpressRoute, Bastion, DDoS Protection) rather than a single application, so there is no one first-party service principal whose consent list can be reviewed. The platform components are operated by Microsoft under the resource provider registrations that a subscription already carries; customers do not grant per-service OAuth consent to use them. What does create reviewable consent objects is the surrounding tooling: Azure CLI, Az PowerShell, Terraform and CI/CD service connections each register an application or use a managed identity, and those consents accumulate. Microsoft Entra's enterprise applications blade, the sign-in and audit logs, and the 'permissions granted' and 'workload identity' reports give the inventory needed for a periodic review, but the review cadence, the decision to revoke, and the judgement about excessive permissions are customer processes. Nothing in Azure Network itself schedules or enforces a six-monthly review.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/privileged",
-          "rel": "reference",
-          "title": "Azure built-in roles for networking"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
           "rel": "reference",
-          "title": "Review and remove application permissions in Microsoft Entra ID"
+          "title": "Review and manage application permissions",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-consent-requests",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
           "rel": "reference",
-          "title": "Configure how users consent to applications"
+          "title": "Microsoft Entra audit logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -817,17 +878,25 @@
       "control-id": "ism-2143",
       "uuid": "9c48f5e5-a324-4bbe-ab35-fee7213f9d6d",
       "status": "partial",
-      "statement": "Azure Network does not hold application credentials; the credentials that matter at the network layer are the managed identities and service principals used by network resources and by the tooling that manages them. Managed identities are unique per resource and cannot be shared between resources, which supports uniqueness within an environment, but Azure does not prevent the same identity being granted access across subscriptions or environments, and user-assigned managed identities can be attached to multiple resources. Separation across development, test, staging and production therefore depends on placing identities in separate subscriptions or tenants, scoping role assignments narrowly, and avoiding shared service principals in CI/CD pipelines. Limits: network resources such as Azure Firewall, VPN gateways and load balancers use shared keys or certificates (pre-shared keys, TLS certificates) that are not per-workload credentials and must be managed separately; Azure Policy can deny cross-environment role assignments only indirectly. The service provides the identity building blocks; uniqueness across environments is a design and governance outcome.",
+      "statement": "Azure Network does not hold application credentials; it consumes identities. The relevant capability is that managed identities are created as resources in a subscription and resource group, so placing each environment's workloads in its own subscription or resource group yields distinct managed identities per environment, and a managed identity cannot be used from a different tenant or subscription context without an explicit role assignment or federated credential. Network controls then constrain where those identities can be used: private endpoints, service endpoints and firewall rules can restrict which virtual networks reach a given resource, and NSGs limit which hosts can present a token-bearing request. The limits are that Azure does not enforce uniqueness of identities — a team can deliberately assign the same user-assigned managed identity to resources in dev and prod, and nothing in the network layer detects or blocks that. Shared platform components (a hub firewall, a shared private DNS zone, a common jump host) also concentrate access across environments. Detecting shared credentials requires policy, inventory and identity governance rather than network configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/best-practices",
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
           "rel": "reference",
-          "title": "Azure RBAC best practices"
+          "title": "Azure Private Endpoint overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview",
+          "rel": "reference",
+          "title": "Virtual network service tags",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
           "rel": "reference",
-          "title": "Managed identities for Azure resources overview"
+          "title": "Managed identities for Azure resources",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -838,22 +907,19 @@
       "control-id": "ism-2146",
       "uuid": "98322752-a773-4c4b-b1db-783c378c2453",
       "status": "partial",
-      "statement": "Azure Network resources commonly authenticate with static credentials: VPN gateway and site-to-site pre-shared keys, ExpressRoute and BGP MD5 authentication keys, local network gateway shared keys, and service principal client secrets used by deployment pipelines or third-party appliances. Azure provides managed identities for Azure resources, which remove the need for a stored secret when a workload calls the Azure Resource Manager or other Entra-protected APIs, and workload identity federation lets CI/CD pipelines obtain tokens without a client secret. For the network data plane, however, pre-shared keys and BGP MD5 keys are static by design; they are rotated by the customer, not revoked automatically, and there is no expiry. Key Vault can hold and rotate secrets, but the gateway still consumes a static value. Revocation on decommissioning — deleting the service principal, removing the federated credential, rotating the pre-shared key — is a customer action. The service offers the mechanisms to avoid and to retire static credentials; it does not enforce their removal.",
+      "statement": "Azure Network resources do not themselves hold static credentials; authentication to the control plane is through Microsoft Entra tokens, and managed identities remove the need for stored secrets when network automation calls other Azure services. The gap is in the customer's own automation and connectivity artefacts. Service principals created for Terraform, CLI or pipeline use carry client secrets or certificates with configurable expiry, and those are static credentials that must be revoked when the pipeline is retired. Site-to-site VPN connections can use pre-shared keys, and ExpressRoute uses service keys; both are long-lived shared secrets that Azure does not expire automatically. Azure Key Vault with expiry and rotation policy, Entra's app credential expiry reports, and the recommendation to prefer federated workload identity credentials over secrets are the documented mechanisms, but revocation on decommissioning is a customer action. Azure Network provides no automatic revocation of credentials belonging to the identities that manage it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-devices",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/howto-disable-app-credentials",
           "rel": "reference",
-          "title": "VPN gateway pre-shared key configuration"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
-          "rel": "reference",
-          "title": "Managed identities for Azure resources"
+          "title": "Monitor and clean up app credentials",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation",
           "rel": "reference",
-          "title": "Workload identity federation"
+          "title": "Workload identity federation",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -863,20 +929,14 @@
     {
       "control-id": "ism-2148",
       "uuid": "03a8f307-25fb-40f1-91ab-6c6a3f0fa0a7",
-      "status": "partial",
-      "statement": "Azure Network has no authentication artefacts of its own; sessions and refresh tokens belong to Microsoft Entra ID, and the network resources are protected by role-based access control over that identity. Entra ID supports revoking a user's refresh tokens and sessions, and Conditional Access can require reauthentication or block access when risk is detected, when a device falls out of compliance, or when credentials are reset. Those mechanisms are documented and available, but they sit outside Azure Network and must be configured and tested by the organisation. The gap specific to this service is that shared secrets used to reach network-adjacent resources, such as storage account keys and SAS tokens, are not identity artefacts and are not revoked by a token revocation. They must be regenerated, or key-based access disabled in favour of Entra ID authorisation, and SAS tokens cannot be individually revoked once issued unless they are user delegation SAS bound to an identity. Any SAS already handed out remains valid until it expires.",
+      "status": "not-applicable",
+      "statement": "Azure Network resources (VNets, NSGs, Azure Firewall, Private Endpoints, Load Balancer, DNS) do not issue user sessions, refresh tokens or authentication artefacts. Access to the control plane is authenticated by Entra ID and access to data-plane endpoints is governed by the consuming service, so session and token revocation is an Entra ID and per-service concern, not something Azure Network can perform. The nearest network-side equivalents are deleting or rotating shared keys and SAS tokens, or revoking a stored access policy, but these are service credentials rather than user authentication artefacts and do not revoke an active sign-in. No Azure Network mechanism revokes sessions on credential reset, device non-compliance or high-risk sign-in detection; that must be configured in Entra ID Conditional Access and revocation settings.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-account-keys-manage",
-          "rel": "reference"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-sas-overview",
-          "rel": "reference"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -887,17 +947,19 @@
       "control-id": "ism-2151",
       "uuid": "69658364-6126-4ae3-926f-6a34e20df528",
       "status": "partial",
-      "statement": "Azure Network is a platform capability (VNets, subnets, NSGs, route tables, firewalls, gateways, DNS zones) rather than a data store, so there is no service-native backup artefact to make immutable. Immutability has to be applied to wherever the network configuration is captured. Two documented options exist: Recovery Services vaults with immutable vault storage (time-based or forever, with a configurable grace period) for any network-adjacent resources that Azure Backup can protect, and storage accounts holding configuration exports or IaC state with version-level immutability policies or legal holds. Neither is switched on by default, and neither protects the network objects themselves. The gap is that a VNet, NSG or route table has no immutable snapshot mechanism of its own; immutability only covers the copy you make elsewhere.",
+      "statement": "Azure Network is a platform capability (VNets, subnets, NSGs, route tables, public IPs, Azure Firewall, VPN/ExpressRoute gateways, Private DNS zones) rather than a data store, so there is no service-native backup whose retention can be made immutable. Immutability has to be applied to wherever the configuration is captured. Two documented mechanisms exist: Azure Backup recovery services vaults support immutable vault storage, which can be enabled at vault creation and, once locked, prevents shortening retention or deleting recovery points; and storage accounts holding exported ARM/Bicep/Terraform state or configuration snapshots can use immutable blob storage with time-based retention and legal holds. Both are technically enforced by the platform once configured. The gap is that neither is a property of the network resource itself, and immutable vault storage cannot be reversed once locked, so the retention period must be chosen deliberately. Note also that Azure Backup does not back up VNet or NSG configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -908,27 +970,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "489e8ab1-2f69-4f78-849d-6d0298228cc5",
       "status": "partial",
-      "statement": "Azure Network is a set of platform capabilities rather than a single logging product, so central collection depends on the customer enabling it per resource. Diagnostic settings on virtual networks, network security groups, Azure Firewall, Application Gateway, Azure Bastion, VPN and ExpressRoute gateways, and load balancers can stream logs and metrics to a Log Analytics workspace, a storage account, or an event hub; Azure Firewall additionally supports structured logs and a dedicated 'all' category. Activity Log records control-plane changes to network resources and can be exported the same way. Protection against alteration or deletion is only partly native: workspace data can be made immutable through a locked retention policy, and resource locks or Azure Policy deny effects can stop deletion of the workspace and diagnostic settings, but a customer with sufficient rights can still disable a diagnostic setting unless that is constrained by policy. Retention is set per workspace or storage account by the customer, so the organisation must choose and enforce periods. Microsoft does not centrally collect on the customer's behalf.",
+      "statement": "Azure Network is a set of platform capabilities rather than a single logging product, so central collection depends on the customer enabling it per resource. Diagnostic settings on virtual networks, network security groups, Azure Firewall, Application Gateway, Azure Bastion, VPN and ExpressRoute gateways, and load balancers can stream logs and metrics to a Log Analytics workspace, a storage account, or an event hub; Azure Firewall additionally supports structured logs and a dedicated firewall log. Activity Log records control-plane changes to network resources and can be exported the same way. Protection against alteration or deletion is achievable but not automatic: workspace data can be made immutable through a locked retention policy, storage accounts can use immutable blob storage and legal hold, and resource locks or deny policies can block deletion of the workspace and diagnostic settings. Retention is set per destination and must be configured deliberately. Nothing is collected until the customer turns it on, and coverage of every network resource type is not uniform.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
-          "rel": "reference",
-          "title": "Azure Activity Log"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
           "rel": "reference",
-          "title": "Configure data retention and archive in Log Analytics"
+          "title": "Log retention and archive in Azure Monitor Logs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
           "rel": "reference",
-          "title": "Log Analytics workspace design"
+          "title": "Design a Log Analytics workspace architecture",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -939,37 +999,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "400ef190-ac09-43c5-a087-102bb29571d1",
       "status": "partial",
-      "statement": "Analysis of network anomalies is available through several Microsoft services, but none of them is switched on by default for Azure Network resources. Microsoft Defender for Cloud's Defender for DNS and Defender for Resource Manager plans raise alerts on suspicious DNS activity and on unusual control-plane operations against network resources; the network security recommendations and secure score give a posture view rather than live detection. Microsoft Sentinel ingests the network logs above and applies analytics rules and entity behaviour analytics, but the rules, tuning and triage workflow are customer-built. Azure Firewall's IDPS provides signature-based detection with alert and deny modes, and Azure Firewall, Application Gateway WAF and DDoS Protection Standard emit their own alerts. Entra ID Protection covers identity risk signals only and does not analyse network traffic. Timeliness therefore depends on customer configuration of alerting, automation rules and on-call processes; Microsoft supplies the detection engines and signals, not the analysis function.",
+      "statement": "Azure networking emits a large volume of telemetry that detection services can consume: VNet flow logs, NSG flow logs, Azure Firewall logs, Application Gateway WAF logs, Azure Bastion and VPN Gateway diagnostics, DNS query logs, and Azure Activity Log entries for network resource changes. Microsoft Defender for Cloud (Defender for Resource Manager, Defender for DNS, Defender for Servers network detections) and Microsoft Sentinel analytics rules can alert on suspicious patterns, and Activity Log alert rules can fire on specific control-plane operations. However, Azure Network itself does not analyse anything: it produces records. Detection requires Defender for Cloud or Sentinel to be enabled, configured and tuned, and Sentinel needs connectors plus analytics rules authored or adopted. Timeliness depends on ingestion latency and on someone triaging. So the service supports the control but does not satisfy it alone; the analysis and timely response are customer responsibilities built on top of these logs.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
           "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
           "rel": "reference",
-          "title": "Azure DDoS Protection"
+          "title": "What is Microsoft Defender for Cloud?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-dns-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
           "rel": "reference",
-          "title": "Defender for DNS"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-dns-introduction",
-          "rel": "reference",
-          "title": "Microsoft Defender for DNS"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/idps-protection-overview",
-          "rel": "reference",
-          "title": "Azure Firewall IDPS"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
-          "rel": "reference",
-          "title": "Microsoft Sentinel overview"
+          "title": "Virtual network flow logs overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -981,17 +1029,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "6fe6e8e9-5dd7-4b5b-9699-3a10246aeaf8",
       "status": "partial",
-      "statement": "Azure Network has no built-in notion of a behavioural baseline for identity, credential, privileged or remote access activity. What it offers is the raw material: NSG flow logs, virtual network flow logs, Azure Firewall structured logs, DNS query logs, VPN and ExpressRoute gateway connection logs, and Entra ID sign-in and audit logs for the identities that administer network resources. Sentinel's built-in anomaly analytics rules and Defender for Cloud's behavioural detections (for example unusual resource deployment or anomalous DNS patterns) provide vendor-maintained baselines, but these are generic population baselines, not baselines of your environment. Establishing and maintaining a baseline of who accesses what, from where, and when is a customer analytics and documentation exercise. The service supports it; it does not do it.",
+      "statement": "Azure Network provides the raw material for baselining identity, privileged and remote access activity but no native baselining engine. Relevant sources include Entra ID sign-in and audit logs (for privileged role activation and remote access to the portal), VPN Gateway and Bastion connection logs, NSG and firewall logs showing which sources reach management ports, and Activity Log records of network rule and route changes. Microsoft Sentinel can build baselines using scheduled analytics with lookback, watchlists, and anomaly rules based on machine learning; Defender for Cloud and Entra ID Protection also learn normal behaviour. Establishing and maintaining baselines is a customer activity: choosing the entities, defining normal, reviewing drift, and updating as the environment changes. Nothing in Azure Network automatically maintains a documented baseline of access patterns, so this is partial and dependent on Sentinel or equivalent configuration.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-ml-behavioral-anomalies",
           "rel": "reference",
-          "title": "Virtual network flow logs"
+          "title": "Microsoft Sentinel ML behavioural analytics",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/watchlists",
           "rel": "reference",
-          "title": "Sentinel built-in analytics rules"
+          "title": "Use watchlists in Microsoft Sentinel",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "rel": "reference",
+          "title": "Entra ID Protection risk detections",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1002,17 +1058,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "18f44a81-db10-4e2e-a17c-adcfde424b11",
       "status": "partial",
-      "statement": "Microsoft maintains the detection content in Defender for Cloud and Sentinel and updates it as the threat landscape changes, and Sentinel's threat intelligence solutions (including the Microsoft Defender Threat Intelligence and TAXII connectors) let an organisation ingest sector-specific intelligence and drive matching analytics. Sentinel provides rule tuning, health monitoring and workbook-based measurement of rule coverage and false positive rates. However, evaluating whether detections are effective against your network, and refining them, is a customer process: Microsoft does not assess your detection efficacy, does not tailor rules to your sector, and does not report on gaps in your coverage. The tooling to do this is documented and available; the evaluation and continuous refinement are not performed by the service.",
+      "statement": "Azure Network has no built-in mechanism for evaluating detection effectiveness. The supporting services offer some tooling: Microsoft Sentinel supports threat intelligence connectors (TAXII, Microsoft Defender Threat Intelligence, third-party feeds) that can be referenced in analytics rules, and Defender for Cloud continuously updates its built-in detections as Microsoft's threat intelligence changes. Sentinel also allows testing of analytics rules and review of incident quality, and workbooks can report on rule coverage and false positive rates. What is absent is any automated measurement of whether network detections are working, any sector-specific intelligence feed curated for the organisation, and any feedback loop that refines rules. Those are customer processes: purple-team exercises, rule tuning, and ingestion of Australian sector threat intelligence. The service enables the control but does not perform it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/health-audit",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
           "rel": "reference",
-          "title": "Sentinel analytics rule health"
+          "title": "Connect threat intelligence platforms to Microsoft Sentinel",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
           "rel": "reference",
-          "title": "Threat intelligence integration in Sentinel"
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1023,17 +1081,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "e1d6e06c-517f-4ae0-9571-213e6e55ae4e",
       "status": "partial",
-      "statement": "Azure Network is a connectivity fabric rather than a data store, so the at-rest half of this principle applies only to the artefacts it holds: virtual network configuration, NSG and route table definitions, private endpoint records and flow logs. Those are encrypted at rest by the platform with Microsoft-managed keys, and customer-managed keys are not offered for this control-plane metadata, so there is no Key Vault or Managed HSM option to bring your own key for the network objects themselves. For data in transit, the service supports IPsec and TLS on the paths it brokers, but the cryptography actually used is chosen by the workloads and gateways you attach, not by the virtual network. Encryption and authentication of payload traffic therefore depends on configuration you own, and the platform does not enforce an ASD-approved algorithm set on your behalf.",
+      "statement": "Azure Network is a connectivity and traffic-control layer, not a data store, so it holds no data at rest of its own to encrypt; the at-rest half of this principle falls to the workloads the network carries. What the network does contribute is protection of data in transit: virtual network traffic stays on the Microsoft backbone, private endpoints keep service traffic off the public internet, and network security groups, Azure Firewall and service tags restrict which flows are permitted. Encryption in transit is negotiated by the endpoints, and Azure services support TLS 1.2 and above with AES-GCM suites. The network itself does not enforce a cryptographic algorithm or key strength on the traffic crossing it, and it cannot attest that a given workload uses ASD-approved algorithms. That assurance has to come from each service's own TLS configuration and from customer-side controls.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-atrest",
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
           "rel": "reference",
-          "title": "Azure data encryption at rest"
+          "title": "What is a private endpoint?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-vnet-plan-design-arm",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Plan virtual networks"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1044,27 +1104,31 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "5b9fc29f-c48f-4288-876b-addc198c8134",
       "status": "partial",
-      "statement": "Azure Network provides the building blocks to control and inspect traffic crossing between security domains, but the domain boundaries and inspection policy are customer-defined. Private endpoints (Private Link) keep PaaS traffic on the Microsoft backbone and off the public internet, removing an uncontrolled egress path. Network security groups apply allow/deny rules with service tags, application security groups and FQDN-based rules in some SKUs, giving per-subnet and per-NIC filtering. Azure Firewall adds centralised egress control with FQDN and fully qualified domain filtering, threat intelligence, IDPS and TLS inspection, and Firewall Policy can be applied across spokes via a secured virtual hub. Azure Virtual Network Manager security admin rules can enforce baseline deny rules across many VNets. What the service does not do is decide which domains exist or what inspection is sufficient; routing, peering, UDRs and policy must be designed and maintained by the customer, and inspection is only as complete as the traffic paths that are forced through the firewall.",
+      "statement": "Azure Network is a set of connectivity constructs rather than a single product, so domain separation and inspection are assembled from several services. Network security groups and Azure Firewall (policy rules, application rules with FQDN filtering, IDPS in Premium) can restrict and inspect traffic crossing between virtual networks, subnets, on-premises links and the internet; private endpoints keep PaaS traffic on the Microsoft backbone and off the public path. Azure Firewall Premium adds TLS inspection and intrusion detection, and Virtual Network Manager security admin rules give centrally enforced allow/deny at the virtual network level. The gap is that inspection is only as complete as the routing: traffic that bypasses the firewall subnet, uses service tags or public endpoints, or flows east-west without a forced route is not inspected. Nothing in the platform verifies that a given flow was inspected, so the control is met only where the customer designs and maintains forced tunnelling and rule coverage.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "What is Azure Firewall?"
+          "title": "Azure Firewall Premium features",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
           "rel": "reference",
-          "title": "What is a private endpoint?"
+          "title": "Azure Private Endpoint overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-security-admins",
           "rel": "reference",
-          "title": "Security admin rules in Azure Virtual Network Manager"
+          "title": "Security admin rules in Azure Virtual Network Manager",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Network security groups overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1075,17 +1139,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "97f4c124-779e-4498-a3ff-d5529552482e",
       "status": "partial",
-      "statement": "Azure Backup does not protect Azure Network resources: VNets, subnets, NSGs, route tables, Azure Firewall, VPN/ExpressRoute gateways and Private DNS zones are not backup-eligible workloads. What the platform does offer is configuration capture and redeployment. Resource locks (CanNotDelete, ReadOnly) reduce accidental deletion; soft delete and purge protection on Recovery Services vaults and Key Vaults protect those dependent stores; Azure Policy and resource group exports give you the current configuration; and infrastructure as code (Bicep, ARM, Terraform) with state held in a protected storage account lets you rebuild the network deterministically. Restoration validation is a customer process: you must periodically redeploy into a test scope and compare against the exported configuration. The service supplies the mechanism for capture and rebuild, not a proven restore path.",
+      "statement": "Azure Network has no native backup of its own configuration; recovery depends on treating configuration as code. Documented options: export VNets, NSGs, route tables and firewall policies as ARM/Bicep templates or maintain them in Terraform, store them in Git with version history, and redeploy to restore. Azure Backup can protect virtual machines and Azure Files that sit behind the network, and recovery services vaults support test failover and restore validation for those workloads. Azure Resource Manager deployment history and template specs retain prior configurations. What is missing is a service-level, proven restore of network configuration itself: there is no point-in-time restore of a VNet or NSG, and no built-in validation that a redeployment reproduces the prior state. Restoration capability must be proven by the customer through periodic redeployment into a test subscription, which is a customer process rather than a service feature.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/export-template-portal",
           "rel": "reference",
-          "title": "Export a template from Azure resources"
+          "title": "Export templates in the Azure portal",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-arm-restore-vms",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Restore Azure VMs with Azure Backup",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1096,22 +1162,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "d1248f84-d884-4d88-bd35-6bfde1ed22c2",
       "status": "partial",
-      "statement": "Azure RBAC is the authorisation layer for Azure Network resources: role assignments bind a role definition (a set of permitted actions) to a security principal at a scope, and the effective permission is the union of assignments inherited down the management group, subscription, resource group and individual resource hierarchy. Built-in roles such as Network Contributor, Reader and the DNS Zone Contributor role let you separate read-only visibility from change rights, and custom role definitions let you narrow the action set to specific resource types or operations. Azure Policy can deny assignment of broad roles or enforce role-assignment structure. What the platform cannot do is decide what a person's duties require: the least-privilege outcome depends on the customer defining role boundaries, assigning at the narrowest workable scope, and reviewing assignments. Azure also has no native mechanism to prevent a subscription Owner from granting themselves further access, so the minimum-access outcome is only partly a service capability.",
+      "statement": "Azure RBAC is the authorisation layer for Azure Network resources (virtual networks, subnets, network security groups, route tables, load balancers, Azure Firewall, private endpoints, DNS zones). Access is granted by assigning role definitions to security principals at a scope, and the effective permission is the union of all assignments inherited down the management group, subscription, resource group and individual resource hierarchy. Built-in roles such as Network Contributor, Virtual Network Contributor, Network Security Group Contributor and the read-only Reader/Network Reader roles allow reasonably granular least-privilege assignment, and custom role definitions can be authored with specific actions and dataActions to narrow further. However, the service itself does not enforce least privilege: it provides the mechanism, and the organisation must design role definitions, choose scopes and review assignments. Nothing in Azure Network prevents an over-broad assignment such as Owner or Contributor at subscription scope, so the control is only met through customer configuration and ongoing access review.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/networking",
+          "rel": "reference",
+          "title": "Azure built-in roles for Networking",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
           "rel": "reference",
-          "title": "What is Azure role-based access control"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
-          "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "title": "What is Azure role-based access control (Azure RBAC)?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1122,27 +1191,31 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "daaba8b1-bbff-4c44-b0bf-34664bf99997",
       "status": "partial",
-      "statement": "Azure supplies the building blocks for zone-based segmentation but not the zoning decision itself. Virtual networks and subnets define zones; network security groups apply stateful allow/deny rules per subnet or NIC, with default rules that block unsolicited inbound from the internet and from other virtual networks; application security groups group workloads by role so rules follow function rather than address; Azure Firewall provides centralised, logged inspection of traffic crossing zones, including FQDN and threat-intelligence filtering on egress; private endpoints and Private Link keep PaaS traffic on the Microsoft backbone instead of the public internet; and VNet peering, route tables and user-defined routes control which paths exist between zones. Monitoring comes from NSG flow logs, Azure Firewall logs and Network Watcher. What the platform cannot do is decide business criticality, assign workloads to zones, or guarantee that every path is authorised — that requires a documented zone model, deny-by-default rule design, and ongoing review of flow logs. Without those customer processes the controls are only partially met.",
+      "statement": "Azure provides the building blocks for zone segmentation but does not deliver a segmented, monitored topology on its own. Virtual networks and subnets define zones; network security groups apply stateful allow/deny rules per subnet or NIC, with default rules that block unsolicited inbound from the internet and from other virtual networks; application security groups let rules reference workload roles rather than addresses. Azure Firewall gives centralised egress and inter-zone filtering with FQDN and threat-intelligence rules, and virtual network peering or hub-and-spoke topologies control which zones can reach each other. Private endpoints and Private Link keep PaaS traffic off the public internet. What is not native is the zoning decision itself, the business-criticality mapping, and the monitoring of permitted flows: NSG flow logs and Firewall logs must be enabled and shipped to Log Analytics or a SIEM, and rule sets must be authored and reviewed by the customer. Without that governance work the control is only partly met.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
           "rel": "reference",
-          "title": "What is Azure Firewall?"
+          "title": "What is Azure Firewall?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/network-watcher-monitoring-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
           "rel": "reference",
-          "title": "Azure Network Watcher"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
-          "rel": "reference",
-          "title": "What is a private endpoint?"
+          "title": "Virtual network flow logs",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Azure network security groups overview"
+          "title": "Azure network security groups overview",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview",
+          "rel": "reference",
+          "title": "Virtual network peering",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1152,7 +1225,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Network (VNets, NSGs, Azure Firewall, Private Link, DDoS Protection, VPN/ExpressRoute) is assessed against several Australian regimes. Key ones: ACSC ISM network controls (segmentation, gateway/firewall, inbound/outbound filtering, DDoS, cryptographic transit protection); Privacy Act 1988 APP 11 (security of personal information in transit); APRA CPS 234 (network security and third-party arrangements for regulated entities); ASD Essential Eight (network segmentation and admin privilege paths); SOCI Act critical infrastructure obligations; and IRAP-assessed services for PROTECTED. Azure's native controls can support most of these, but effectiveness depends on configuration, and the organisation retains accountability.",
+      "summary": "Azure networking (VNets, NSGs, Azure Firewall, Private Link, DDoS Protection, ExpressRoute/VPN Gateway, Route Server, DNS) is in scope for several Australian regimes. Key ones: ACSC ISM (network security, gateways, segregation, event logging), Privacy Act 1988/APPs (APP 11, and APP 8 for offshore routing), APRA CPS 234 (network controls, incident response), ASD Essential Eight (network segmentation, patching of network devices), SOCI Act critical infrastructure obligations, and NDB scheme. Azure's own capabilities can support these, but compliance depends on your configuration, logging to Sentinel, and assessment — not on the service alone.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1160,14 +1233,34 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/network-overview",
-          "rel": "reference",
-          "title": "Azure network security overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/security/benchmarks/security-controls-v3-network-security",
+          "href": "https://learn.microsoft.com/en-us/azure/security/benchmarks/security-controls-v2-network-security",
           "rel": "reference",
           "title": "Azure Security Benchmark - Network Security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Azure NSG overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-link-overview",
+          "rel": "reference",
+          "title": "Azure Private Link"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-introduction",
+          "rel": "reference",
+          "title": "Azure ExpressRoute"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
@@ -1185,34 +1278,29 @@
           "title": "ASD Essential Eight"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-government/documentation-government-services-networking",
+          "href": "https://www.cisc.gov.au/",
           "rel": "reference",
-          "title": "Azure networking compliance/IRAP context"
+          "title": "Cyber and Infrastructure Security Centre (SOCI Act)"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Network is not a single service but the networking layer of Azure: virtual networks with subnets, private IP addressing, network security groups and application security groups, user-defined routes, VNet peering, private endpoints, Azure Firewall, DDoS Protection, Bastion, VPN Gateway and ExpressRoute, plus load balancing and DNS. It is used with almost every IaaS and PaaS workload, and commonly with Azure Policy, Microsoft Defender for Cloud, Entra ID, Key Vault and Log Analytics. Security rests on segmentation, deny-by-default NSG rules, forced tunnelling to an inspection point, private endpoints to remove public exposure, DDoS and WAF protection at the edge, and centralised flow logging. Note that NSGs are stateful allow/deny filters, not deep inspection; and that effective protection depends on configuration, which the service itself does not guarantee.",
+      "summary": "Azure Network is not a single service but the networking layer of Azure: virtual networks with subnets, private IP addressing, network security groups, user-defined routes, VNet peering, VPN and ExpressRoute connectivity, plus managed edge services such as Azure Firewall, DDoS Protection, Web Application Firewall, Private Link and Bastion. It carries traffic for workloads and controls how they reach each other, on-premises and the internet. Hardening relies on segmentation, default-deny NSGs, forced tunnelling to inspection, private endpoints, DDoS and WAF protection, and centralised logging to a SIEM. Several ISM controls need configuration beyond the platform defaults, and some, such as content inspection of encrypted traffic, are only partly supported.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview",
+          "rel": "reference",
+          "title": "Azure Virtual Network overview"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
           "rel": "reference",
-          "title": "Azure network security groups overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview",
-          "rel": "reference",
-          "title": "Azure virtual network service endpoints"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
-          "rel": "reference",
-          "title": "Azure Private Endpoint overview"
+          "title": "Network security groups overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-network-segmentation",
           "rel": "reference",
-          "title": "Azure Well-Architected: network segmentation"
+          "title": "Azure security baseline: network segmentation"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
@@ -1220,14 +1308,19 @@
           "title": "Azure DDoS Protection overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
           "rel": "reference",
-          "title": "Azure Bastion overview"
+          "title": "Azure Firewall overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-link-overview",
+          "rel": "reference",
+          "title": "Azure Private Link overview"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure networking is a family of services, not one SLA. Microsoft publishes separate SLAs per component: Virtual Network peering/VPN Gateway, ExpressRoute (with its own availability and ExpressRoute Global Reach terms), Azure Firewall, Load Balancer, Application Gateway, Front Door, DDoS Protection, Private Link, DNS and Traffic Manager. These are financial service credits for availability of the data plane, typically 99.9% to 99.99%, measured monthly. They are not RTO or RPO commitments. No Azure SLA states a recovery time objective or recovery point objective, and none guarantees data durability or restoration of configuration. DR posture must be designed by the customer: zone-redundant gateways, multi-region topologies, ExpressRoute plus VPN failover, and IaC for rebuild. Treat SLAs as an availability credit baseline only.",
+      "summary": "Azure networking is a family of services, each with its own SLA rather than one \"Azure Network\" SLA. Relevant ones include Virtual Network (peering and gateway availability), VPN Gateway (connectivity), ExpressRoute (circuit availability, with a higher tier when using zone-redundant gateways), Azure Firewall, Load Balancer, Application Gateway, Front Door, Private Link and DNS. These SLAs are service-credit commitments for availability of the control plane or data path, typically 99.9% to 99.99%, and they do not constitute an RTO or RPO. Microsoft publishes no RTO/RPO for customer workloads; recovery objectives remain the customer's responsibility and must be derived from architecture (zone redundancy, geo-redundant gateways, multi-region designs) and validated by testing. SLA credits are financial remedies, not guarantees of recovery time.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1235,39 +1328,29 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-service-by-category",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance",
           "rel": "reference",
-          "title": "Azure service reliability and availability by category"
+          "title": "Azure reliability guidance"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-expressroute",
+          "href": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpngateways",
           "rel": "reference",
-          "title": "ExpressRoute reliability and disaster recovery"
+          "title": "VPN Gateway overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-gateway-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/expressroute/designing-for-high-availability-with-expressroute",
           "rel": "reference",
-          "title": "VPN Gateway settings including zone redundancy"
+          "title": "Designing for high availability with ExpressRoute"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure networking cost levers are mostly about what you stop paying for, not deallocating a service. Virtual networks, subnets, NSGs, route tables, private endpoints and public IPs carry no hourly charge, so \"shutting down\" them saves nothing and only removes controls. Real savings come from deleting idle public IP addresses and unused ExpressRoute circuits, right-sizing or removing idle load balancers, Application Gateway/Firewall and NAT gateways (which bill hourly regardless of traffic), and using data-transfer levers: private endpoints and service endpoints to keep traffic on the Microsoft backbone, VNet peering versus hub-and-spoke transit, and reserved capacity or savings plans for steady-state gateways. Security implications: removing a firewall, DDoS Protection plan, private endpoint or NSG weakens segmentation and logging, so cost cuts should be risk-assessed and changes logged.",
+      "summary": "Azure networking cost levers differ by resource type. Virtual machines can be deallocated (stopping compute billing) but NICs, public IPs and load balancers persist and keep billing. Public IPs can be released or moved to Standard SKU with static allocation; unused ones should be deleted. Application Gateway, VPN Gateway, ExpressRoute Gateway and Azure Firewall can be deleted or scaled down, but gateways cannot be \"paused\" — deletion removes the connectivity path. ExpressRoute circuits bill for the circuit regardless of use; only the gateway is removable. NAT Gateway and Private Endpoints bill hourly, so idle ones should be removed. Security implications: deleting a firewall, NSG, DDoS Protection plan or private endpoint removes enforcement or private-path controls, and releasing a public IP can change the address an allow-list depends on. Cost controls should be paired with policy, tagging and budget alerts.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview",
-          "rel": "reference",
-          "title": "Azure virtual network service endpoints"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
-          "rel": "reference",
-          "title": "What is a private endpoint?"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/public-ip-addresses",
           "rel": "reference",
-          "title": "Public IP addresses (allocation and billing)"
+          "title": "Public IP address SKUs and allocation"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/delete-resource-group",
@@ -1275,24 +1358,34 @@
           "title": "Delete resources and resource groups"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/savings-plan-compute-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
           "rel": "reference",
-          "title": "Azure savings plans"
+          "title": "Create and manage budgets"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-circuit-peerings",
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/overview",
           "rel": "reference",
-          "title": "ExpressRoute circuits and peering"
+          "title": "Azure Policy overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/resource-locks",
+          "rel": "reference",
+          "title": "Lock resources to prevent changes"
         }
       ]
     },
     "performance": {
-      "summary": "Azure networking performance is tuned through several documented options. Accelerated networking (SR-IOV) on supported VM SKUs reduces latency and CPU overhead; proximity placement groups and availability-zone-aware placement cut inter-VM latency; Premium-tier ExpressRoute and ExpressRoute FastPath raise hybrid throughput; VNet peering, Azure Virtual WAN hubs and Private Endpoints keep traffic on the Microsoft backbone; and Gateway Load Balancer, NAT Gateway and DDoS/ Firewall tiers scale throughput. Each has security implications: accelerated networking and FastPath bypass host virtual filtering, so NSG/UDR inspection may not apply; peering and Virtual WAN widen the trust boundary; Private Endpoints need DNS governance. None of these settings alone demonstrates ISM compliance.",
+      "summary": "Azure networking performance is tuned through several documented options. Virtual network peering and Azure Virtual WAN reduce hairpinning and transit latency; ExpressRoute (with FastPath and ExpressRoute Global Reach) and accelerated networking on supported VM SKUs raise throughput and cut latency; Azure Front Door and CDN offload and cache traffic; Gateway Load Balancer and NAT Gateway improve scale and SNAT port exhaustion; and proximity placement groups, zone-redundant gateways and premium/standard SKU upgrades (Load Balancer, VPN Gateway, Firewall) lift throughput ceilings. Security implications matter: peering and Global Reach bypass inspection unless routed through a firewall or NVA, FastPath skips the gateway, and CDN/Front Door terminate TLS at the edge. None of this proves a live deployment meets ISM controls.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/accelerated-networking-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview",
           "rel": "reference",
-          "title": "Accelerated networking overview"
+          "title": "Virtual network peering"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-introduction",
+          "rel": "reference",
+          "title": "Azure ExpressRoute overview"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/expressroute/about-fastpath",
@@ -1300,24 +1393,29 @@
           "title": "ExpressRoute FastPath"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-peering-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/create-vm-accelerated-networking-cli",
           "rel": "reference",
-          "title": "VNet peering overview"
+          "title": "Accelerated networking"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about",
           "rel": "reference",
-          "title": "Private endpoint overview"
+          "title": "Azure Virtual WAN"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/nat-gateway/nat-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
           "rel": "reference",
-          "title": "NAT Gateway overview"
+          "title": "Azure Front Door"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/nat-gateway/nat-overview",
           "rel": "reference",
-          "title": "Network security groups overview"
+          "title": "Azure NAT Gateway"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/load-balancer/gateway-overview",
+          "rel": "reference",
+          "title": "Gateway Load Balancer"
         }
       ]
     }

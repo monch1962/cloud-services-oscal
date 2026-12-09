@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T23:01:22Z",
+    "generated": "2026-12-09T13:32:24Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "0f59c8bc-7a4f-4c96-a9c0-cfd64c682bd0",
-      "status": "partial",
-      "statement": "Azure Database for PostgreSQL does not decrypt and inspect TLS traffic itself; it terminates TLS at the server and offers no inspection hook. Inspection has to happen at a gateway in front of it. Azure Firewall Premium supports TLS inspection, where the firewall presents a certificate from a customer-managed CA, decrypts the flow, applies application and URL rules, and re-encrypts to the destination. For PostgreSQL this is workable only if the client trusts the firewall's issuing CA and the firewall policy includes the database port and SNI in its inspection scope; the firewall must also be in the path, which means routing application subnets through the hub and reaching the database via private endpoint or peered network. Two limits matter: TLS inspection is a Premium-tier feature, and clients that pin the server certificate or use certificate verification will fail unless the CA chain is trusted. The service provides no native equivalent, so the control depends on firewall configuration rather than on the database service.",
+      "status": "not-supported",
+      "statement": "Azure Database for PostgreSQL does not offer a gateway through which the service decrypts and inspects TLS traffic. The server terminates TLS itself, and the documented options are to require SSL/TLS for connections and to set a minimum TLS version; there is no setting that exposes the plaintext of client sessions to an inspection point. Azure Firewall's TLS inspection feature applies to traffic the firewall proxies, and the firewall does not proxy the PostgreSQL wire protocol to a private endpoint, so it cannot decrypt database sessions. A customer could place a TLS-terminating proxy in front of the server, but that is a customer-built architecture, not a capability of this service, and it would break the end-to-end encryption the service provides. The control as written is not met by native capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection-configuration",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall TLS inspection configuration",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Tutorial: Inspect inbound and outbound traffic with Azure Firewall Premium"
+          "title": "Networking overview for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,25 @@
       "control-id": "ism-0348",
       "uuid": "5cdff8c1-0af8-4df4-b9d8-8850a8548642",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL gives the customer no media-level sanitisation capability: the underlying storage is Microsoft-managed and the customer cannot invoke a wipe, verify a wipe, or obtain per-media sanitisation evidence. What the service does offer is logical and cryptographic disposal. Deleting a server removes the data, and Microsoft documents that deleted server data is not recoverable; a customer-managed key in Key Vault can be deleted or revoked so remaining ciphertext is unreadable (cryptographic erasure); and Azure Backup recovery points for the server can be purged. None of these is a media sanitisation process, and none produces the procedural artefacts a sanitisation procedure requires. The organisation must document its own disposal procedure covering server deletion, key destruction, backup retention expiry and evidence capture, and rely on Microsoft's published data handling and deletion commitments for the physical layer. Treat this as partial: the service supports the disposal actions, not the sanitisation process or its evidence.",
+      "statement": "Azure Database for PostgreSQL is a managed PaaS service: the customer never handles the underlying media, so media sanitisation of disks is performed by Microsoft under its shared-responsibility model and cannot be evidenced or driven by the customer. What the service does expose is a set of data-destruction levers the customer can document in its own procedures: deleting a server removes its data and, unless a retention policy is set, its automated backups; point-in-time restore retention (1-35 days) governs how long backup copies persist after deletion; long-term retention policies in Azure Backup hold copies for up to 10 years and must be removed separately; and customer-managed keys in Key Vault can be revoked or deleted to render encrypted data unreadable (cryptographic erasure). Deletion events are visible in the Azure Activity Log, which can be routed to a Log Analytics workspace, and PostgreSQL server logs can be enabled and sent to the same workspace. The gap is that no native mechanism produces a sanitisation certificate or a per-object destruction audit trail for the managed storage; that must be built from Activity Log queries and Microsoft's compliance documentation.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-business-continuity",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Business continuity overview - Azure Database for PostgreSQL flexible server"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-data-encryption",
           "rel": "reference",
-          "title": "Data encryption with customer-managed keys"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
-          "rel": "reference",
-          "title": "Microsoft compliance offering - ACSC ISM"
+          "title": "Data encryption with customer-managed keys",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,22 +75,25 @@
       "control-id": "ism-0400",
       "uuid": "4755a263-453c-4c29-9a0c-2e32ae1ed40c",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL is a managed PaaS database, so environment segregation is achieved through the Azure resource hierarchy and networking rather than anything the database engine itself enforces. Separate subscriptions give the strongest boundary: distinct resource quotas, separate Azure AD tenants or at least separate role assignments, separate billing, and separate policy scopes. Management groups let you apply differing Azure Policy and RBAC at scale but do not themselves isolate data, and a single subscription can still host multiple environments in separate resource groups, which is the weakest option because resource groups share subscription-level limits, shared owners and shared diagnostic settings. Virtual network integration (delegated subnet) or private endpoints per environment prevent cross-environment network paths, but a public endpoint with a permissive firewall rule defeats that. None of this is on by default: the service supports the segregation, but the customer must design and enforce it, and no control prevents a privileged operator from reading both environments' data.",
+      "statement": "Azure Database for PostgreSQL has no environment concept of its own: a server is a server, and segregation comes entirely from how the customer arranges Azure scoping around it. Separate subscriptions give the strongest boundary, since resource groups, role assignments, policies, quotas and networking are all scoped within a subscription and cross-subscription access requires explicit grants. Management groups sit above subscriptions and carry policy and access inheritance, but they do not themselves separate data; they only let you apply different guardrails to a non-production hierarchy. Resource groups separate lifecycle and RBAC but share a subscription's limits and any subscription-level role assignment. Virtual network integration (delegated subnet, private endpoint, private DNS zone) keeps non-production servers off production networks, but a server can only be injected into one delegated subnet, and peering or hub routing can rejoin them. Managed identities are per-server and cannot be shared across servers, which helps, but identity alone does not partition data. None of these mechanisms prevents a privileged operator from reading both environments; that needs separate administrative identities and approval processes.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/overview",
           "rel": "reference",
-          "title": "Azure resource hierarchy and management groups"
+          "title": "Azure resource hierarchy and scopes",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL flexible server"
+          "title": "Networking in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,17 +104,19 @@
       "control-id": "ism-0430",
       "uuid": "be8e0940-db47-4c66-854e-317673d45184",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL offers several documented ways to cut off access, but none of them is a per-user access removal mechanism. Disabling public network access on a flexible server, or removing firewall rules and private endpoint connections, blocks network paths into the server and can be reversed quickly, but it is all-or-nothing: it affects every client, including legitimate ones, and does nothing about a user who still holds valid credentials and can reach the server through another permitted path. Rotating the administrator password or the Entra ID administrator assignment removes one identity's ability to authenticate, but the server has no per-user accounts of its own beyond PostgreSQL roles, so removing a person's access means dropping or altering their database role, which is a manual, per-server task with no central revocation. Azure Policy deny effects can prevent new deployments or changes but do not remove existing access. The practical pattern is to remove the person's Entra ID or PostgreSQL role and rely on network controls as a backstop; the same-day requirement is achievable only through customer process, not a single native switch.",
+      "statement": "Azure Database for PostgreSQL offers several documented levers for cutting off access quickly, but none is a per-user access suspension. Disabling public network access on a flexible server removes the public endpoint immediately and can be reversed in the same way, though private endpoint and VNet-integrated paths remain reachable and must be handled separately. Rotating the administrator password forces existing connections to fail on reconnect, but established sessions persist until they end, and Microsoft Entra-only authentication removes password sign-in entirely. Azure Policy deny effects can block new deployments and configuration changes but do not remove existing access. Deleting firewall rules is reversible but coarse. None of these map to an individual user's entitlement; removing a person's access is done through Entra ID group membership or by dropping their PostgreSQL role, and the service itself does not schedule or enforce same-day removal. That requires a customer joiner/mover/leaver process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL flexible server"
+          "title": "Networking in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-manage-azure-ad-users",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Manage Microsoft Entra ID users in Azure Database for PostgreSQL"
+          "title": "Configure Microsoft Entra authentication for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -117,22 +127,18 @@
       "control-id": "ism-0445",
       "uuid": "c965f12a-935b-43c0-9749-ff0d887ca53f",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL is a managed platform service, so the privileged identities that matter are Azure control-plane and data-plane identities rather than server operating-system accounts. Azure RBAC does let an organisation keep privileged access separate: the built-in Owner, Contributor, Reader and service-specific roles (such as PostgreSQL Flexible Server Contributor and the data-plane roles for Entra ID authentication) can be assigned to a dedicated group or account that is used only for administrative duties, and Microsoft Entra Privileged Identity Management can make those assignments eligible and time-bound rather than permanent. What the service does not do is create or enforce the dedicated account itself: whether a person signs in with a separate privileged identity, and whether that identity is used for anything else, is a customer identity-governance decision. Assigning Owner or Contributor at subscription scope also grants far more than PostgreSQL administration, which works against the intent of a dedicated privileged account.",
+      "statement": "Azure Database for PostgreSQL is a managed platform service, so the privileged identities that matter are Azure control-plane identities (Owner, Contributor, Reader, and the service-specific roles such as PostgreSQL Flexible Server Contributor, plus Microsoft Entra administrator for data-plane auth) rather than database superusers. Microsoft Entra ID and Azure RBAC can support dedicated privileged accounts: separate accounts per person, privileged access groups, and Privileged Identity Management for just-in-time activation. However, nothing in the service enforces that a human uses a dedicated account; it depends on the customer's identity governance, conditional access and PIM configuration. The service also exposes a server administrator login (and, on Flexible Server, a password-authenticated admin) which is a shared built-in identity, not a per-person privileged account, so that path cannot satisfy the control and should be avoided or tightly controlled.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
-          "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management?"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -143,17 +149,19 @@
       "control-id": "ism-1030",
       "uuid": "5119edc8-53a0-4475-b493-38f130594a1d",
       "status": "not-supported",
-      "statement": "Azure Database for PostgreSQL is a managed database platform as a service. It offers no network intrusion detection or prevention capability of its own: there is no inline inspection engine that evaluates traffic against a firewall ruleset and raises alerts on rule violations. Network controls around the service (private endpoints, VNet integration, NSGs, Azure Firewall) filter traffic but do not produce NIDS/NIPS-style alerts for traffic that contravenes a rule. The nearest documented options are Defender for Cloud's network-layer detections and Azure Firewall Premium IDPS, but those are separate services applied to the surrounding network, not to the database service, and they do not sit immediately inside an outermost firewall for the database endpoint. This control must be met by a dedicated NIDS/NIPS deployed in the customer's network path.",
+      "statement": "Azure Database for PostgreSQL is a managed PaaS database and does not provide, host, or manage a network intrusion detection or prevention system. There is no inline inspection point inside the platform's outer boundary that inspects traffic to the database endpoint and generates alerts against a firewall ruleset. Network controls available to the service — private endpoints, VNet integration, NSGs on the delegated subnet, Azure Firewall, and the built-in PostgreSQL firewall rules — filter traffic but do not perform signature-based intrusion detection or prevention. To meet this control an organisation must deploy its own NIDS/NIPS (for example a network virtual appliance or Azure Firewall Premium IDPS) in the inspected path, and even then east-west traffic to a private endpoint may not be visible without deliberate traffic redirection. This is a genuine gap in the service, not a configuration omission.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium IDPS",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL flexible server"
+          "title": "Networking in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -164,12 +172,13 @@
       "control-id": "ism-1139",
       "uuid": "a0a95334-c217-403d-8565-0baad8fc3579",
       "status": "partial",
-      "statement": "Flexible Server exposes a minimum TLS version setting (TLS 1.2 or TLS 1.3, depending on the server version and tier), and connections below the floor are rejected. The service does not automatically track the newest TLS release: the floor is a static configuration you set, and older server versions may not offer TLS 1.3 at all. There is no mechanism that forces the latest version as it is published, so keeping to the newest TLS requires the customer to review and raise the setting as Microsoft adds support. The control is therefore only partly supported by the platform.",
+      "statement": "Flexible Server exposes a server parameter, ssl_min_protocol_version, that can be set to TLSv1.2 or TLSv1.3, and the portal offers a minimum TLS version setting. TLS 1.3 is available on newer PostgreSQL engine versions, so the latest version can be required. However, the service does not automatically move to the newest TLS version as it is released; the minimum is a customer-set parameter that must be reviewed and raised, and older engine versions may not offer TLS 1.3 at all. Clients that cannot negotiate the configured minimum are refused, which is the intended behaviour. Meeting the control therefore depends on the parameter being set to the highest version the engine supports and kept current, plus client-side support. The service provides the mechanism but does not enforce 'latest' on its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-connect-with-tls",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-ssl-tls",
           "rel": "reference",
-          "title": "Connect with TLS/SSL"
+          "title": "TLS configuration and ssl_min_protocol_version",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -179,18 +188,14 @@
     {
       "control-id": "ism-1175",
       "uuid": "4b6a0c99-94d4-407d-842f-f1c1758b4636",
-      "status": "partial",
-      "statement": "The service can be made unreachable from the internet, which removes one avenue for privileged accounts to use it as a path to online services: with public network access disabled and a private endpoint, a privileged account cannot connect to the database from outside the private network. Azure Firewall in the hub, with FQDN and network rules and a default-deny posture, can block privileged accounts' egress to internet, email and web services from the VNets that host administrative tooling, and NSGs can do the same at the subnet level. However, the database service does not know or enforce which accounts are privileged, and it cannot restrict an administrator's general internet use from their own device. That restriction depends on firewall policy, conditional access, and endpoint controls outside this service, so the control is only partly addressed here.",
+      "status": "not-supported",
+      "statement": "Azure Database for PostgreSQL has no concept of privileged user accounts with internet, email or web access, and cannot restrict what a database administrator does from their own workstation. Database roles are confined to the server; the service cannot prevent an administrator from browsing the web on the machine they administer from. The only related lever is that the server's own management plane is reachable over the internet by anyone holding Azure RBAC rights, which the service does not restrict by network location. Meeting this control requires customer-side measures outside the service: dedicated administrative workstations or a Bastion-hosted jump host with no general internet path, egress filtering via Azure Firewall, and conditional access or PIM policies limiting privileged sign-in. None of these are provided or enforced by the database service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Firewall?"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private-link",
-          "rel": "reference",
-          "title": "Private access with private endpoints - Azure Database for PostgreSQL"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -201,22 +206,25 @@
       "control-id": "ism-1255",
       "uuid": "dff13205-abcd-45c9-bc37-1820a508677f",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL (Flexible Server) supports duty-based restriction of database access through several documented mechanisms. Microsoft Entra authentication lets identities be tied to Entra principals and groups rather than shared passwords, and PostgreSQL native roles, GRANT/REVOKE privileges, row-level security policies, column privileges, views and Dynamic Data Masking (PostgreSQL 16 and later, via pg_ddm) can each narrow what a role may read or change. However, the service does not enforce duty separation itself: it provides the primitives, and the customer must design roles, grant least privilege, enable RLS policies and masking, and keep the server owner and superuser-like accounts tightly held. Masking is not a substitute for privilege control because a privileged user can bypass it. Nothing in the platform prevents a customer from granting broad rights, so the control is only met through customer configuration and ongoing review.",
+      "statement": "Azure Database for PostgreSQL (Flexible Server) supports restricting access by duty through several documented mechanisms. Microsoft Entra authentication lets identities be managed centrally and mapped to PostgreSQL roles, and native PostgreSQL roles, GRANT/REVOKE privileges, row-level security policies, column-level grants, and views can all be used to limit what each user can read or change. Dynamic Data Masking is not available on this service, so masking must be done with views or column privileges instead. Always Encrypted is also not offered, so column-level encryption is not a native option. Critically, the service does not enforce these restrictions itself: the provider supplies the primitives, but the customer must design roles, policies and grants. Nothing in the platform prevents a role with broad privileges from being created, and the server administrator role bypasses row-level security unless FORCE ROW LEVEL SECURITY is set. The control is therefore only partly met by the service's own capabilities.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-extensions",
+          "rel": "reference",
+          "title": "PostgreSQL extensions supported",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Configure Microsoft Entra authentication"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/security-advanced-threat-protection",
-          "rel": "reference",
-          "title": "Advanced threat protection"
+          "title": "Configure Microsoft Entra authentication",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -227,22 +235,18 @@
       "control-id": "ism-1263",
       "uuid": "853e10b4-492c-44ee-8632-a5fa94b02c33",
       "status": "partial",
-      "statement": "The service supports separating administrative identities per server application in two ways. In the Azure control plane, role assignments can be scoped to an individual flexible server or resource group rather than the subscription, so a group administering one application's database server need not hold rights over another's. In the data plane, Microsoft Entra ID authentication on flexible servers allows individual Entra principals to be mapped to PostgreSQL roles, and the server's built-in administrator role can be reserved for a small set of identities while application-specific roles are granted narrower privileges. The service does not itself enforce one unique privileged account per server application: it provides the scoping and role-mapping primitives, and the customer must design the role assignments and PostgreSQL role grants so that no shared administrative identity spans multiple applications. Where a single Contributor assignment at subscription scope is used, the separation is lost.",
+      "statement": "The service supports per-application separation of database identities: on Flexible Server you can create multiple PostgreSQL roles/logins per server, use Microsoft Entra authentication with individual Entra principals mapped to database roles, and grant least-privilege privileges per application schema. On the Azure side, RBAC assignments can be scoped to individual servers rather than the subscription, so an application's operator group can be given rights over only its own server. What the service does not do is enforce that each server application has its own unique privileged account: the built-in server administrator is a single shared identity per server, and the customer must design and operate the per-application accounts and avoid sharing the admin credential. So the capability exists but compliance depends on customer configuration.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-azure-ad-authentication",
           "rel": "reference",
-          "title": "Microsoft Entra ID authentication with Azure Database for PostgreSQL"
+          "title": "Microsoft Entra authentication with Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-manage-azure-ad-users",
           "rel": "reference",
-          "title": "Manage Microsoft Entra ID users and roles"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
-          "rel": "reference",
-          "title": "Understand scope for Azure RBAC"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -253,17 +257,19 @@
       "control-id": "ism-1268",
       "uuid": "1b2212b7-a67b-454c-9076-b192ecb8aa26",
       "status": "partial",
-      "statement": "Need-to-know can be supported through PostgreSQL roles and minimum privileges, views that expose only permitted columns and rows, row-level security, column-level grants, and Dynamic Data Masking for non-privileged readers. Always Encrypted is not available: that capability belongs to SQL Server and Azure SQL, and PostgreSQL Flexible Server has no client-side column encryption feature of that kind, so encryption at rest is disk-level only and any application-level encryption must be built by the customer. Data tokenisation is likewise not a service feature; it would have to be implemented in the application or an upstream service. Masking is bypassable by roles with sufficient privilege. The service supplies the mechanisms but does not enforce need-to-know on its own, so the control depends on customer design and review.",
+      "statement": "Need-to-know can be approximated using PostgreSQL's own features: least-privilege roles, schema and table grants, views that expose only permitted columns and rows, and row-level security. The service adds Entra-based identity so access can be tied to directory accounts rather than shared passwords. However, two named mechanisms are absent. Data tokenisation is not a service feature; there is no built-in tokenisation or format-preserving encryption, and any tokenisation must be implemented in the application or via extensions the customer installs. Always Encrypted, which would keep data unreadable to the database engine, is not available on Azure Database for PostgreSQL. Dynamic Data Masking is likewise not offered. The provider does not enforce minimum privilege by default; the customer must build and maintain the role model. The service therefore supports the control but does not satisfy it on its own.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/security-advanced-threat-protection",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Advanced threat protection"
+          "title": "Configure Microsoft Entra authentication",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -274,17 +280,19 @@
       "control-id": "ism-1273",
       "uuid": "a2e4fec5-b0e5-4b9c-81e1-9433f2d1589f",
       "status": "partial",
-      "statement": "The service does not provide environment segregation as a built-in construct; there is no notion of an environment tier inside a server. Segregation is achieved by deploying separate Flexible Server instances per environment, optionally in separate resource groups, subscriptions, virtual networks or private endpoints, with separate Entra identities and database roles per instance. Azure Policy, management groups and RBAC can enforce that separation, and network isolation via VNet integration or private access prevents cross-environment connectivity. Because this is entirely a deployment and governance pattern rather than a service-enforced boundary, the control is only met if the customer actually provisions distinct servers and credentials and prevents shared administrative identities across environments.",
+      "statement": "The service provides the building blocks for environment segregation but does not enforce it. Each environment can be a separate Flexible Server instance, placed in its own resource group, subscription, virtual network or delegated subnet, with its own private DNS zone and its own Entra administrators and database roles. Network access can be restricted to private endpoints or VNet integration, and separate credentials per environment are straightforward. What the service does not do is create or police that separation: there is no built-in environment concept, no policy that prevents a production server being placed in a development resource group, and no automatic credential isolation. Achieving segregation depends on the customer's landing-zone design, Azure Policy, RBAC scoping and subscription boundaries. The platform supports the control but leaves the design and its enforcement to the customer.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL Flexible Server"
+          "title": "Networking in Azure Database for PostgreSQL Flexible Server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -295,12 +303,13 @@
       "control-id": "ism-1369",
       "uuid": "bdff8e6d-d8b0-4307-a937-8e6577fc1aef",
       "status": "not-supported",
-      "statement": "Azure Database for PostgreSQL does not expose a cipher suite configuration. The TLS handshake is terminated by the service, and the customer cannot select, restrict or order cipher suites, nor confirm that AES-GCM is the negotiated suite for a given connection. There is no server parameter or portal setting for cipher suites, and no documented option to disable non-AES-GCM suites. Because the service offers no mechanism to enforce this, the control cannot be met through the service's own configuration; any assurance would have to come from the provider's platform-level TLS configuration, which is not customer-controllable or documented per-connection.",
+      "statement": "Azure Database for PostgreSQL does not provide a customer-facing setting to restrict TLS connections to AES-GCM cipher suites. Cipher suite selection is determined by the PostgreSQL server build and the OpenSSL library it links against, together with what the client offers during the handshake; the server parameter surface exposes the minimum protocol version but not a cipher list. There is no documented option to disable CBC-mode or other non-GCM suites on the managed service. A customer cannot therefore configure the service itself to guarantee AES-GCM only. The practical compensating approach is to constrain the client side, for example by configuring drivers and libpq-based clients to offer only GCM suites, and to verify negotiated ciphers in testing, but that is a customer-built measure rather than a service capability.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-connect-with-tls",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-ssl-tls",
           "rel": "reference",
-          "title": "Connect with TLS/SSL"
+          "title": "TLS settings available on Flexible Server",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -311,17 +320,19 @@
       "control-id": "ism-1385",
       "uuid": "1317bcbe-beb3-40fe-97ff-f7a668029016",
       "status": "partial",
-      "statement": "The database side of administrative segregation is well supported: with public network access disabled and a private endpoint, no management or data path exists from the internet, and administrative access to the server is through the Azure control plane (Entra ID/RBAC) rather than a network-reachable admin interface. Azure Bastion provides browser or native-client RDP/SSH to jump hosts inside a dedicated AzureBastionSubnet without exposing those hosts to inbound internet traffic, which is the documented pattern for segregated admin access. The gap is that Bastion and the admin VNet are separate services the organisation must deploy, size, and govern; the PostgreSQL service alone does not segregate administrative infrastructure, and Bastion does not restrict what an administrator does once connected. NSGs on the admin subnet and just-in-time access are also customer-built.",
+      "statement": "The database itself has no administrative plane reachable from the internet once public network access is disabled and private access is used; management is performed through the Azure control plane (portal, CLI, ARM), which is authenticated and RBAC-controlled rather than network-exposed. Administrative access to the data plane can be confined to a dedicated management subnet or a jump host, with Azure Bastion providing browser-based RDP/SSH to that host without a public IP on it, and Azure Firewall or NSGs restricting the management subnet's egress. The gap: Azure Bastion and the management subnet are separate services the customer must deploy and route correctly; the database service does not itself segregate administrative traffic from application traffic, and anyone with control-plane RBAC rights can administer the server from any internet location. Restricting that requires customer-side policy such as conditional access, PIM and management-group scoping.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
           "rel": "reference",
-          "title": "What is Azure Bastion?"
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private-link",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Private access with private endpoints - Azure Database for PostgreSQL"
+          "title": "Networking overview - Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -332,12 +343,13 @@
       "control-id": "ism-1416",
       "uuid": "8c9a3d7f-08d7-43e3-a41a-2ac6c35e58fc",
       "status": "not-applicable",
-      "statement": "This control concerns host-based firewalls on workstations and servers. Azure Database for PostgreSQL Flexible Server is a managed platform service: customers do not get an operating system, do not install agents or firewall software on the database host, and cannot configure a host firewall on it. The equivalent network filtering for the database is provided at the platform layer by private endpoints, the public network access setting, and NSGs on the client subnets, which are covered under the segmentation control. Any workstation or jump host used to administer or query the database is a separate compute resource and must be assessed against this control in its own right; the PostgreSQL service cannot satisfy it.",
+      "statement": "This control concerns host-based firewalls on workstations and servers. Azure Database for PostgreSQL is a managed platform service: customers get no operating system, no host firewall and no ability to install one. Network filtering for the database is done at the network layer instead, through NSG rules on the delegated and client subnets, Azure Firewall policy, and the service's own firewall rules for public access mode. Those mechanisms are covered under the segmentation control; they are not a substitute for a software firewall on the customer's own workstations and servers, which remains a separate obligation for any hosts connecting to the database.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-network-security",
           "rel": "reference",
-          "title": "Networking overview - Azure Database for PostgreSQL Flexible Server"
+          "title": "Network security - Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -348,22 +360,31 @@
       "control-id": "ism-1431",
       "uuid": "1ad769b3-612f-4f09-9f3b-252fcd9631b3",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL Flexible Server is a managed database endpoint, not an internet-facing application tier, so most DoS discussion points are contractual and organisational rather than service features. Microsoft publishes resilience and shared-responsibility material, Azure Service Health and Azure Monitor alerting can be configured by the customer to notify on availability and connection failures, and Azure DDoS Protection (Network Protection or IP Protection) plus Azure Front Door with WAF and rate limiting can be applied to any public front end that calls the database. However, the service itself offers no documented statement of DoS capacity, no cost model for DoS-induced charges, no provider-side threshold for disabling the service, and no pre-agreed incident actions; those must be negotiated with Microsoft (account team, support plan, enterprise agreement) and recorded in the organisation's own DoS plan. Upstream traffic blocking is handled by Microsoft's edge for platform-level attacks but is not documented per-service.",
+      "statement": "Azure Database for PostgreSQL is a managed database endpoint, not an internet-facing front end, so most of the DoS discussion is about the services that call it and the platform that hosts it. Microsoft documents Azure DDoS Protection (Network Protection and IP Protection tiers) for virtual networks, including adaptive tuning, attack telemetry and alerts, and cost protection credits for scale-out charges incurred during a documented attack. Azure Front Door provides edge absorption, rate limiting and WAF. For the database itself, the documented throttling levers are compute and storage autoscale ceilings, connection limits per compute size, and PgBouncer for connection pooling; callers can be throttled with API Management rate-limit and quota policies. What the provider does not document is a per-service statement of capacity to absorb attacks, notification thresholds, agreed thresholds for disabling functionality, pre-approved response actions, or upstream traffic-blocking arrangements. Those items must be negotiated in the support and incident-response arrangements rather than read from product documentation.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/connection-pooling?view=azuresql",
+          "rel": "reference",
+          "title": "Connection pooling (PgBouncer for Azure Database for PostgreSQL)",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison",
           "rel": "reference",
-          "title": "Azure Front Door overview"
+          "title": "DDoS Protection SKU comparison",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Azure Database for PostgreSQL limits",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -374,17 +395,19 @@
       "control-id": "ism-1436",
       "uuid": "cacf3172-e784-4f8f-a683-835d302b933e",
       "status": "partial",
-      "statement": "Segregation is achievable through deployment design rather than a database feature. Flexible Server can be placed in a delegated subnet inside a dedicated virtual network with private-only access, network security groups, and no public endpoint, which separates it from internet-facing workloads; separate servers or separate resource groups and subscriptions can isolate critical data from more exposed tiers. Azure DDoS Protection applied to the virtual network and Front Door/WAF in front of the public tier add further separation of attack surface. The service does not itself enforce segregation: if a critical and a non-critical workload share one server, one network, or a public endpoint, nothing in the platform prevents that, and the customer must design and monitor the boundary. Note also that private-only access removes the database from direct internet attack paths entirely, which is the strongest available mitigation.",
+      "statement": "Azure Database for PostgreSQL can be placed in a delegated subnet with private endpoints and no public network access, which keeps it off the internet path and out of the blast radius of volumetric attacks aimed at public-facing workloads. Network security groups and private DNS control which workloads may reach it. Segregation of the database from more exposed services is therefore achievable through network design, but it is a customer architecture decision: the service does not itself enforce separation between critical and non-critical consumers, and a shared instance will serve both. Where critical and non-critical workloads must be isolated, separate servers, separate virtual networks or separate subscriptions are needed. The platform does not provide a documented mechanism that automatically isolates a database during an attack on another service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-network-security",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
+          "title": "Network security for Azure Database for PostgreSQL",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private-link",
           "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL Flexible Server"
+          "title": "Private access with private link for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -395,22 +418,25 @@
       "control-id": "ism-1508",
       "uuid": "6a9dbe1f-8822-431e-a2fa-5350dabc3e2a",
       "status": "partial",
-      "statement": "Privileged access to a PostgreSQL flexible server can be constrained with Azure RBAC: assign Contributor or narrower custom roles scoped to the single server or its resource group rather than the subscription, and reserve Owner and User Access Administrator for a small set. Custom roles can exclude actions such as deleting the server or changing networking. Privileged Identity Management adds eligible (rather than permanent) assignments with approval, justification, MFA, and time-bound activation for these roles. What Azure RBAC cannot do is limit what a privileged administrator can do inside the database: a server administrator role in PostgreSQL, or anyone able to reset the admin password or read credentials, has broad data access. Restricting that requires database-side role design and Entra ID authentication. The control is therefore partly met by platform configuration and partly dependent on customer process and database configuration.",
+      "statement": "Privileged access to a PostgreSQL flexible server can be constrained in several ways. Azure RBAC assignments at resource group or server scope limit who holds Contributor or Owner-equivalent rights over the server resource, and custom roles can exclude destructive actions such as delete or firewall rule changes. Privileged Identity Management can make eligible (rather than permanent) the roles that grant administrative control, requiring activation with justification, approval, and MFA, and optionally limiting activation duration and requiring ticket references. For database-level privilege, PostgreSQL's own role and grant model (including the azure_pg_admin and server admin roles) governs what a privileged database user can do, and Microsoft Entra ID administrators can be designated for the server. The gap: PIM does not govern PostgreSQL in-database roles, and the built-in server administrator account is not subject to PIM. Limiting privileged database access therefore requires separate database role design and controls on local authentication.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
+          "href": "https://learn.microsoft.com/en-us/azure/active-directory/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-azure-ad-authentication",
           "rel": "reference",
-          "title": "What is Azure role-based access control"
+          "title": "Microsoft Entra authentication with Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-add-users",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "Manage PostgreSQL roles and users",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -421,22 +447,19 @@
       "control-id": "ism-1509",
       "uuid": "17134466-1e35-4236-bc04-b477beec51cb",
       "status": "partial",
-      "statement": "Privileged access events for the service are logged in two places. Control-plane role assignments, PIM activations and approvals, and resource changes are recorded in the Entra ID audit log and the Azure Activity log, which can be routed to a Log Analytics workspace, storage account or event hub through a diagnostic setting. Data-plane privileged activity, such as role membership changes and privileged statements, is captured in the PostgreSQL server logs (pgaudit) and can be streamed to the same destinations. Neither stream is on by default: diagnostic settings, audit logging and pgaudit must be explicitly enabled, and pgaudit requires a server parameter change and a restart. Central logging is therefore achievable but depends on customer configuration, and the service does not itself aggregate or retain the events centrally. Partial rather than implemented because the centralisation is a customer-built pipeline.",
+      "statement": "Privileged activity against the server is logged in two separate planes. Control-plane changes (role assignments, firewall rules, server configuration, administrator resets) are recorded in the Azure Activity Log and, if enabled, in Entra audit and sign-in logs, and can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings. Data-plane privileged events are captured only if pgaudit is enabled on the server; the server parameter pgaudit.log can be set to cover role, ddl, write and function statements, and these logs are emitted to the PostgreSQL server log and then to Azure Monitor diagnostic logs. The gap is that pgaudit is off by default, superuser-level actions and some administrative statements are not fully covered, and the service does not itself centralise the logs — the organisation must configure diagnostic settings and a workspace with appropriate retention and access controls. Without that configuration, privileged database events are not centrally logged.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
-          "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-audit",
           "rel": "reference",
-          "title": "Audit logging in Azure Database for PostgreSQL"
+          "title": "pgAudit in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-audit",
           "rel": "reference",
-          "title": "Microsoft Entra audit logs"
+          "title": "Configure and access audit logs",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -447,17 +470,19 @@
       "control-id": "ism-1511",
       "uuid": "3f323061-b376-43cc-98dd-194b6749a858",
       "status": "partial",
-      "statement": "Retention is configurable per server, with a default of seven days and a maximum of 35 days for automated backups, and the retention setting can be aligned to business criticality. Geo-redundant backup storage can be selected at creation for regional resilience. The service cannot retain backups beyond that maximum window, so any requirement for longer retention, archival tiers or retention tied to records obligations must be met by exporting backups to Azure Backup or immutable storage under a separate policy. Configuration and settings are not captured by the automated backup at all; they must be retained as infrastructure as code and version-controlled templates. The service therefore supports the control within its window but does not satisfy it end to end.",
+      "statement": "The service lets the customer set a backup retention period between 7 and 35 days, choose locally or geo-redundant backup storage, and take on-demand backups before significant changes, which allows retention to be aligned to business continuity requirements within that ceiling. It does not itself map retention to business criticality, and it cannot retain backups beyond 35 days; longer retention requires customer-managed export to storage or another archival mechanism. Deletion protection is a separate matter: a CanNotDelete resource lock on the server prevents accidental removal of the server and its configuration, but locks do not extend the backup retention window and do not protect exported copies. Configuration settings are not backed up by the service, so capturing them in infrastructure as code is required for full recoverability.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Lock your Azure resources to protect them from changes",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
           "rel": "reference",
-          "title": "Backup and restore in Azure Database for PostgreSQL flexible server"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-business-continuity",
-          "rel": "reference",
-          "title": "Business continuity overview"
+          "title": "Backup and restore in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -468,17 +493,25 @@
       "control-id": "ism-1574",
       "uuid": "715b4dab-8333-4cea-834a-7ca8f701263f",
       "status": "partial",
-      "statement": "The service provides the technical means for portable data extraction but does not itself document anything contractually. Native PostgreSQL tools (pg_dump, pg_restore) work against the server, and Azure Database for PostgreSQL flexible server supports on-demand and automated backups with configurable retention, plus point-in-time restore and geo-redundant backup options, so data can be exported for migration or decommissioning. Long-term retention and immutability are delivered through Azure Backup vaults rather than the server alone. What the service cannot do is put a portability commitment into the contract: the obligation to document backup, migration and decommissioning arrangements, and the absence of data loss, sits in the agreement with Microsoft and in the organisation's own service documentation. Configuration to note: backup retention period, geo-redundancy choice, and whether backups are copied to a vault with a retention policy. Partial, because the capability exists but the contractual documentation is outside the service.",
+      "statement": "The service supports portable data handling but the contractual element is outside the service. On the technical side, pg_dump and pg_restore work against Azure Database for PostgreSQL, and Azure-native export options exist, so full logical backups can be taken to customer-controlled storage at any time; the same dumps support migration to another PostgreSQL deployment and give a decommissioning path that does not depend on the provider. Backup retention and long-term retention settings determine how long copies remain available before deletion. What the service cannot do is document anything in a contract: the requirement that backup, migration and decommissioning arrangements be written into the agreement with the provider is met only through the Microsoft Product Terms, the Microsoft Data Protection Addendum and any negotiated enterprise agreement, and must be reviewed by the organisation's contract owners. The service provides the technical means; the contractual obligation is a separate, customer-side action.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
           "rel": "reference",
-          "title": "Backup and restore in Azure Database for PostgreSQL flexible server"
+          "title": "Backup and restore in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-business-continuity",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-migrate-dump-restore",
           "rel": "reference",
-          "title": "Business continuity overview"
+          "title": "Migrate using dump and restore",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Microsoft-Products-and-Services-Data-Protection-Addendum-DPA",
+          "rel": "reference",
+          "title": "Microsoft Products and Services Data Protection Addendum",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -489,22 +522,19 @@
       "control-id": "ism-1579",
       "uuid": "1ecd357a-b487-4212-bda3-709d54fe2820",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL Flexible Server supports compute and storage scaling, and read replicas can be added to spread read load, but the service does not itself autoscale compute or storage in response to demand. There are no autoscale rules for the database tier; scaling is a deliberate operation that may involve a restart, and storage can only grow. What the platform does provide is the telemetry to drive capacity planning: Azure Monitor metrics for CPU, memory, IOPS, storage used and active connections, plus metric alerts and autoscale for surrounding compute such as App Service or VM scale sets. So the provider's dynamic scaling of the database is not something that can be verified as a genuine spike response; the customer must verify their own scaling runbook and the headroom of the chosen tier. Testing means load-testing against a non-production server, watching the metrics, and rehearsing the scale operation and its downtime.",
+      "statement": "The service can scale compute and storage, but not automatically in response to demand. Flexible Server supports changing the compute tier and size, and storage can be grown online, but these are deliberate administrative operations; there is no autoscale rule engine for the database server itself, and storage cannot be shrunk. Read replicas can be added to spread read load, again as a manual action. So the provider's dynamic-scaling capability is limited to elastic resize rather than demand-driven autoscaling, and any automated response must be built by the customer, for example an Azure Automation or Logic Apps runbook that reads metrics and issues a resize. Testing: run a load test against a non-production server, watch CPU, memory and storage metrics, and confirm the resize path and its downtime characteristics; verify that any customer-built automation triggers and completes, and that the resulting capacity meets the modelled peak.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/metrics-supported",
-          "rel": "reference",
-          "title": "Supported metrics for Azure Database for PostgreSQL"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-compute-storage",
           "rel": "reference",
-          "title": "Compute and storage options"
+          "title": "Compute and storage options in Flexible Server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-read-replicas",
           "rel": "reference",
-          "title": "Read replicas"
+          "title": "Read replicas in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -515,22 +545,25 @@
       "control-id": "ism-1580",
       "uuid": "7c3ee9e3-dc82-437a-889b-f01de56d54f9",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL Flexible Server offers zone-redundant high availability, where a standby server is maintained in a different availability zone in the same region and failover is automatic, with a documented recovery time objective. This is the service's own mechanism for automatic transition between zones and it is enabled per server at creation or by configuration. The gap is that zone redundancy is a per-server choice, not a platform guarantee: single-zone (non-HA) servers, and the Burstable tier, do not provide it, and the service does not fail over across regions automatically. Cross-region continuity relies on read replicas or geo-restore, which are customer-driven and not automatic. Testing is by forcing a planned failover through the portal, CLI or API and observing the outage window and endpoint behaviour, and by reviewing the server's HA health state and failover events in the activity log.",
+      "statement": "Azure Database for PostgreSQL Flexible Server offers zone-redundant high availability, where a standby server is maintained in a different availability zone in the same region and failover is automatic, with the standby promoted when the primary becomes unavailable. This is the service's native mechanism for automatic transition between zones and it is enabled per server at creation or by configuration change. The gap is that zone redundancy is a per-server choice, not a platform default: single-zone servers, and the Burstable tier, do not provide it, so the control depends on the deployment being configured that way and on the region offering multiple zones. Cross-region resilience is a separate matter — geo-redundant backups and read replicas in another region are not automatic zone transition and require customer-driven promotion. Testing: force a failover through the portal, CLI or API and observe the downtime window and that the server name and connection string remain valid; review the server's HA health state and failover events in the activity log.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-high-availability",
           "rel": "reference",
-          "title": "High availability in Azure Database for PostgreSQL Flexible Server"
+          "title": "High availability in Azure Database for PostgreSQL Flexible Server",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-manage-high-availability-portal",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-high-availability-cli",
           "rel": "reference",
-          "title": "Manage high availability in the portal"
+          "title": "Configure high availability with the CLI",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-perform-planned-failover",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-trigger-a-manual-failover",
           "rel": "reference",
-          "title": "Perform a planned failover"
+          "title": "Trigger a manual failover",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -540,23 +573,20 @@
     {
       "control-id": "ism-1581",
       "uuid": "c522f02c-12f1-4677-9425-7222f72b6b4c",
-      "status": "implemented",
-      "statement": "Azure Database for PostgreSQL Flexible Server emits platform metrics to Azure Monitor continuously, including CPU and memory utilisation, storage used and remaining, IOPS, active and failed connections, transaction and query throughput, replication lag and maximum physical replication lag. These can be charted, queried with Log Analytics, and used in metric alert rules with action groups to notify or trigger automation. Availability can be monitored through resource health, activity log alerts on failover and restart events, and the HA health state of the server. Diagnostic settings can forward server logs and metrics to a Log Analytics workspace, storage account or event hub for retention and correlation. The service supplies the telemetry and alerting; the customer must configure the alert rules, thresholds and action groups, and test them by simulating conditions or using the alert test action.",
+      "status": "partial",
+      "statement": "Azure Monitor provides near-real-time platform metrics for Flexible Server, including CPU percent, memory percent, storage used and percent, active connections, IOPS, transaction and query latency, and replication lag, plus the HA health state. Metric alerts, activity log alerts and log-based alerts can fire on thresholds, and action groups can notify or trigger automation. This gives the monitoring substrate, but continuous real-time monitoring as an operational outcome requires the customer to define the alert rules, retention and notification routing, and to review them; the service does not ship a preconfigured capacity and availability monitoring baseline. Diagnostic settings must also be enabled to send logs to a workspace for query-based alerting. Testing: deliberately drive a metric past a threshold in a test server and confirm the alert fires and the action group delivers; use alert processing rules and simulated alerts to validate routing without waiting for real conditions.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
           "rel": "reference",
-          "title": "Azure Monitor metric alerts"
+          "title": "Azure Monitor alerts overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-monitoring",
           "rel": "reference",
-          "title": "Monitor Azure Database for PostgreSQL"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-monitoring#metrics",
-          "rel": "reference",
-          "title": "Available metrics"
+          "title": "Monitor Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -567,17 +597,25 @@
       "control-id": "ism-1586",
       "uuid": "421015a9-f556-4e24-bad5-a8f9d4d100d6",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL can record data movement, but not as a complete import/export ledger. Diagnostic settings can send PostgreSQL server logs (including connection, disconnection, DDL and error events) and Postgres audit logs via pgaudit to Log Analytics, Azure Storage or Event Hubs; pgaudit with the appropriate classes captures COPY, read and write statements, which is the closest native record of bulk data movement. Azure Monitor metrics and Log Analytics queries can then be used to review and alert on unusual volume. What the service does not provide is a purpose-built data transfer log that enumerates every import and export with volume and destination. COPY TO/FROM a client, pg_dump, and data pulled through application queries are only visible if pgaudit is enabled and the relevant statement classes are configured, and exports to external systems via application code are outside the database's view. Completeness therefore depends on pgaudit configuration plus downstream log retention and review.",
+      "statement": "The service can record a good deal of transfer-related activity, but not a complete record of data imports and exports. Diagnostic settings on a flexible server can stream PostgreSQL logs and, where enabled, query store and session data to a Log Analytics workspace, a storage account or an event hub; server logs can capture statements depending on the configured log_statement and log_min_duration_statement parameters, and pg_stat_statements can record executed statements. Azure Monitor and Microsoft Defender for Cloud add alerting on anomalous access. What is missing is a native, structured audit of bulk data movement: there is no built-in export that says which rows or tables left the server, and COPY or client-side dump activity is only visible if statement logging is turned on and the logs are retained and reviewed. Meeting the control depends on the customer enabling and tuning logging and building the review process around it.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-audit",
           "rel": "reference",
-          "title": "Audit logging with pgaudit - Azure Database for PostgreSQL"
+          "title": "Audit logging in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-logging",
           "rel": "reference",
-          "title": "Logging and monitoring - Azure Database for PostgreSQL"
+          "title": "Logging in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-server-parameters-using-portal",
+          "rel": "reference",
+          "title": "Configure server parameters",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -588,17 +626,19 @@
       "control-id": "ism-1591",
       "uuid": "ff322832-3881-4a72-a044-9afde4b8edd3",
       "status": "partial",
-      "statement": "For rapid containment of a suspected malicious actor, the fastest documented levers are network-level and credential-level. Setting public network access to disabled, or deleting firewall rules and private endpoint connections, immediately severs connectivity for all clients and can be re-enabled in minutes; the cost is that it is a blunt instrument affecting every user of the server. Rotating the administrator password or removing an Entra ID administrator invalidates that identity's ability to sign in, but other PostgreSQL roles with their own passwords remain valid and must be dealt with individually. Azure Policy deny assignments can block configuration changes during an investigation but do not stop data-plane access. There is no native per-session kill or per-user lockout on the server, so suspending one specific user as soon as practicable depends on the customer detecting the activity and then altering or dropping that role, or on network isolation as a stopgap.",
+      "statement": "For a suspected compromise, the fastest documented levers are disabling public network access, removing firewall rules, and rotating the server administrator password or the Entra ID administrator assignment. Each takes effect for new connections within minutes and is reversible, but none terminates sessions already established: PostgreSQL keeps serving an open connection until the client disconnects or the server is restarted, so a restart or a server-side session termination is needed to be sure. Rotating keys or SAS tokens does not apply, as the service has no access keys or SAS tokens of its own; credentials are the database password and Entra ID tokens. Entra ID token revocation is not instantaneous because issued tokens remain valid until expiry. Azure Policy deny assignments can prevent reconfiguration but are not an access control on data plane traffic. Detecting the malicious activity and triggering the response is outside the service and depends on customer monitoring.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL flexible server"
+          "title": "Networking in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-manage-azure-ad-users",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Manage Microsoft Entra ID users in Azure Database for PostgreSQL"
+          "title": "Configure Microsoft Entra authentication for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -609,22 +649,19 @@
       "control-id": "ism-1610",
       "uuid": "58d333e7-eb51-4d41-926c-418036f0da4c",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL has no emergency-access mechanism of its own. Break-glass access is built from platform identity and network controls: Entra ID emergency accounts excluded from Conditional Access, PIM emergency activation with reduced approval and short maximum duration, and, for the data plane, Entra ID authentication with a dedicated emergency principal holding the highest PostgreSQL role, plus firewall rules or private endpoint paths reserved for that path. Microsoft's documented customer lockout feature governs Microsoft support engineers' access to customer data, not the organisation's own emergency access, so it does not satisfy this control. The service documents these building blocks but nothing in it records that the emergency method was documented and tested at initial implementation and after fundamental infrastructure change; that evidence must come from the organisation's own change and test records. Treat as partial: the mechanism exists, the documentation and periodic testing obligation is customer-owned.",
+      "statement": "Azure Database for PostgreSQL supplies the mechanisms an emergency access method can be built from, but the documented-and-tested requirement itself is a customer governance obligation. For the data plane, the server administrator account (and Microsoft Entra administrator, where Entra authentication is enabled) is the standing break-glass identity; Microsoft documents keeping a small number of cloud-only emergency accounts excluded from conditional access and PIM, with long, randomly generated credentials stored offline. For the control plane, PIM supports emergency access accounts that are permanently eligible for the Global Administrator or subscription Owner role, and Azure Lighthouse or PIM for Groups can be used for delegated access. Testing is not automated by the service: the organisation must schedule and record a periodic exercise (for example, signing in with the emergency identity, connecting to the server, and confirming the audit trail captured it) and repeat it after changes such as enabling Entra-only authentication, moving to private endpoints, or changing firewall rules, since those changes can silently break the emergency path.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Configure Microsoft Entra ID authentication for Azure Database for PostgreSQL"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
-          "rel": "reference",
-          "title": "Configure Microsoft Entra Privileged Identity Management"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -635,22 +672,25 @@
       "control-id": "ism-1649",
       "uuid": "1d5e484e-7a72-4b60-83b6-cc02ff7ad75f",
       "status": "partial",
-      "statement": "Privileged Identity Management provides just-in-time activation for Azure RBAC roles on a PostgreSQL server: assignments can be made eligible rather than active, with activation requiring justification, optional approval, MFA, and a maximum duration, after which the role is removed automatically. This covers control-plane administration such as changing configuration, networking, or backups. It does not cover database-level administration: PIM cannot grant or time-limit a PostgreSQL superuser or database owner role, and a standing server administrator login remains permanently privileged. Just-in-time access to the data plane would need to be built separately, for example by provisioning time-bound Entra ID group membership that maps to a database role, or by using a privileged access workflow. So PIM meets the requirement for Azure resource administration but not for in-database administration.",
+      "statement": "Privileged Identity Management provides just-in-time activation for the Azure roles that administer a PostgreSQL flexible server: roles can be made eligible rather than permanently active, with activation requiring justification, optional approval, MFA, and a bounded duration, and with notifications and audit history. This covers control-plane administration of the server resource (configuration changes, networking, backups, restarts). It does not cover in-database administration: PostgreSQL superuser-equivalent roles and the server administrator login are not PIM-eligible, and PIM cannot time-bound a database session or a GRANT. Just-in-time database privilege would need to be built separately, for example by having an operator activate an Entra group via PIM and then connect using Entra authentication with a role granted to that group, or by scripting grant/revoke. That composition is a customer-built process, so the control is only partly met by the service's own capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
+          "href": "https://learn.microsoft.com/en-us/azure/active-directory/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "What is Microsoft Entra Privileged Identity Management?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/azure/active-directory/privileged-identity-management/pim-how-to-activate-role",
           "rel": "reference",
-          "title": "What is Microsoft Entra Privileged Identity Management"
+          "title": "Activate Microsoft Entra roles in PIM",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-azure-ad-authentication",
           "rel": "reference",
-          "title": "Activate Microsoft Entra roles in PIM"
+          "title": "Microsoft Entra authentication with Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -661,12 +701,12 @@
       "control-id": "ism-1689",
       "uuid": "08c219a7-ce71-4cca-892d-b6a3fe294247",
       "status": "not-applicable",
-      "statement": "This control concerns privileged accounts being prevented from logging on to unprivileged operating environments, which presupposes that the organisation operates the servers and their operating systems. Azure Database for PostgreSQL is a fully managed platform service: Microsoft operates the underlying hosts and the PostgreSQL server process, and the customer is not given operating-system logon, SSH or local administrator access to those environments. There are therefore no customer-controlled unprivileged operating environments in this service for a privileged account to log on to, and no service-side mechanism to assess. The equivalent concern for this service sits at the identity layer, where privileged Azure and Entra ID identities should be restricted to dedicated administrative endpoints and protected with conditional access and phishing-resistant authentication; that is a customer identity configuration rather than a capability of the database service.",
+      "statement": "This control concerns privileged accounts being prevented from logging on to unprivileged operating environments, i.e. host-level logon restrictions on servers and workstations. Azure Database for PostgreSQL is a fully managed PaaS offering: customers get no operating system access, no SSH/RDP to the underlying hosts, and no local administrator accounts on the database nodes. There is therefore no unprivileged operating environment belonging to this service into which a privileged account could log on. The equivalent concern for this service is control-plane and data-plane sign-in restriction, which is handled by Microsoft Entra Conditional Access and network controls rather than by the service itself, and those are separate controls from this one.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -677,22 +717,19 @@
       "control-id": "ism-1707",
       "uuid": "44f2d9ba-f1bd-416b-b362-932798eb7d6e",
       "status": "partial",
-      "statement": "Backup administrator separation is not a native concept in this service. Anyone holding Owner, Contributor or the PostgreSQL flexible server contributor role on the resource can change the backup retention period, trigger restores and delete the server, which destroys its automated backups. Azure Backup's separation-of-duties model, where a Backup admin role cannot delete recovery points and a separate role controls vault immutability, applies to vault-based backups, not to the database engine's built-in backups. To approach the control, backups must be exported to an immutable vault or locked storage account and access governed by custom roles and deny assignments, with the database resource itself locked against deletion. That is a customer-built arrangement, so the control is only partly met.",
+      "statement": "Within the database service, backup creation and deletion are not exposed to customers at all: automated backups are service-managed and there is no customer role that can delete them, so ordinary privileged database or subscription roles cannot tamper with the service's own backup copies. However, the service offers no separation between backup administrators and other privileged users for the backups a customer creates by exporting data, and no backup-operator role scoped to the database. Where exports go to Azure Storage, segregation depends on storage-level role assignments and on resource locks, which a sufficiently privileged subscription owner can remove. The service therefore supports the control only in combination with Azure RBAC and storage configuration designed by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Backup and restore in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure Backup role-based access control"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
-          "rel": "reference",
-          "title": "Azure deny assignments"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -703,12 +740,13 @@
       "control-id": "ism-1735",
       "uuid": "17cdc439-6ba9-46af-abc0-b99069a5e812",
       "status": "not-applicable",
-      "statement": "This control concerns physical media that survive a failed sanitisation attempt and must therefore be destroyed. Azure Database for PostgreSQL exposes no media to the customer: there is no disk, tape or removable medium in the customer's control to sanitise, fail to sanitise, or destroy. Storage is abstracted and managed by Microsoft, and the customer's only disposal levers are logical (deleting the server, purging backups) and cryptographic (destroying the customer-managed key). Destruction of failed media is a Microsoft datacentre responsibility, evidenced through their compliance attestations rather than through anything the customer configures in this service. There is no service setting that bears on this control, so it is not applicable to the service itself; the organisation should address it in its own media handling procedures and in its assessment of the provider's attestations.",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. In Azure Database for PostgreSQL the customer has no custody of disks, tapes or other media; storage is abstracted and media end-of-life handling sits with Microsoft's datacentre operations, outside anything the service exposes. There is therefore no customer-held media to destroy, and no service capability to assess against this requirement. The nearest customer-visible action is cryptographic erasure by deleting or revoking the customer-managed key protecting the server, which makes the ciphertext unrecoverable, but that is a logical control over data rather than destruction of a physical medium and should not be recorded as satisfying this control. Organisations should rely on Microsoft's attestation and audit reports for media destruction and record this control as inherited.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-data-encryption",
           "rel": "reference",
-          "title": "Microsoft compliance offering - ACSC ISM"
+          "title": "Data encryption with customer-managed keys",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -719,17 +757,19 @@
       "control-id": "ism-1781",
       "uuid": "2083b357-ed5c-47ca-a808-ef76a7b9ec74",
       "status": "partial",
-      "statement": "The service supports encryption of data in transit over the public endpoint and over private endpoints, and the SSL enforcement option can be set to require TLS so that plaintext connections are refused. Private endpoints and VNet integration keep traffic on the Microsoft backbone or within the customer's virtual network, and the server can be configured to disallow public access entirely. However, the service does not let you choose the cryptographic algorithms used for that traffic, and it does not provide a way to verify the negotiated cipher for each connection. Encryption is therefore available and enforceable, but the ASD-approved cryptography aspect rests on the provider's platform TLS configuration rather than on customer-selectable options.",
+      "statement": "For data in transit, Flexible Server supports requiring TLS for all connections, and private access through virtual network integration or private endpoints keeps database traffic off the public internet. Public access can be disabled entirely, and network security groups on the delegated subnet or private endpoint subnet can restrict which sources reach the database port. What the service does not do is encrypt all traffic on every path by default: connections can be permitted without TLS if the require_secure_transport style enforcement is not configured, and replication, backup and monitoring traffic is handled by the platform outside customer control. Encryption of that platform traffic is documented as protected but not customer-configurable. So the control is supportable for client-to-database paths through configuration, but not fully guaranteed by the service alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking overview for Flexible Server"
+          "title": "Networking overview for Flexible Server",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-connect-with-tls",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private-link",
           "rel": "reference",
-          "title": "Connect with TLS/SSL"
+          "title": "Private access with private endpoints",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -740,22 +780,25 @@
       "control-id": "ism-1852",
       "uuid": "19488d40-a0d3-453b-8990-769fbbf119b3",
       "status": "partial",
-      "statement": "For unprivileged users, Azure RBAC supports least privilege by granting read-only or data-only roles at server or resource group scope, and by using the PostgreSQL data-plane roles so that day-to-day users can read or write data without any control-plane rights. Entra ID authentication with database-level roles and grants lets you limit which tables and operations each user can reach. Custom roles can be defined to expose only the specific actions a job function needs. The limitation is that the fine-grained, per-object restriction that unprivileged access really depends on lives in PostgreSQL's own privilege system, not in Azure RBAC; Azure RBAC only governs the Azure resource. Achieving this control requires the customer to design database roles, avoid shared credentials, and periodically review assignments. Azure provides the mechanisms but does not itself enforce minimal unprivileged access.",
+      "statement": "For unprivileged users, the service offers read-only Azure roles (Reader, and the PostgreSQL read-only data role) that can be scoped to a single server or resource group, plus custom roles that permit only specific read actions. At the data layer, PostgreSQL GRANT statements let an administrator give each application or analyst account only the schema, table, and statement privileges it needs, and Microsoft Entra authentication allows those accounts to be mapped to Entra identities and groups rather than shared logins. The service does not itself determine what is minimal; the organisation must define role sets and review them. Access reviews in Microsoft Entra ID Governance can periodically re-certify assignments, but that is a separate service. Where local (password) authentication remains enabled, unprivileged database users are governed only by PostgreSQL grants, not by Azure RBAC, so both layers need to be configured deliberately.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-add-users",
           "rel": "reference",
-          "title": "Configure Microsoft Entra authentication for Azure Database for PostgreSQL"
+          "title": "Manage PostgreSQL roles and users",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
           "rel": "reference",
-          "title": "What is Azure role-based access control"
+          "title": "Steps to assign an Azure role",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -765,18 +808,14 @@
     {
       "control-id": "ism-2124",
       "uuid": "5d409bdf-f71b-442d-ba04-e5d78d295067",
-      "status": "partial",
-      "statement": "Microsoft's remote management access to the underlying platform is not exposed to or approvable by the customer; it is governed by Microsoft's own privileged access controls and personnel screening, and is described in the Microsoft Online Services Terms and compliance documentation rather than configurable in the service. What the customer can control is the network and time boundary around their own management of the server: private access through a delegated subnet or private endpoint, firewall rules restricted to approved source addresses, and public network access disabled. The service offers no native time-window or just-in-time restriction on administrative connections; any time-based approval must come from another control such as Entra PIM for the control-plane roles or a jump-host workflow. Customer-initiated support requests and the customer's own administrative sessions are therefore only partly constrained by the service itself.",
+      "status": "not-supported",
+      "statement": "Microsoft's operational access to the platform is not something the customer can constrain to approved source addresses, approved management tooling or approved time windows. The service offers no customer-facing control that limits when or from where Microsoft support or engineering staff can reach the underlying host, and no approval workflow for that access is exposed in the portal or API. What the customer can do is restrict their own administrative plane: private endpoints and firewall rules limit who reaches the database, and Entra ID conditional access and PIM govern customer administrators. Those measures govern the customer's access, not the provider's. Microsoft publishes independent assurance and customer lockbox-style approval processes for some data-access scenarios, but these are contractual and audit mechanisms rather than a configurable network or time restriction, so the control as written is not met by the service.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-firewall-rules",
-          "rel": "reference",
-          "title": "Firewall rules in Azure Database for PostgreSQL"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private",
           "rel": "reference",
-          "title": "Private networking for Azure Database for PostgreSQL flexible server"
+          "title": "Private networking in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -787,22 +826,19 @@
       "control-id": "ism-2125",
       "uuid": "2b48b442-116b-45b2-8535-c6f3ca911948",
       "status": "partial",
-      "statement": "Two distinct provider-access paths exist. Microsoft support engineers requesting access to customer data are governed by customer lockout: the request is raised in the customer's tenant, the organisation approves or denies it, and the approval and the resulting access are recorded in the Activity log and surfaced in the customer lockout audit trail, which the organisation can export to its own workspace. That gives independent, provider-immutable logging for that path. The second path is the service provider's own platform administration, which is not exposed to the customer as an auditable event stream; the organisation cannot independently log or verify it. Timely analysis is also customer-owned: the service provides the log sources and export, but detection requires the organisation's own alerting and review process. Partial because one provider path is covered and the other is not, and because analysis is not a service capability.",
+      "statement": "Microsoft's own administrative access to the subscription and to the server is logged in the Azure Activity Log as operations performed by Microsoft support or engineering identities, and customer lockout (deny assignments via the Customer Lockbox feature) requires explicit customer approval before Microsoft support can access customer data, with each request and approval recorded. These records can be exported by the organisation to its own Log Analytics workspace or immutable storage using diagnostic settings, and analysed with alert rules. However, the independence requirement is only partly met: the logs are generated by the provider's platform, so the organisation relies on Microsoft not altering them, and the strongest available mitigation is to stream them to a destination the provider's support role cannot modify — for example a storage account with immutability policies and a resource lock, or a SIEM in a separate tenant. Data-plane access by Microsoft engineers is not separately surfaced to the customer beyond the support request record. Timely analysis is entirely a customer responsibility; the service provides no built-in anomaly detection for provider access.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity log"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
-          "rel": "reference",
-          "title": "Understand Azure Resource Manager locks"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -813,17 +849,19 @@
       "control-id": "ism-2138",
       "uuid": "db773595-9ded-4c0f-a9bc-d2d776c3334a",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL does not create application registrations, service principals or OAuth consents in the customer tenant as part of provisioning a server. The data-plane authentication path is PostgreSQL-native: password logins, or Microsoft Entra ID token authentication where the customer creates the Entra principal (a user, group or managed identity) and assigns it to a PostgreSQL role. Because the service itself introduces no consents, there is nothing service-specific to review; the control is satisfied only by the customer's tenant-wide process for reviewing enterprise applications and delegated/application permission grants. Microsoft's own access to the subscription is governed by Azure RBAC and Privileged Identity Management, not by OAuth consent in the customer tenant. Note that Entra authentication for PostgreSQL requires the customer to register the service as an allowed resource and to grant the identity directory read access, which is a customer-created grant that must be included in the review cycle.",
+      "statement": "Azure Database for PostgreSQL is a first-party Microsoft service. The flexible server resource provider (Microsoft.DBforPostgreSQL) is registered in the subscription and operates under Microsoft's own tenant, not the customer's; it does not create application registrations, service principals or OAuth consents in the customer tenant, and it does not request delegated Graph permissions on the customer's behalf. The only tenant-side objects are the customer's own: the resource provider registration, any managed identity the customer attaches to the server, and any Entra ID administrator group or user configured for authentication. Because the service adds no consents of its own, the six-monthly review obligation falls on the customer's existing Entra ID governance process for those objects, which the service does not perform or report on. Microsoft does not expose a per-service consent inventory for this platform service, so the review must be run from Entra ID and Azure Policy, not from the database service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-azure-ad-authentication",
           "rel": "reference",
-          "title": "Microsoft Entra authentication for Azure Database for PostgreSQL"
+          "title": "Microsoft Entra ID authentication with Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Review and revoke application permissions in Microsoft Entra ID"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -834,17 +872,19 @@
       "control-id": "ism-2143",
       "uuid": "3d847934-021e-42a4-bd75-d5057591ceb8",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL flexible server supports Microsoft Entra ID authentication, which lets each application or workload authenticate as its own Entra identity and map to a distinct PostgreSQL role, so credentials need not be shared across environments. Password authentication is also available and is the default path many teams take; where it is used, the server administrator password is a single shared secret per server, and the service does not enforce per-application accounts, password rotation or uniqueness. The service does not generate or rotate application credentials for you, and there is no built-in secret store: you must use Key Vault or managed identity token acquisition. Because each environment is normally a separate server, credentials are naturally scoped per server, but nothing prevents an operator from reusing the same Entra identity or password across dev, test and prod servers. Achieving the control therefore depends on customer identity design and secret management, not on a service setting.",
+      "statement": "Each flexible server has its own administrator login and password, and Microsoft Entra authentication can be enabled so that database roles map to Entra identities rather than shared passwords; managed identities let an application authenticate without storing a secret. Because credentials are scoped to a single server, separate servers per environment naturally give separate credentials. The limits are real: the service does not enforce uniqueness of passwords across servers, does not rotate or expire them, and does not detect a password reused in two environments. Entra-based roles are per-server too, so the same Entra principal can be granted roles on both a production and a test server unless you deliberately use separate principals or groups per environment. Group roles and default public privileges in PostgreSQL also need review, since a role created in one database can be reused by name elsewhere. Meeting the control therefore depends on customer process: distinct identities per environment, no shared application service principals, and secret storage in Key Vault per environment.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-azure-ad-authentication",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Microsoft Entra ID authentication with Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Configure Microsoft Entra ID authentication"
+          "title": "Configure Microsoft Entra authentication for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -855,17 +895,19 @@
       "control-id": "ism-2146",
       "uuid": "4c8c73bf-4ca7-4a71-8b9d-ba0fb11bab12",
       "status": "partial",
-      "statement": "The service supports revocation of static credentials but does not enforce their lifecycle. PostgreSQL password roles can be dropped or have their password reset at any time, and the server can be configured to require Microsoft Entra token authentication only, which removes static database passwords from the authentication path entirely. Connection strings and passwords stored in application configuration, Key Vault or app settings are outside the service's visibility; the service cannot detect that a credential is unused or revoke it on the customer's behalf. Managed identity tokens are short-lived and need no stored secret, which is the documented way to avoid static credentials for workloads running in Azure. The customer must operate the review-and-revoke process, including rotating the server administrator password and any replication or monitoring credentials.",
+      "statement": "The service supports two credential models and the customer chooses between them. Password authentication stores a static PostgreSQL role password in the server; the service does not expire, rotate or auto-revoke it, so revocation depends on the customer resetting or dropping the role. Microsoft Entra ID authentication removes the stored database password entirely: clients present an Entra ID token, and access is withdrawn by removing the principal from the Entra ID administrator group or by disabling the account, which takes effect on the next token acquisition. The server's own managed identity, where used for storage or key access, is a certificate-backed credential with no static secret to revoke. The service does not detect unused roles or credentials and does not enforce a revocation workflow; that remains a customer process, though the token-based path makes revocation immediate and centrally auditable.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-identity",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-azure-ad-authentication",
           "rel": "reference",
-          "title": "Managed identities in Azure Database for PostgreSQL"
+          "title": "Entra ID authentication concepts",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Configure Microsoft Entra authentication and disable password auth"
+          "title": "Configure Microsoft Entra ID authentication",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -875,18 +917,20 @@
     {
       "control-id": "ism-2148",
       "uuid": "c3caee7a-b25d-4aee-9bcd-85a3c318a184",
-      "status": "not-supported",
-      "statement": "Azure Database for PostgreSQL does not issue or manage sessions, refresh tokens or sign-in artefacts of its own, so there is nothing in the service to revoke. Authentication is either PostgreSQL-native, where a role's password is checked on each new connection and existing connections persist until closed or the server is restarted, or delegated to Microsoft Entra ID, where token issuance and revocation belong to Entra ID rather than to the database service. The server does not expose a way to terminate an individual user's active connections; restarting the server drops all connections for everyone. Revoking Entra ID sessions or refresh tokens through Entra ID stops new token acquisition but does not by itself close connections already established to the database, and those connections remain usable until they end. Meeting this control therefore depends on Entra ID capabilities plus customer action to close or restart connections, not on any feature of the PostgreSQL service.",
+      "status": "partial",
+      "statement": "The service does not manage sessions or refresh tokens itself. When Microsoft Entra authentication is used, the server validates the Entra ID token presented at connection time and maps it to a database role; it does not hold a session registry and cannot revoke an issued token. Revocation is therefore an Entra ID function: revoking refresh tokens and disabling the account stops new token acquisition, but an access token already issued remains acceptable to the server until it expires, and an already-open database connection is unaffected. Resetting the PostgreSQL password does not close existing connections. Re-enrolment and device compliance signals are not consumed by the server. To force immediate termination the customer must restart the server or terminate backends, which is disruptive. Conditional Access policies can restrict sign-in but do not reach the database connection once a token is held.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-configure-sign-in-azure-ad-authentication",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL flexible server"
+          "title": "Configure Microsoft Entra authentication for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "href": "https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens",
           "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Microsoft identity platform access tokens",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -897,22 +941,19 @@
       "control-id": "ism-2151",
       "uuid": "d67734dc-2892-443d-89f4-81983e7f7e44",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL Flexible Server offers no native immutable backup store. Automated backups and point-in-time restore are held in provider-managed storage; the customer cannot set a retention lock or WORM policy on them, and the retention window is a server configuration value that a privileged operator can shorten, which then ages out older recovery points. Immutability has to be brought in from outside the service: Azure Backup vaults with immutability enabled and a locked vault-level policy, or customer-managed export of dumps into a storage account with version-level immutability and a legal hold or time-based retention policy. Those mechanisms protect the copies, not the service's own automated backups, so the control is only partly satisfied by the database service itself.",
+      "statement": "Azure Database for PostgreSQL Flexible Server offers no native immutable backup store. Automated backups and point-in-time restore data live in service-managed storage that the customer cannot make WORM; retention is bounded by the configured backup retention period (7 to 35 days) and backups are purged when that window passes. Long-term immutability has to be built by exporting logical or physical dumps to a storage account configured with a time-based retention policy and legal hold, or by using immutable blob storage as the target. That is a customer-built pipeline, not a property of the database service, and the immutability guarantee then belongs to Azure Storage rather than to PostgreSQL. Without such a pipeline the control is not met by the database service alone.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
-          "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
           "rel": "reference",
-          "title": "Backup and restore in Azure Database for PostgreSQL flexible server"
+          "title": "Backup and restore in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -923,22 +964,25 @@
       "control-id": "ism-principle-det-01",
       "uuid": "6e332060-739d-4811-a6fb-f489a3b76245",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL (Flexible Server) emits server logs, query store data, and platform metrics, and diagnostic settings can route PostgreSQL logs, allLogs, and metrics to a Log Analytics workspace, a storage account, or Event Hubs. Azure Monitor activity logs capture control-plane changes such as firewall rule edits, parameter changes, and server creation or deletion. Once in a workspace, data collection rules, workspace retention settings, and immutable blob storage with legal hold or time-based retention can protect records from alteration or deletion, and Azure Policy can enforce that diagnostic settings exist. The gap is that this is a composition of services the customer must configure per server: PostgreSQL does not itself centralise, protect, or retain logs, and the built-in log categories are limited (for example, connection and authentication detail depends on server parameters such as log_connections and log_disconnections being enabled). Nothing is collected or protected by default.",
+      "statement": "Azure Database for PostgreSQL emits server logs (PostgreSQL error, connection, and statement logs), query store data, and platform metrics, and diagnostic settings can route these plus administrative and data-plane audit records to a Log Analytics workspace, a storage account, or an event hub. Microsoft Defender for Cloud and Sentinel consume those streams. Protection against modification or deletion is only partly native: storage-account destinations can use immutable blob policies and workspace data can be locked via a workspace-level resource lock, but the customer must configure these, and the server's own log retention window is short and bounded. Central collection, immutability, and long retention are therefore achievable but depend on customer-built configuration and on the destination service, not on the database service alone. Note that PostgreSQL server logs are not a complete record of every configuration change; Azure Activity Log must be collected separately for control-plane changes.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
-          "rel": "reference",
-          "title": "Azure Monitor activity log"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-logging",
           "rel": "reference",
-          "title": "Logging in Azure Database for PostgreSQL flexible server"
+          "title": "Logs in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/howto-configure-and-access-logs",
+          "rel": "reference",
+          "title": "Configure and access logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -949,22 +993,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "9ebcfc5d-eb37-49ca-b772-fc67f07d95c0",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL emits server logs (connection, disconnection, authentication failures, DDL, errors) and PostgreSQL audit logs via pgaudit, plus platform metrics and activity logs, which can be routed to a Log Analytics workspace. Microsoft Defender for Cloud's Defender for Databases plan for PostgreSQL surfaces anomalous access and query patterns as security alerts, and Microsoft Sentinel analytics rules can correlate those alerts and the raw logs. Activity log alert rules cover control-plane changes such as firewall rule edits, server parameter changes and deletions. However, no single option analyses all layers: Defender for Databases is a paid plan that must be enabled per subscription, Sentinel requires onboarding and authored rules, and data-plane query content is only visible if pgaudit is configured. Timely analysis depends on customer-built alerting, triage and response processes; the service itself does not perform detection or response.",
+      "statement": "Azure Database for PostgreSQL emits server logs (connection, disconnection, authentication failures, DDL, errors), query store data, and platform metrics, and can stream these to a Log Analytics workspace, Event Hub or storage account via diagnostic settings. Microsoft Defender for Cloud's Defender for Databases plan adds threat detection purpose-built for PostgreSQL Flexible Server, raising alerts for suspicious authentication patterns, brute force, anomalous access from unusual locations, and potential data exfiltration or destructive activity. Microsoft Sentinel analytics rules can correlate these with Entra ID sign-in logs and Azure activity logs. However, the service itself performs no analysis: detection depends entirely on the customer enabling diagnostic settings, Defender plans, and analytics rules, and on someone triaging the resulting alerts. Without those, the data exists but nothing is analysed. Timeliness is a customer process, not a service guarantee.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/azure-diagnostics",
+          "rel": "reference",
+          "title": "Azure Monitor log table reference",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-databases-introduction",
           "rel": "reference",
-          "title": "Defender for Databases overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-audit",
-          "rel": "reference",
-          "title": "pgAudit in Azure Database for PostgreSQL"
+          "title": "Defender for Databases overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -976,22 +1023,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "b53b1728-e24c-4b95-8d3e-ad9ea0790e3d",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL provides the raw material for identity and access baselining but does not establish baselines itself. Connection and authentication events, including failed logins, are logged and can be exported to Log Analytics or Microsoft Sentinel, where customer-authored rules or machine-learning analytics can model normal source addresses, users and times. Defender for Databases learns typical access patterns for the server and alerts on deviations. Microsoft Entra ID authentication, where enabled, brings sign-in logs and Entra ID Protection risk detections into scope for the identity layer. Privileged access baselining is weaker: administrative actions appear in the activity log, but there is no native baseline of who normally performs which privileged operation, and remote access baselining is limited to network-level connection data. Establishing and maintaining the baselines is a customer responsibility.",
+      "statement": "PostgreSQL Flexible Server provides the raw material for identity and access baselining: authentication logs distinguishing password, Entra ID and IAM token authentication; connection and disconnection events with source IP and user; and audit logging via the pgaudit extension for statement-level and role-level activity. Defender for Databases maintains its own behavioural baselines of access patterns and flags deviations, and Microsoft Sentinel can build scheduled or anomaly rules over historical log data. What the service does not do is establish or maintain a documented baseline of privileged and remote access activity for the customer's environment. That requires the customer to define normal patterns, retain enough history, and review it. Note also that pgaudit must be explicitly enabled and its scope chosen carefully, and that Entra ID authentication must be configured for identity-based access to be visible as such.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-audit",
+          "rel": "reference",
+          "title": "pgAudit in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
           "rel": "reference",
-          "title": "Microsoft Sentinel overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
-          "rel": "reference",
-          "title": "Entra ID Protection risk detections"
+          "title": "Analytics rules in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1002,22 +1052,25 @@
       "control-id": "ism-principle-det-05",
       "uuid": "1c5ac258-d36f-4956-a7eb-6f5e748b7795",
       "status": "partial",
-      "statement": "Microsoft Defender for Cloud continuously updates its database threat detection logic and publishes alert references, and Microsoft Sentinel provides a content hub with analytics rule templates, including Microsoft-maintained and community rules, plus threat intelligence connectors that can ingest strategic and sector indicators for matching against PostgreSQL logs. These give a documented path to refinement and to consuming current threat intelligence. What the service does not do is evaluate its own detection effectiveness: there is no native coverage measurement, false-positive review workflow or assurance reporting for PostgreSQL detections. Testing detection (for example by generating known-bad access patterns in a non-production server) and tuning rules, plus selecting relevant intelligence feeds, remain customer activities, so the control is only partly supported by the platform.",
+      "statement": "Microsoft maintains and updates the Defender for Databases detection logic and the Sentinel analytics rule content, and Sentinel supports threat intelligence ingestion via TAXII/API connectors and threat intelligence matching analytics, which can be tuned to sector-relevant feeds. Microsoft Sentinel also offers a recommended content hub and workbook for measuring rule coverage and health. None of this constitutes regular evaluation of detection effectiveness for the customer's own deployment: the service provides no built-in mechanism to test whether a given PostgreSQL attack technique would be detected, no automated purple-team or simulation capability for database-layer detections, and no feedback loop that refines rules based on outcomes. Effectiveness testing, tuning of thresholds and suppression rules, and incorporation of Australian sector threat intelligence remain customer activities, supported by the tooling but not performed by it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-database",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
           "rel": "reference",
-          "title": "Alerts for databases in Defender for Cloud"
+          "title": "Security alerts in Defender for Cloud",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-solution",
           "rel": "reference",
-          "title": "Connect threat intelligence to Sentinel"
+          "title": "Microsoft Sentinel solutions and content hub",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-solutions-catalog",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/understand-threat-intelligence",
           "rel": "reference",
-          "title": "Sentinel solutions and content hub"
+          "title": "Threat intelligence in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1028,17 +1081,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "8e8a40e5-9e00-41ca-8905-dfc8387ad2c6",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL encrypts data at rest by default with AES-256, using service-managed keys, and optionally with customer-managed keys held in Azure Key Vault or Managed HSM (the latter for the Flexible Server tier). In transit, TLS is enforced and can be set to require a minimum version, with the server refusing unencrypted connections when the SSL enforcement option is on. The gap is that the service does not let you choose the cipher suite or the cryptographic module, and it does not offer ASD-approved algorithm selection or certification evidence; you can only pick the TLS version floor. Whether the resulting configuration meets ASD-approved cryptography depends on the TLS version and key custody choices you make, and on the customer's own assessment of the provider's FIPS 140 validation claims, which the service does not surface as a control.",
+      "statement": "Azure Database for PostgreSQL encrypts data at rest by default with AES-256, using service-managed keys or, for Flexible Server, customer-managed keys held in Azure Key Vault or Managed HSM (including HSM-backed keys). In transit, TLS is enforced and can be made mandatory, with a configurable minimum TLS version. The gap is that the service does not let you choose the symmetric algorithm or key length for data at rest, and it does not expose a setting that restricts TLS to an ASD-approved cipher suite list; cipher negotiation is left to the server and client defaults. So the platform supports strong cryptography and key custody options, but an assessor cannot point to a service setting that guarantees only ASD-approved algorithms are in use end to end. That has to be evidenced through client-side configuration and testing.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-data-encryption",
           "rel": "reference",
-          "title": "Data encryption with customer-managed keys"
+          "title": "Data encryption with customer-managed keys for Azure Database for PostgreSQL Flexible Server",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-ssl-tls",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Connectivity and security: TLS/SSL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1049,22 +1104,25 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "4817fdb2-6b9e-4d71-8ff0-04e745a8ef63",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL gives several native ways to constrain and inspect traffic crossing a security boundary. Private endpoints place the server on a customer VNet with a private IP and disable public exposure when public network access is turned off; NSG rules on the delegated subnet and the private endpoint NIC restrict which sources may reach port 5432; Azure Firewall in a hub VNet can filter and log egress from application subnets toward the database, and TLS inspection can be applied to that flow. Diagnostic settings stream PostgreSQL logs and connection metrics to Log Analytics, Storage or Event Hubs for review. The gap is that the service itself does not inspect or verify the content of database sessions: there is no inline payload inspection, no query-level policy enforcement beyond server-side roles and pg_hba rules, and no native cross-domain verification. Inspection and verification must be built from the firewall, logging and monitoring layers around the server, so the control is only partly met by the service alone.",
+      "statement": "Azure Database for PostgreSQL is a managed PaaS database, so the boundary between security domains is the network path into the server rather than a customer-managed host. The service supports this in several documented ways: public network access can be disabled so the server is reachable only through private endpoints in a chosen virtual network and subnet; private DNS zones resolve the server name to the private address; network security groups on the delegated subnet restrict which sources may reach the database port; and Azure Firewall, or a firewall appliance, can govern egress from the client subnets that talk to the database. Diagnostic settings can send connection and query telemetry to Log Analytics or a storage account for review. What the service does not do is inspect or verify the content of the database protocol itself: there is no native deep packet inspection of PostgreSQL traffic, and enforcement of who may connect depends on the customer configuring private endpoints, NSG rules and firewall policy correctly. The control is therefore only partly met by the service's own capabilities.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview",
           "rel": "reference",
-          "title": "Azure Firewall Premium features including TLS inspection"
+          "title": "Azure network access controls",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking overview - Azure Database for PostgreSQL"
+          "title": "Networking overview for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private-link",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private",
           "rel": "reference",
-          "title": "Private access with private link - Azure Database for PostgreSQL"
+          "title": "Private access networking in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1075,17 +1133,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "fa9b72aa-c324-4987-8d20-bf2aa2c90a9d",
       "status": "partial",
-      "statement": "The service performs automated backups with a configurable retention period and supports point-in-time restore to any point within it, plus geo-redundant backup storage for regional loss. Restores can be exercised by creating a new server from a restore point, which is a genuine, repeatable test path. What the service does not provide is any scheduling, verification or reporting of restore tests: proving that restores work, and recording the evidence, is a customer process. Long-term retention beyond the maximum automated retention window, and backup of server configuration such as firewall rules, parameters and extensions, are not covered by the automated backup and must be handled through infrastructure as code and exported copies.",
+      "statement": "Flexible Server takes automated backups continuously with point-in-time restore, supports on-demand backups, geo-redundant backup storage, and restore to a new server or to a point in time. Restores can be exercised by the customer, and the service documents the procedure, but it does not schedule or evidence restore validation itself; proving that restores work is a customer process. Configuration is only recoverable to the extent it is captured outside the database: server parameters, firewall rules, networking and identity settings are not included in a database restore, so infrastructure as code or exported templates are needed to rebuild them. Backups are encrypted at rest and protected in transit, but the service does not provide a built-in restore-test harness or reporting.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
           "rel": "reference",
-          "title": "Backup and restore in Azure Database for PostgreSQL flexible server"
+          "title": "Backup and restore in Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-business-continuity",
           "rel": "reference",
-          "title": "Business continuity overview"
+          "title": "Business continuity overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1096,22 +1156,25 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "b925e785-6eac-4e2c-bd29-158fd82179f8",
       "status": "partial",
-      "statement": "Azure RBAC lets you grant least privilege on Azure Database for PostgreSQL by assigning built-in roles at the narrowest scope that works: the server resource itself, its resource group, the subscription, or a management group. Roles such as Reader, Contributor, and the PostgreSQL-specific data-plane roles (for example the read-only and read-write data roles) separate control-plane administration from data access, so a user who needs to query data does not need rights to change server configuration. Custom role definitions can be built from explicit action lists when built-ins are too broad. Entra ID authentication with database roles adds a further data-layer boundary. The gap is that least privilege is a design outcome, not a switch: Azure does not enforce minimality, so the organisation must define role sets, review assignments, and avoid broad Contributor or Owner grants. Data-plane least privilege inside the database itself is configured in PostgreSQL, not by Azure RBAC.",
+      "statement": "Azure RBAC on a PostgreSQL flexible server supports least privilege at the control-plane and data-plane layers. Built-in roles such as Reader, Contributor, and the PostgreSQL-specific data roles (read/write, read-only) can be assigned at management group, subscription, resource group, or individual server scope, so a team can be given rights over one server or resource group rather than the whole subscription. Custom role definitions can be authored to narrow the permitted actions further. However, the service itself does not enforce least privilege: it provides the assignment mechanism, and the organisation must design role sets, scope boundaries, and periodic access reviews. Entra ID authentication with group-based role assignment and Microsoft Entra access reviews help keep assignments minimal over time, but these are separate services and processes. Note also that server-level administrative logins created locally bypass Azure RBAC entirely, so least privilege depends on disabling or tightly controlling local authentication.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
-          "title": "Security in Azure Database for PostgreSQL"
+          "title": "Security in Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure built-in roles"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1122,22 +1185,25 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "9e0d2cbb-0353-4f9f-9c9c-f3a047fd1b80",
       "status": "partial",
-      "statement": "Azure Database for PostgreSQL Flexible Server can be placed entirely off the public internet: set public network access to Disabled, create a private endpoint in a delegated subnet (or use VNet integration with a delegated subnet), and resolve the server name through a private DNS zone so clients reach it only over private IP space. That gives you a zone boundary for the database tier, and NSGs on the client and delegated subnets, plus Azure Firewall for egress from spoke VNets, let you allow only approved flows. What the service does not do is define or enforce zones for you: zone design, subnet segmentation, route tables, and monitoring of permitted paths are customer responsibilities, and the database itself offers no per-zone policy engine. Treat this as partial because the platform supplies the isolation primitives but the segmentation model and its monitoring must be built and operated by the organisation.",
+      "statement": "Azure Database for PostgreSQL Flexible Server can be placed entirely off the public internet: set network mode to private access (VNet integration), which injects the server into a delegated subnet, and set public network access to Disabled so no public endpoint remains. Private endpoints via Azure Private Link give a private IP in a chosen subnet for clients in other VNets or on-premises over ExpressRoute/VPN. Segmentation is then expressed with network security groups on the delegated subnet and on client subnets, plus Azure Firewall for egress filtering and logging. What the service does not do itself is define zones, decide trust levels, or enforce east-west policy: NSG rules, route tables and firewall policy are customer-authored, and the delegated subnet has platform-imposed restrictions (no NSGs on some legacy single-server paths, and NSG support on the delegated subnet is limited to specific rules). Monitoring of permitted paths depends on NSG flow logs, firewall logs and diagnostic settings being enabled and sent to a workspace.",
       "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-network-security",
+          "rel": "reference",
+          "title": "Network security - Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "dead"
+        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
           "rel": "reference",
-          "title": "Networking overview - Azure Database for PostgreSQL Flexible Server"
+          "title": "Networking overview - Azure Database for PostgreSQL flexible server",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking-private-link",
           "rel": "reference",
-          "title": "Private access with private endpoints - Azure Database for PostgreSQL Flexible Server"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
-          "rel": "reference",
-          "title": "Azure Private Endpoint overview"
+          "title": "Private Link for Azure Database for PostgreSQL",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1147,7 +1213,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Database for PostgreSQL is a managed PaaS database, so the ISM controls that bite hardest are those about data location and sovereignty, encryption of data at rest and in transit, authentication and privileged access, logging and monitoring, backup and restoration, and patching. The service can support these through documented options such as zone-redundant or geo-restore backups, TLS enforcement, Microsoft Entra ID authentication, private endpoints, and audit logging to Azure Monitor. It cannot itself satisfy governance controls like personnel vetting, incident reporting obligations, or system authorisation; those remain with the organisation and its assessment of the provider.",
+      "summary": "Azure Database for PostgreSQL is a managed PaaS database, so ISM obligations split between what the service can do and what the agency must configure. Key ISM areas: cryptographic protection of data at rest and in transit (ISM crypto guidelines), database and administrator access control, event logging and monitoring, backup and restoration, and vulnerability/patch management. The service supports TLS enforcement, encryption at rest with customer-managed keys, Entra ID authentication, Microsoft Defender for open-source relational databases, and configurable backup retention with geo-redundancy. Gaps: the agency retains responsibility for log retention and forwarding, privileged access governance, and assessing the service against ISM controls before authorisation.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1160,14 +1226,14 @@
           "title": "Azure Database for PostgreSQL documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/benchmarks/",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/security/security-baseline",
           "rel": "reference",
-          "title": "Microsoft cloud security benchmark"
+          "title": "Azure security baseline for Azure Database for PostgreSQL"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Database for PostgreSQL is Microsoft's managed PostgreSQL offering, available as Flexible Server (single instance with optional zone-redundant standby) and as a distributed variant built on Citus for sharding. Microsoft runs patching, backups and the host OS; the customer owns schema, data, identities and network exposure. Key features include private VNet injection, Private Link, Microsoft Entra ID authentication, TLS enforcement, customer-managed keys, geo-redundant backups and point-in-time restore. It is commonly paired with App Service or AKS, Key Vault, Private DNS, Azure Monitor and Microsoft Defender for Cloud. Security rests on private networking, least-privilege database roles, Entra-only auth where possible, auditing to a locked-down storage account, and treating the server as unreachable from the internet. Note that ISM conformance depends on configuration, which this describes as options rather than a live assurance.",
+      "summary": "Azure Database for PostgreSQL is Microsoft's managed PostgreSQL service, offered as Flexible Server (single instance with optional zone-redundant standby) and as a distributed variant built on Citus for sharding. Microsoft runs patching, backups and the host OS; you own schema, data, identities and network exposure. Key features include point-in-time restore and geo-redundant backups, high availability, read replicas, Entra ID authentication, private endpoints and delegated-subnet VNet injection, TLS enforcement, Microsoft Defender for open-source databases, and pgAudit logging to Azure Monitor. It is commonly paired with App Service, AKS, Functions, Key Vault, Private DNS, Log Analytics and Microsoft Sentinel. Security rests on private networking, least-privilege database roles, Entra-only auth, TLS, auditing and alerting; note that some ISM expectations, such as customer-held keys for all data at rest and full host-level hardening evidence, are only partly supported.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/overview",
@@ -1175,49 +1241,69 @@
           "title": "Azure Database for PostgreSQL Flexible Server overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
-          "rel": "reference",
-          "title": "Networking in Azure Database for PostgreSQL"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-security",
           "rel": "reference",
           "title": "Security in Azure Database for PostgreSQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Networking options for Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-aad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication with PostgreSQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-databases-introduction",
+          "rel": "reference",
+          "title": "Microsoft Defender for open-source relational databases"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Database for PostgreSQL is covered by the Microsoft SLA for Azure Database for PostgreSQL, which commits to a monthly availability percentage for the service (higher for zone-redundant configurations than single-zone). That SLA addresses availability only: it is a service credit commitment, not a guarantee of recovery time or recovery point. Microsoft publishes no RTO or RPO in the SLA. Documented capabilities that inform your own RTO/RPO include zone redundancy, geo-redundant backup and geo-restore, read replicas, and point-in-time restore with a documented retention window and backup frequency. You must derive RTO/RPO from those documented options and test them; the SLA alone cannot evidence ISM availability or disaster recovery controls.",
+      "summary": "Azure Database for PostgreSQL is covered by the Microsoft Service Level Agreement for Microsoft Online Services, which commits to a monthly availability percentage for the service (higher for zone-redundant configurations than for single-zone). That SLA addresses uptime only. It is not a disaster recovery commitment: it says nothing about RTO or RPO, and it does not guarantee that data is recoverable to a point in time. Recovery objectives come from the architecture you choose, not the SLA. Single-server and flexible server offer automated backups with point-in-time restore (default retention 7 days, configurable), which sets an achievable RPO bounded by backup/WAL frequency and an RTO bounded by restore duration, which scales with database size. Zone-redundant high availability gives automatic failover within a region with a short, workload-dependent interruption; geo-redundant backup and read replicas in another region support cross-region recovery, but failover to a replica is customer-initiated and asynchronous, so some data loss is possible. Service credits are the SLA's only remedy. For ISM purposes, treat the SLA as evidence of a provider availability commitment only; document your own RTO/RPO derived from tested restore and failover exercises.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
           "rel": "reference",
-          "title": "Microsoft Service Level Agreements for Online Services"
+          "title": "Microsoft SLA for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-business-continuity",
+          "rel": "reference",
+          "title": "Business continuity overview - Azure Database for PostgreSQL flexible server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore - Azure Database for PostgreSQL flexible server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-high-availability",
+          "rel": "reference",
+          "title": "High availability - Azure Database for PostgreSQL flexible server"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-postgresql-flexible-server",
           "rel": "reference",
           "title": "Reliability in Azure Database for PostgreSQL flexible server"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
-          "rel": "reference",
-          "title": "Backup and restore in Azure Database for PostgreSQL"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Database for PostgreSQL (Flexible Server) has no stop/deallocate action like a VM; the only true zero-compute state is deleting the server (data is lost unless you export a dump or rely on backups, which expire with the server). Cost levers are: choose Burstable tier for dev/test and scale up when needed; scale vCores/storage/I/O tier in place (compute scaling is quick, storage only grows); use the built-in stop-start scheduling via automation (Azure Automation runbooks, Logic Apps, CLI/PowerShell) to delete-and-recreate or to scale down out of hours; use reserved capacity for steady production workloads; and use the Burstable B1ms tier plus minimal storage for non-production. Security implications: deleting a server removes its firewall rules, Entra ID admin, private endpoint/DNS records and audit logs, so recreation must reapply network isolation, TLS enforcement, logging and key/CMK configuration; scaling down can reduce connection limits and performance, and Burstable tier has no SLA, so avoid it for production; storage cannot be shrunk, so over-provisioning is a permanent cost; and any automation identity needs tightly scoped RBAC and its credentials protected. Reserved capacity is a billing commitment only and has no security impact.",
+      "summary": "Azure Database for PostgreSQL (Flexible Server) has no stop/deallocate action like a VM; the only true zero-compute state is deleting the server (backups can be retained) or, for single server, stopping it (retired SKU). Cost levers: choose Burstable tier for dev/test, scale vCores/storage down (storage cannot shrink), use server-level autoscale/scale-to-zero only via the newer elastic cluster options, apply reserved capacity for steady workloads, and use the Burstable/Dev-Test pricing. Security implications: stopping/deleting removes the attack surface but leaves backups and firewall rules; scaling down can weaken connection limits and audit throughput; reserved instances lock in region/SKU. Verify in your own tenant.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-service-tiers-storage",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-compute-storage",
           "rel": "reference",
           "title": "Compute and storage options in Azure Database for PostgreSQL flexible server"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-scale-compute-storage-portal",
-          "rel": "reference",
-          "title": "Scale compute and storage for Azure Database for PostgreSQL flexible server"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-backup-restore",
@@ -1225,19 +1311,14 @@
           "title": "Backup and restore in Azure Database for PostgreSQL flexible server"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
-          "rel": "reference",
-          "title": "Networking overview for Azure Database for PostgreSQL flexible server"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/save-compute-costs-reservations",
           "rel": "reference",
-          "title": "Azure reservations to save on compute costs"
+          "title": "Azure Reservations overview"
         }
       ]
     },
     "performance": {
-      "summary": "Azure Database for PostgreSQL offers several performance levers: compute/storage tier scaling (Burstable, General Purpose, Memory Optimized), provisioned IOPS and storage autogrow, read replicas for read scale-out, connection pooling (PgBouncer built-in or external), and server parameters such as shared_buffers, work_mem, max_connections, autovacuum tuning, and pg_stat_statements for query analysis. Indexing, partitioning and query rewriting remain the biggest wins. Security implications: scaling and replicas widen the attack surface and data footprint (replicas hold full copies of data, so encryption, firewall rules and private endpoints must extend to them); parameter changes such as logging or pg_stat_statements can capture sensitive query text; connection poolers centralise credentials; and high-privilege tuning roles should be restricted and audited. None of this proves a live deployment meets ISM controls.",
+      "summary": "Azure Database for PostgreSQL offers several performance levers: compute/storage tier scaling (Burstable, General Purpose, Memory Optimized), provisioned IOPS and storage autogrow, read replicas for read scale-out, connection pooling (PgBouncer built-in), and a large set of tunable server parameters (shared_buffers, work_mem, max_connections, autovacuum, pg_stat_statements, parallel query settings). Query Store/performance insight and log analytics aid tuning. Security implications: replicas and pooling widen the network and credential surface, so enforce TLS, Entra ID auth, private endpoints and least-privilege roles; parameter changes and extensions should be change-controlled, and diagnostic logs must not leak sensitive data. None of this proves a live deployment meets ISM controls.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-compute-storage",
@@ -1250,14 +1331,24 @@
           "title": "Read replicas in Azure Database for PostgreSQL"
         },
         {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-pgbouncer",
+          "rel": "reference",
+          "title": "PgBouncer connection pooling"
+        },
+        {
           "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-server-parameters",
           "rel": "reference",
           "title": "Server parameters in Azure Database for PostgreSQL"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-pgbouncer",
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-query-store",
           "rel": "reference",
-          "title": "PgBouncer connection pooling"
+          "title": "Query Store / performance insight"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Networking with private access"
         }
       ]
     }

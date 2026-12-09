@@ -87,7 +87,6 @@ def main() -> int:
         roots: dict[str, str] = {}
         hollow: list[str] = []
         contentious: list[str] = []
-        microsoft: list[str] = []
         for slug, counts in per_service.items():
             if not counts:
                 hollow.append(slug)
@@ -104,15 +103,6 @@ def main() -> int:
                     break
             if chosen is None:
                 contentious.append(slug)
-            elif "learn.microsoft.com" in chosen:
-                # Measured, twice: pinning the model to a Microsoft product tree
-                # made it invent more leaf pages, not fewer. applicationinsights
-                # (no root) went 49 -> 5 dead citations while communication (with a
-                # root) went 49 -> 56 and then 45 once its root was removed. The
-                # constraint helps where documentation is a stable directory tree
-                # (AWS, Google) and hurts where pages are inferred from a product
-                # name. Write-time verification still applies.
-                microsoft.append(slug)
             else:
                 roots[slug] = chosen
         out = REPO_ROOT / "data" / provider / "docs-roots.json"
@@ -122,8 +112,6 @@ def main() -> int:
             print(f"  no live citation, so no root: {len(hollow)} service(s): {', '.join(hollow[:6])}")
         if contentious:
             print(f"  only shared roots, so no root: {len(contentious)} service(s): {', '.join(contentious[:6])}")
-        if microsoft:
-            print(f"  Microsoft documentation, so no root: {len(microsoft)} service(s)")
     return 0
 
 

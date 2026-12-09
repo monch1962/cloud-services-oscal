@@ -8,7 +8,7 @@
     "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
     "model": "deepseek-chat",
     "temperature": 0.05,
-    "generated": "2026-12-08T21:52:50Z",
+    "generated": "2026-12-09T12:20:41Z",
     "ism": {
       "catalogue": "../data/ism/ISM_catalog.json",
       "version": "2026.09.4",
@@ -22,18 +22,20 @@
     {
       "control-id": "ism-0263",
       "uuid": "10687186-c66a-49ed-b100-9c5cb35d4e55",
-      "status": "not-supported",
-      "statement": "Elastic SAN serves block storage to clients over iSCSI, and the documented data path is not HTTP or TLS, so there is no TLS session at the storage layer for a gateway to decrypt. Azure Firewall TLS inspection applies to outbound and inbound TLS flows it proxies; it cannot decrypt iSCSI traffic, and Microsoft does not document any iSCSI inspection capability in Azure Firewall or in Elastic SAN. There is no native mechanism in this service to decrypt and inspect the traffic it carries. If an organisation needs inspection of storage traffic, the only realistic options are host-based agents or a third-party network appliance that terminates or mirrors the flow, both of which sit outside Elastic SAN and outside the controls listed here.",
+      "status": "partial",
+      "statement": "Elastic SAN's data plane is iSCSI over TCP, not TLS, so there is no TLS session at the storage boundary for a gateway to decrypt. Azure Firewall Premium can perform TLS inspection on traffic that traverses it, but Elastic SAN traffic does not route through Azure Firewall natively; inspection would require the customer to force client traffic through a firewall or NVA in a hub VNet, which is a customer-built architecture rather than an Elastic SAN capability. The Elastic SAN control plane (Azure Resource Manager) is TLS-protected but is not customer-inspectable. Where iSCSI traffic is encrypted in transit it is via IPsec at the network layer (for example over ExpressRoute or a VPN), which is not TLS inspection. The service therefore cannot itself satisfy a requirement to decrypt and inspect TLS for its own data path.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
           "rel": "reference",
-          "title": "Azure Firewall Premium features"
+          "title": "Azure Firewall Premium features",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -44,22 +46,25 @@
       "control-id": "ism-0348",
       "uuid": "2605c1bc-5fb9-4334-88ec-785154fb2793",
       "status": "partial",
-      "statement": "Azure Elastic SAN provides several native mechanisms that a sanitisation process can be built on, but none of them constitute a documented, maintained sanitisation procedure on their own. Volume snapshots and volumes can be deleted, and deletion of the underlying volume group or SAN removes the associated storage; however Elastic SAN does not offer a per-volume secure erase or overwrite capability, and there is no native 'sanitise' operation that reports success or failure. Cryptographic erasure is achievable indirectly: volumes are encrypted with platform-managed or customer-managed keys held in Key Vault or Managed HSM, so disabling and deleting the key renders residual data unreadable, but the customer must define and document that as the sanitisation method, including key lifecycle steps and evidence retention. Deletion activity can be recorded by routing Elastic SAN resource operations to a Log Analytics workspace via diagnostic settings, and Azure Activity Log retains control-plane delete operations, giving the monitoring half of the requirement. The procedural half, including who authorises deletion and how completion is verified, remains a customer responsibility.",
+      "statement": "Azure Elastic SAN offers several native mechanisms that bear on sanitisation, but none of them is a sanitisation process in itself. Soft delete on volumes and volume snapshots retains deleted data for a configurable retention period (1-365 days) so that deletion is reversible; purge protection, where enabled, prevents the retained data from being force-deleted before that period expires. Customer-managed key encryption means a volume's data can be rendered unreadable by revoking or deleting the key (cryptographic erasure), and immutability policies on snapshots prevent alteration of retained copies. Deletion activity is recorded in the Azure Activity Log and can be routed to a Log Analytics workspace, a storage account or an event hub via a diagnostic setting, giving an audit trail of delete and purge operations. What the service does not provide is the documented sanitisation procedure itself, the selection of a sanitisation method per data classification, or evidence that the procedure was followed. Those remain customer governance obligations; the platform supplies the technical levers and the log records that a procedure would reference.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Create an Elastic SAN"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
           "rel": "reference",
-          "title": "Elastic SAN encryption and key management"
+          "title": "Elastic SAN snapshots (soft delete and snapshot immutability)",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -70,22 +75,19 @@
       "control-id": "ism-0400",
       "uuid": "7e949cb4-b67d-4e4f-86a7-fddaec5fe83e",
       "status": "partial",
-      "statement": "Azure Elastic SAN is a storage-area-network service whose isolation boundaries are inherited from the Azure platform rather than defined by the service itself. Separate subscriptions give the strongest separation: distinct resource providers, quotas, RBAC scope, policy assignment and billing, and an Elastic SAN volume group cannot be attached across subscriptions. Management groups only aggregate subscriptions for policy and access, so they organise governance but do not themselves separate data. Resource groups scope RBAC and policy but share the same subscription quotas and the same Elastic SAN instance if placed together. Virtual networks matter only for iSCSI access: volume groups expose iSCSI targets, and network access rules on the volume group restrict which subnets may connect, so separate VNets per environment limit cross-environment connectivity but do not prevent a client with permitted network reach and credentials from attaching. Managed identities are not a native Elastic SAN concept for data-plane access; authorisation is via Azure RBAC on the SAN, volume group and volumes. Elastic SAN has no native environment tagging or segregation control, so segregation depends on subscription design and customer process.",
+      "statement": "Azure Elastic SAN is a storage-area-network service whose isolation boundaries are inherited from the Azure platform rather than defined by the service itself. Separate subscriptions give the strongest separation: volumes, volume groups, snapshots and the SAN itself are scoped to a subscription, and cross-subscription access is not a native Elastic SAN capability, so a volume in a production subscription cannot be attached to a client in a test subscription. Resource groups and management groups provide only organisational and policy separation, not data-plane separation, because a SAN and its volumes can be split across resource groups within one subscription and any principal with the right role can reach them. Virtual network separation is meaningful only in the sense that iSCSI clients reach the SAN's private endpoint from a chosen subnet; Elastic SAN does not offer per-volume network ACLs, so network segmentation limits which hosts can initiate connections but does not partition data between environments. The service has no environment concept, so segregation depends entirely on the customer's subscription and identity design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Deploy an Elastic SAN"
+          "title": "Deploy an Azure Elastic SAN",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Configure networking for an Elastic SAN"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-scale-targets",
-          "rel": "reference",
-          "title": "Elastic SAN scale targets"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -96,22 +98,19 @@
       "control-id": "ism-0430",
       "uuid": "48c4b1d5-5af5-4fde-ac3d-473c0d064462",
       "status": "partial",
-      "statement": "Azure Elastic SAN has no per-user access model of its own: data-plane access to volumes is granted through iSCSI with credentials derived from volume groups, and management-plane access is governed by Azure RBAC role assignments on the Elastic SAN resource, resource group or subscription. Removing a person's legitimate access is therefore done by deleting their role assignments and rotating the volume group credentials they held, which takes effect immediately and can be reversed by re-granting the role. What the service does not provide is any identity store, access review, entitlement catalogue or expiry mechanism of its own; identifying who still needs access and driving removal the same day depends on Microsoft Entra ID governance, access reviews and your own joiner/mover/leaver process. Elastic SAN also cannot scope access below the volume group, so removal is coarse.",
+      "statement": "Elastic SAN has no service-level switch that suspends a user's access. What it does offer is coarse, resource-scoped interruption: the storage account's public network access setting can be turned off so that only approved private endpoints reach the SAN, and network rules can be tightened to deny client traffic. Both are reversible in minutes, which suits a temporary outage response. Access keys and SAS tokens are not an Elastic SAN concept, so key deletion or rotation is not available as a lever here; the equivalent is removing or narrowing role assignments and private endpoint connections. Revoking a user's Entra ID sign-in sessions is done in Entra ID, not in Elastic SAN, and only affects new token acquisition for that identity. None of these remove a user's legitimate entitlement in a governed, auditable way; that requires Entra ID group and role assignment management plus Azure Policy to detect drift.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
-          "rel": "reference",
-          "title": "Azure RBAC overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-iscsi",
-          "rel": "reference",
-          "title": "Connect to Elastic SAN volumes (iSCSI)"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Deploy an Elastic SAN"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
+          "rel": "reference",
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -122,16 +121,19 @@
       "control-id": "ism-0445",
       "uuid": "4cc80be8-2446-48c7-9fd3-67b4ef390f34",
       "status": "partial",
-      "statement": "Azure Elastic SAN does not define any service-specific built-in roles. Administration is carried out through the generic Azure RBAC roles: Owner, Contributor, Reader, plus Elastic SAN-specific data-plane roles such as Elastic SAN Volume Manager and Elastic SAN Volume Owner, and the Elastic SAN Backup Contributor role used with Azure Backup. These roles can be assigned to a dedicated privileged identity, and Microsoft Entra ID supports separate privileged accounts, Privileged Identity Management and Conditional Access to keep that identity distinct from day-to-day accounts. However, nothing in Elastic SAN itself enforces that a privileged account is used solely for privileged duties: the service only evaluates the role assignment presented on the request. Separation of accounts is a directory and process control the customer must design and operate, so the service supports but does not satisfy the requirement on its own.",
+      "statement": "Azure Elastic SAN is a managed storage service with no server operating system or application logon of its own, so the control's subject matter is only reachable through the Azure control plane. Azure RBAC does let an organisation give each privileged person a separate, dedicated identity (a distinct Entra ID account or privileged access workstation account) and grant it Elastic SAN roles such as Owner or Elastic SAN Volume Group Owner, while day-to-day accounts hold only Reader or no role. Microsoft documents this pattern through separate admin and user accounts and Privileged Identity Management. However, nothing in Elastic SAN or Azure RBAC enforces that a privileged identity is used solely for privileged duties; that separation depends on customer identity governance, conditional access and account hygiene. Elastic SAN itself cannot detect or block a privileged account being used for ordinary work.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-identity-access-control",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure Elastic SAN identity and access control"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -141,13 +143,14 @@
     {
       "control-id": "ism-1030",
       "uuid": "50c8dfa4-0cde-4328-ad2d-963a5c7ed850",
-      "status": "not-applicable",
-      "statement": "Elastic SAN is a block storage service reached over iSCSI from client virtual machines; it is not a gateway, and it does not sit behind a firewall ruleset in the sense this control describes. There is no gateway traffic path for a network intrusion detection or prevention system to inspect immediately inside an outer firewall. Elastic SAN does offer network access controls — you can restrict volume group access to selected virtual networks and subnets, and optionally to private endpoints — but these are allow-list enforcement, not signature-based inspection of traffic against firewall rules. Any NIDS/NIPS obligation for the workloads that mount Elastic SAN volumes belongs to the network segment hosting those workloads, not to this service.",
+      "status": "not-supported",
+      "statement": "Elastic SAN is a block storage service reached over iSCSI from client virtual machines or hosts; it is not a network gateway and does not inspect or filter traffic. It offers no network intrusion detection or prevention capability, no ruleset evaluation, and no alerting on traffic that violates a firewall rule. The relevant enforcement and inspection points sit elsewhere in the architecture: Azure Firewall or a network virtual appliance for the perimeter, and Azure Network Security Groups or Azure Firewall logs feeding Microsoft Sentinel for detection. Elastic SAN can be restricted to selected virtual networks and subnets and to private endpoints, which limits reachability, but that is access control rather than intrusion detection. Any NIDS/NIPS requirement must be satisfied by a separate network security service placed inside the outermost firewall; Elastic SAN cannot support this control.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Configure Elastic SAN networking"
+          "title": "Configure Azure Elastic SAN networking",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -157,13 +160,14 @@
     {
       "control-id": "ism-1139",
       "uuid": "828bc11e-2e0f-479d-afe6-91cfaedf0e82",
-      "status": "not-applicable",
-      "statement": "Elastic SAN exposes block storage to clients over iSCSI rather than over a TLS-protected HTTP endpoint, and the management surface is the Azure Resource Manager control plane, whose TLS version is set by the platform and not configurable per resource. There is no per-service TLS version setting on an Elastic SAN resource for a customer to raise to the newest version, and no documented minimum TLS version property in the service. Because the service does not offer a customer-configurable TLS endpoint, the requirement to select the latest TLS version has no subject matter here; the relevant gap is the absence of transport encryption on the iSCSI data path, which is captured under the encryption-in-transit controls.",
+      "status": "partial",
+      "statement": "Elastic SAN's management and control-plane endpoints are served over TLS by the Azure platform, and the service documentation does not expose a per-resource minimum TLS version setting of the kind found on Azure Storage accounts. There is no documented option to pin the minimum accepted TLS version for the iSCSI data path, because iSCSI itself is not a TLS protocol. Where the organisation reaches the service through Azure Private Link or the Azure portal and APIs, the TLS version is governed by the platform and by the client, not by an Elastic SAN configuration knob. The service therefore cannot be shown to enforce only the newest TLS version on its own; the organisation must enforce TLS floors at the clients, at any fronting load balancer or proxy, and through Azure Policy where platform-level settings exist. This is a genuine gap in service-level configurability.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "What is Azure Elastic SAN?"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -173,12 +177,20 @@
     {
       "control-id": "ism-1175",
       "uuid": "0f4d97f5-9e9c-4a56-9c48-3baf280b45cd",
-      "status": "not-applicable",
-      "statement": "Elastic SAN is a storage service and has no user accounts, sessions, or internet, email and web access of its own. The control concerns privileged human accounts and their ability to reach the internet, email and web services, which is a property of the identity and endpoint estate, not of the storage service. Elastic SAN does not authenticate end users; access to volumes is by iSCSI initiator with optional CHAP, and management access is via Azure RBAC identities. Preventing privileged accounts from browsing the internet must be enforced on the workstations and jump hosts those accounts use, for example through Azure Bastion for administrative access, NSGs and Azure Firewall egress rules, and Conditional Access. Nothing in Elastic SAN can support or undermine this control.",
+      "status": "partial",
+      "statement": "Elastic SAN does not authenticate or classify users; it authorises volume access through iSCSI CHAP credentials and, for management, through Azure RBAC on the SAN resource. It therefore cannot itself prevent a privileged account from reaching the internet, email or web services. What it can do is remove itself as an internet-reachable target: with public network access disabled and a private endpoint in place, a privileged operator cannot mount or manage volumes from an arbitrary internet host, only from within the approved network. Enforcement of the internet restriction on the privileged identity is delivered by Entra ID Conditional Access (blocking or restricting access for privileged roles, requiring compliant or private-network locations), Azure Firewall egress rules for the admin subnets, and NSGs denying outbound internet from administrative segments. These are separate services the customer must configure; Elastic SAN contributes only the removal of its own public exposure.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Conditional Access overview",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -188,12 +200,20 @@
     {
       "control-id": "ism-1263",
       "uuid": "c536128e-2ea5-45cc-8981-544d971cd34a",
-      "status": "not-applicable",
-      "statement": "Elastic SAN is a block storage service, not a server application. It has no application-level user accounts, no per-application administrative logon, and no notion of administering an application instance. Access to the storage service is governed entirely by Microsoft Entra ID identities and Azure RBAC role assignments at the elastic SAN, volume group and volume scope, so there is no separate application account to make unique. The requirement would apply to the server applications that consume Elastic SAN volumes, which are outside this service's boundary.",
+      "status": "partial",
+      "statement": "Elastic SAN exposes no server application with its own local account store; administration happens through ARM, the portal, CLI and PowerShell using Entra ID identities. The service-specific roles (Elastic SAN Owner, Elastic SAN Volume Group Owner, Elastic SAN Network Admin, Elastic SAN Backup Contributor) can be assigned to distinct security principals, so an organisation can create a separate identity per administrative function or per application team and scope it to individual volume groups rather than the whole SAN. That supports unique privileged accounts for each administrative boundary. The service does not, however, create or enforce per-application accounts, and it cannot prevent the same identity being reused across several applications. Achieving the control relies on customer role-assignment design and joiner/mover/leaver processes outside the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-identity-access-control",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage",
+          "rel": "reference",
+          "title": "Azure storage built-in roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
+          "rel": "reference",
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -203,13 +223,14 @@
     {
       "control-id": "ism-1369",
       "uuid": "91ff1aef-0f20-415d-ac5f-510a85105707",
-      "status": "not-applicable",
-      "statement": "Elastic SAN does not terminate customer TLS sessions and publishes no cipher suite configuration; its data path is iSCSI and its control plane is Azure Resource Manager, both of which use cipher suites chosen by the Azure platform rather than by the resource owner. There is therefore no place in an Elastic SAN configuration where AES-GCM cipher suites for TLS connections can be selected or verified. The control's subject matter, choosing AES-GCM for TLS, does not exist in this service. Any assurance about the platform's own TLS cipher selection has to be obtained from Microsoft's platform-level documentation and contractual commitments, not from the Elastic SAN resource configuration.",
+      "status": "partial",
+      "statement": "Elastic SAN does not publish a configurable cipher suite list. Where TLS is used for the control plane and for Private Link connectivity, cipher negotiation is handled by the Azure platform front end, which supports AES-GCM suites among others, but the customer cannot select or restrict the suite set on the Elastic SAN resource. The iSCSI data path does not use TLS cipher suites at all. Consequently the service cannot be configured to guarantee that AES-GCM is the cipher used for every connection; the organisation would need to constrain cipher suites at the client operating system and at any intermediary, and accept that the storage service itself offers no such control. This is a limitation of the service rather than a documentation gap.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "What is Azure Elastic SAN?"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -220,15 +241,19 @@
       "control-id": "ism-1385",
       "uuid": "942c2ce7-8c49-4a1b-9d42-6e40d246f9b5",
       "status": "partial",
-      "statement": "Elastic SAN has no administrative plane of its own that can be placed in a segregated management network; management is performed through the Azure control plane (ARM, portal, CLI, PowerShell), which is reached over the internet unless you use a private endpoint for the resource's control-plane access or restrict it with Azure Policy and conditional access. The data plane (iSCSI) can be confined to a private endpoint in a dedicated storage subnet, and public network access can be disabled, which keeps storage traffic off the internet. Administrative segregation is therefore achieved by Azure-level controls — private endpoints, deny-by-default public access, privileged identity management, and a jump host such as Azure Bastion in a separate management subnet — rather than by anything Elastic SAN itself enforces. The service does not provide a separate management interface that can be firewalled independently.",
+      "statement": "Elastic SAN has no administrative plane of its own that a customer can isolate; management is performed through the Azure Resource Manager control plane, which is Microsoft-operated and reached over the internet with Entra ID authentication, conditional access and PIM. The data plane can be kept off the internet entirely by disabling public network access and using a private endpoint, so volume I/O from workloads never traverses the internet. Administrative access to the client VMs that mount the SAN is a separate matter: Azure Bastion provides browser or native-client RDP/SSH over TLS through the Azure portal without exposing management ports, and just-in-time VM access plus NSGs restricting management ports to the Bastion subnet keep administrative paths segregated. Elastic SAN itself cannot segregate its own management traffic from the internet, so the control is met only through the ARM control plane protections and the Bastion design around the clients.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "What is Azure Bastion?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -239,11 +264,13 @@
       "control-id": "ism-1416",
       "uuid": "e90c930d-c156-4882-81b1-bf2cb6f3f681",
       "status": "not-applicable",
-      "statement": "Elastic SAN is a managed block-storage service, not a workstation or server, so there is no operating system on which a host-based software firewall could be installed or configured. The service exposes no guest OS and no ability to run firewall agents. Host-based firewalling for the systems that consume Elastic SAN volumes is a property of those client VMs and must be configured there (for example Windows Defender Firewall or iptables), not on the storage service. Network-level filtering around the storage traffic is instead provided by NSGs on the client subnets and by Azure Firewall for egress, which are separate controls from the one this requirement names.",
+      "statement": "Elastic SAN is a fully managed block-storage service. Customers do not receive an operating system, guest, or host they can log into, so there is no workstation or server on which to install and configure a host-based software firewall. The service exposes no host firewall settings and no per-application filtering. The equivalent restriction of inbound and outbound connections is expressed at the network layer instead: NSGs on the client subnets, Azure Firewall for egress, and private endpoints with public network access disabled for the SAN. Those measures apply to the workloads that consume the SAN, not to the SAN itself, and must be assessed against the controls for those workloads.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
+          "rel": "reference",
+          "title": "What is Azure Elastic SAN?",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -254,27 +281,25 @@
       "control-id": "ism-1431",
       "uuid": "4a35450e-93e3-43ae-a0df-447e9b8c9581",
       "status": "partial",
-      "statement": "Azure Elastic SAN is a block storage service: clients reach it over iSCSI from a virtual network, and the data plane is not an internet-facing HTTP endpoint, so the usual web-tier throttling tools (API Management rate limits, Front Door) do not sit in front of it. What the platform documents is capacity and resilience: volumes are backed by a scalable storage pool, and the control plane (ARM) is protected by Azure's own DDoS defences. Microsoft publishes Azure DDoS Protection as the mechanism for network-layer attack mitigation, with Standard tier giving attack analytics, alerts and rapid-response support, and cost protection credits for scaling caused by an attack. Availability monitoring is customer-built via Azure Monitor metrics and alerts on the storage pool and volume. Elastic SAN itself offers no documented per-client request throttling, no configurable thresholds for disabling access during an attack, and no pre-agreed action plan; those points must be settled contractually with Microsoft and recorded in the organisation's own incident playbook. Upstream scrubbing is inherent to Azure's edge but not customer-configurable for this service.",
+      "statement": "Azure Elastic SAN is a block storage service: it exposes iSCSI targets over a private endpoint inside a virtual network, and it does not itself process data on behalf of another service in a way that generates outbound API traffic needing throttling. The relevant DoS surface is the storage backend behind the iSCSI targets, and Microsoft documents capacity and redundancy for the platform but does not publish per-volume throughput ceilings as a DoS commitment. Elastic SAN does support per-volume and per-volume-group capacity and IOPS/bandwidth limits, which cap the blast radius of a runaway client, and Azure Monitor metrics plus Azure Monitor alerts can be configured for availability and latency thresholds. Cost exposure from a DoS event is largely indirect (egress, snapshot and transaction charges) and must be modelled by the customer. Microsoft's published DDoS response commitments, notification paths and upstream scrubbing arrangements sit in the Microsoft Trust Center and Azure DDoS Protection documentation rather than in Elastic SAN documentation, so the discussion items in this control must be worked through with Microsoft account and support teams and recorded in the contract.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
           "rel": "reference",
-          "title": "Azure DDoS Protection overview"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison",
-          "rel": "reference",
-          "title": "DDoS Protection SKU comparison"
+          "title": "Azure DDoS Protection overview",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
           "rel": "reference",
-          "title": "What is Azure Elastic SAN?"
+          "title": "What is Azure Elastic SAN?",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Plan for an Azure Elastic SAN",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -285,17 +310,19 @@
       "control-id": "ism-1436",
       "uuid": "bcba84b1-a24c-483b-b8b5-8ea32a8179db",
       "status": "partial",
-      "statement": "Elastic SAN can be placed in its own virtual network or subnet, with private endpoints and network ACLs restricting which clients can reach the iSCSI targets, so the storage data plane can be separated from internet-facing workloads that are more likely to be attacked. Volume groups and access rules let you scope which initiators see which volumes. However, the service does not itself enforce segregation: it provides the building blocks (dedicated VNet/subnet, private endpoint, IP-based access control) and the separation is achieved only if the customer designs and operates it that way. There is no built-in concept of a protected tier that automatically isolates critical volumes from shared infrastructure, and the control plane remains a shared Azure resource. Treat this as a design responsibility supported by the service's networking options rather than a control the service satisfies on its own.",
+      "statement": "Elastic SAN is not an internet-facing service. Its iSCSI endpoints are private endpoints placed in a delegated subnet of a virtual network, and access is restricted to clients that can route to that subnet, optionally further constrained by network security groups and private endpoint network policies. Segregation from more exposed services is therefore achievable by placing Elastic SAN endpoints in a dedicated storage virtual network or subnet that is peered only to the workloads that need block storage, keeping internet-facing tiers in separate virtual networks and subscriptions. Azure DDoS Protection can be enabled on the virtual network hosting the endpoints. What Elastic SAN does not provide is any built-in tenant-level isolation boundary beyond the private endpoint and resource group model; the segregation is a network design outcome the customer must implement and maintain, not a property the service enforces.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Deploy an Elastic SAN"
+          "title": "Deploy an Azure Elastic SAN",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Configure networking for Azure Elastic SAN",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -306,22 +333,19 @@
       "control-id": "ism-1508",
       "uuid": "44403b4e-b64e-413f-98eb-feb39cd699d5",
       "status": "partial",
-      "statement": "Privileged operations on Elastic SAN (creating and deleting volumes, resizing, managing volume groups, snapshots and network settings) are Azure control-plane actions that can be constrained with RBAC. You can assign the Elastic SAN Owner or Volume Group Owner roles at the narrowest scope that works, or write custom roles that exclude destructive actions such as delete, and use deny assignments or Azure Policy to block role assignments that are broader than intended. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and time limits. The gap is that Elastic SAN has no resource-level data-plane authorisation: anyone who can attach a volume to a client, or who holds the iSCSI target credentials, can read and write all data on that volume. Limiting privileged access to the data itself relies on client OS permissions and network controls, which are outside the service.",
+      "statement": "Privileged access to Elastic SAN management can be constrained with Azure RBAC: assign Elastic SAN Owner or Volume Group Owner only where needed, prefer narrower scopes (resource group or the SAN resource) over subscription or management group, and use custom roles to drop actions such as delete or network-rule changes. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and a maximum activation duration, and PIM for Groups or access reviews can recertify them. However, Elastic SAN has no separate privileged data-plane role: anyone who can read the SAN's configuration and network settings, or who holds the iSCSI target credentials, can reach volumes regardless of RBAC. Those credentials are not governed by PIM. So RBAC and PIM limit administrative privilege but do not cover the storage data path, and the customer must manage initiator credentials separately.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-security",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
           "rel": "reference",
-          "title": "Azure Elastic SAN security"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
-          "rel": "reference",
-          "title": "Azure deny assignments"
+          "title": "Azure custom roles",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Configure Privileged Identity Management",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -332,22 +356,19 @@
       "control-id": "ism-1509",
       "uuid": "97983b04-cc9b-4007-b942-9f46f3f8c81d",
       "status": "partial",
-      "statement": "Privileged operations on Elastic SAN resources are Azure Resource Manager control-plane operations, so they are recorded in the subscription's Azure Activity Log, which captures the caller identity, the operation, the target resource and the outcome. Elastic SAN also emits resource logs for iSCSI data-plane operations, including volume and volume group access, which can be routed to a Log Analytics workspace, a storage account or an event hub through a diagnostic setting. Neither the Activity Log nor the resource logs are centralised by default: the Activity Log is per subscription and retained for a limited period unless exported, and resource logging only begins once a diagnostic setting is configured. Central logging across subscriptions and tenants therefore depends on the customer exporting both streams to a common destination. Microsoft Entra ID sign-in and audit logs for the identities that hold privileged roles are a separate stream that must also be exported. Elastic SAN provides the log sources but does not itself perform centralised collection.",
+      "statement": "Elastic SAN emits control-plane activity to the Azure Activity Log, which records role assignments, resource writes and deletions, and can be exported to a Log Analytics workspace, storage account or event hub via a diagnostic setting. Data-plane operations on volumes and volume groups are not covered by the Activity Log; Elastic SAN does not publish its own resource-specific diagnostic logs for volume I/O or iSCSI session activity. Entra ID sign-in and audit logs capture privileged authentication and PIM activation events and can be routed to the same workspace. Centralisation therefore depends on the customer configuring subscription diagnostic settings and Entra ID diagnostic settings, and on the workspace being in a separate, access-controlled subscription. Elastic SAN contributes the control-plane events but cannot itself guarantee that privileged events are centrally retained.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Azure Activity log",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-monitoring-overview",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-to-log-analytics",
           "rel": "reference",
-          "title": "Monitor Azure Elastic SAN"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/monitor-elastic-san",
-          "rel": "reference",
-          "title": "Monitor Elastic SAN data reference"
+          "title": "Stream Entra ID logs to Log Analytics",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -358,17 +379,19 @@
       "control-id": "ism-1511",
       "uuid": "8905fcf8-d27c-4f68-a4e3-0c5eee16451f",
       "status": "partial",
-      "statement": "Elastic SAN supports scheduled snapshot policies at the volume group level, with configurable frequency and retention count, which gives a native mechanism for routine point-in-time copies aligned to a defined schedule. Retention is expressed as a number of snapshots rather than a time period, so mapping it to business criticality requires the customer to size the count against the recovery point objective. Because snapshots live inside the same SAN resource, they do not satisfy retention requirements that assume an independent copy; longer-term retention needs a copy in Azure Backup or immutable blob storage under a customer-managed job. Resource locks and soft delete for the SAN resource protect the configuration, but Elastic SAN has no soft delete or purge protection for volumes or snapshots, so accidental deletion of a snapshot is not recoverable.",
+      "statement": "Elastic SAN supports snapshot policies on volumes, where you set a schedule and a retention period in days, and the service creates and expires snapshots automatically; retention is therefore configurable to match business criticality, but only within the snapshot model. There is no native tiering, long-term archival, or backup-retention policy beyond the snapshot policy, and no reporting that maps retention to business continuity requirements. Meeting the control in full means setting snapshot policy retention per volume according to criticality, and separately retaining copies in a backup store with its own retention (Azure Backup retention settings or Blob lifecycle and immutability policies) so that recovery is possible beyond the life of the Elastic SAN resource itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-architecture",
           "rel": "reference",
-          "title": "Lock your Azure resources to protect them from changes"
+          "title": "Azure Backup architecture and retention",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
           "rel": "reference",
-          "title": "Azure Elastic SAN snapshot policies"
+          "title": "Elastic SAN snapshot policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -378,18 +401,20 @@
     {
       "control-id": "ism-1574",
       "uuid": "4a3ccb70-1e08-44fb-b4fe-e7d754b03a1c",
-      "status": "partial",
-      "statement": "Elastic SAN stores data as block volumes attached to compute, and it does not provide a native export, backup or snapshot-to-portable-format capability that would let a customer take data out in a form usable elsewhere. Snapshots exist but are tied to the Elastic SAN service and cannot be downloaded or restored outside Azure. Portability therefore depends on the workload layer: the customer must run its own backup tooling against the mounted volumes, or replicate at the application or file level, and must document that arrangement. Service decommissioning is supported in the sense that volumes, volume groups and the SAN can be deleted cleanly, but there is no documented data-extraction guarantee in the service itself. Any contractual statement about backup, migration and lossless decommissioning must be negotiated with Microsoft and supplemented by the customer's own backup design; the service's documented options do not by themselves satisfy the requirement.",
+      "status": "not-applicable",
+      "statement": "This control concerns what is written into contractual arrangements with a service provider about portable data storage for backup, migration and decommissioning. That is a procurement and contract matter, not a capability of the Elastic SAN service, and no service feature can satisfy or evidence it. For context on what the contract would need to describe: Elastic SAN volumes are block devices consumed over iSCSI by a single client at a time, and the service does not offer a native export, backup or restore function of its own. Data portability therefore depends on customer-side tooling reading the mounted volume, or on snapshots, which are retained within the same Elastic SAN and are not an off-platform backup. Migration between Elastic SANs or to another platform requires the customer to copy data at the block or file level. These are relevant facts for negotiating the clause, but the control itself is answered by the contract, not by the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
           "rel": "reference",
-          "title": "Plan for Elastic SAN"
+          "title": "What is Azure Elastic SAN?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
           "rel": "reference",
-          "title": "Elastic SAN snapshots"
+          "title": "Elastic SAN snapshots",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -400,17 +425,19 @@
       "control-id": "ism-1579",
       "uuid": "343b2965-167c-4b6c-aab2-d61e6ec5b072",
       "status": "partial",
-      "statement": "Elastic SAN capacity is provisioned rather than elastic: you choose base capacity and additional capacity in 1 TiB increments, and the SAN grows only when you increase provisioned capacity, up to the documented maximum. There is no autoscale rule engine and no automatic burst, so the provider does not dynamically scale storage in response to demand spikes. What the service does support is documented headroom planning: volume groups have IOPS and throughput limits that scale with provisioned capacity, and Azure Monitor exposes capacity and performance metrics so you can verify growth headroom. Testing: run load tests that drive IOPS and throughput to the provisioned ceiling, observe throttling in metrics, then scale capacity and re-test to confirm the new limits take effect. The provider-side dynamic scaling element is not met by this service.",
+      "statement": "Elastic SAN supports dynamic capacity scaling: the base capacity of the SAN (and the individual volume groups and volumes) can be increased online without downtime, and the service documents that capacity can be expanded as demand grows. However, Elastic SAN does not provide autoscale rules — there is no metric-driven automatic expansion of base capacity or volume size, so scaling is a deliberate operator action (via portal, CLI, PowerShell or ARM/Bicep/Terraform) rather than an automatic response to a demand spike. The provider's own scaling of the underlying platform is not something the customer can observe or verify directly. To satisfy this control, the organisation needs its own capacity planning process, including documented thresholds and a tested runbook for expanding capacity, and should treat provider-side elasticity as an assumption to be validated through load testing rather than a verified guarantee.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-metrics",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-expand",
           "rel": "reference",
-          "title": "Azure Elastic SAN metrics"
+          "title": "Expand an Azure Elastic SAN",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-scale-targets",
           "rel": "reference",
-          "title": "Azure Elastic SAN scale targets"
+          "title": "Azure Elastic SAN scale targets",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -421,17 +448,19 @@
       "control-id": "ism-1580",
       "uuid": "7a094afd-1e1f-49b4-a5d1-5cec73c6feb0",
       "status": "partial",
-      "statement": "Elastic SAN is a zonal resource: each volume group is created in a single availability zone, and the service does not offer a zone-redundant or geo-redundant storage tier. High availability across zones is therefore achieved by the customer architecting multiple Elastic SANs (or volume groups) in different zones and having workloads such as Azure VMware Solution or AKS fail over between them; the service itself does not automatically transition a volume between zones. Cross-region resilience relies on customer-managed replication of data (for example snapshot export to another region) rather than paired-region automatic replication. Testing: deliberately stop or deallocate the workload in one zone and confirm the application reconnects to the volume group in the surviving zone, and run zone-failure game days to measure recovery time. The automatic transition element is not provided by the service.",
+      "statement": "Azure Elastic SAN is a regional, zone-redundant storage service: volumes are synchronously replicated across three availability zones within the region they are created in, and the service continues to serve I/O if a zone is lost. That gives zone-level resilience for the storage layer itself, but it is not the same as an application automatically transitioning between zones. Elastic SAN has no paired-region or geo-redundant replica option — data does not leave the region, so cross-region failover must be designed by the customer (for example, a second Elastic SAN in another region with application-level replication or backup/restore). Elastic SAN also cannot be attached across zones to a client in a different zone without the client being zone-redundant itself. The zone-redundant behaviour is a property of the service rather than a configurable option, and it should be confirmed for the specific region and SKU in use.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
           "rel": "reference",
-          "title": "What is Azure Elastic SAN?"
+          "title": "What is Azure Elastic SAN?",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning",
           "rel": "reference",
-          "title": "Plan for Azure Elastic SAN"
+          "title": "Plan for an Azure Elastic SAN",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -442,17 +471,19 @@
       "control-id": "ism-1581",
       "uuid": "71ddc8d3-8d35-4b8b-a2ff-fff82f93cf42",
       "status": "implemented",
-      "statement": "Elastic SAN publishes platform metrics to Azure Monitor, including provisioned and used capacity, IOPS and throughput utilisation, and latency, at one-minute granularity. Azure Monitor alert rules can fire on capacity thresholds (for example used capacity approaching provisioned size) and on availability-related signals such as failed transactions, and can route to action groups for notification or automation. Diagnostic settings can stream the same data to Log Analytics for dashboards and workbooks. Testing: lower an alert threshold in a non-production SAN, write data until the threshold is crossed, and confirm the alert fires and the action group notifies; also verify metric retention and dashboard refresh. Note that alerting is only as real-time as the metric pipeline and requires the customer to configure rules and action groups.",
+      "statement": "Elastic SAN exposes platform metrics through Azure Monitor, including capacity used and provisioned capacity at the SAN, volume group and volume level, plus IOPS and throughput metrics and transaction-level diagnostics. Azure Monitor metric alerts can be configured on these metrics (for example, percentage of capacity consumed, or IOPS approaching the provisioned limit) with action groups to notify or trigger automation, and near-real-time alerting is supported. Resource health and activity log signals are also available for availability events. This gives the technical means for continuous monitoring of capacity and availability, but the control is only met in practice once alert rules, thresholds, action groups and an on-call response process are configured and reviewed — the service supplies the telemetry, not the monitoring regime. Note that Elastic SAN does not itself emit a synthetic availability probe; availability monitoring of the consuming workload must be added separately.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric-overview",
           "rel": "reference",
-          "title": "Azure Monitor alerts overview"
+          "title": "Azure Monitor metric alerts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-metrics",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-monitoring-overview",
           "rel": "reference",
-          "title": "Azure Elastic SAN metrics"
+          "title": "Monitor Azure Elastic SAN",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -463,17 +494,19 @@
       "control-id": "ism-1586",
       "uuid": "45722e6c-63c4-40e4-b53c-57e700de9768",
       "status": "partial",
-      "statement": "Elastic SAN can emit diagnostic logs to a Log Analytics workspace, storage account or event hub, and these record control-plane and data-path events such as volume creation, connection and access activity, which can be used to evidence which clients attached and when. What the service does not provide is a record of the content or volume of data imported and exported: there is no per-IO or per-byte transfer log, and no native export of data-transfer accounting. Organisations needing a full import/export record must combine the diagnostic logs with client-side accounting (for example, iSCSI initiator logs or host-level file auditing) and with network flow logs from the subnet or firewall. The diagnostic logs are a genuine input to the requirement but do not on their own record all data imports and exports.",
+      "statement": "Elastic SAN supports diagnostic settings that send control-plane and volume-group level logs and metrics to a Log Analytics workspace, a storage account, or an event hub, and Azure Activity Log records management operations such as volume creation, snapshot creation and deletion. These record administrative actions and volume lifecycle events, not the content or volume of data read from or written to volumes. Because Elastic SAN presents raw block devices over iSCSI, the service has no visibility into file-level or object-level imports and exports, so it cannot produce a data transfer log of the kind this control describes. Recording actual data movement requires host-side or network-side logging (for example iSCSI initiator logs, firewall flow logs, or a data-movement tool's own audit trail) built by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-metrics",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Azure Elastic SAN metrics"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-monitoring-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-monitoring",
           "rel": "reference",
-          "title": "Monitor Azure Elastic SAN"
+          "title": "Monitor Azure Elastic SAN",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -484,22 +517,19 @@
       "control-id": "ism-1591",
       "uuid": "7fefb513-ab3e-44c4-beaa-6b1bcac27a50",
       "status": "partial",
-      "statement": "When malicious activity is detected, Elastic SAN offers several levers that can be applied quickly: removing or denying the suspect principal's Azure RBAC role assignments, rotating the volume group credentials so existing iSCSI sessions can no longer authenticate, and disabling public network access on the Elastic SAN so that only approved private endpoints or networks can reach it. Deleting the resource is the bluntest option. The limits are significant: Elastic SAN has no per-session revocation, so an initiator already connected over iSCSI may keep its session until it reconnects or the volume group credentials are rotated and the session dropped; there is no sign-in or activity log of its own for detecting the malicious activity, so detection must come from Azure Activity Log, Microsoft Defender for Cloud or your SIEM; and network restrictions only apply where private endpoints are configured.",
+      "statement": "For a suspected malicious actor, Elastic SAN's fastest levers are network-level: disable public network access on the SAN and its associated storage, or remove the private endpoint connection the actor uses, which cuts data-plane reachability almost immediately. Role assignments on the SAN and volume groups can be deleted to strip control-plane rights, and Entra ID can revoke the identity's refresh tokens so existing sessions cannot be renewed. The limits are significant: Elastic SAN has no access keys or SAS tokens to delete or rotate, so there is no credential-invalidation step at the service layer; iSCSI connections already established may persist until the client or network path drops, and the service does not expose per-session termination. Azure Policy is a preventive and detective control evaluated on resource changes, not a live deny for data-plane traffic, so it cannot be used as an emergency block. Rapid containment therefore depends on Entra ID and network controls outside the service.",
       "links": [
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
-          "rel": "reference",
-          "title": "Azure deny assignments"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-iscsi",
-          "rel": "reference",
-          "title": "Connect to Elastic SAN volumes (iSCSI)"
-        },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Configure Elastic SAN networking"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -510,27 +540,19 @@
       "control-id": "ism-1610",
       "uuid": "b3e7f7b4-dd5e-45e7-a3d3-bfdc1daadc6e",
       "status": "partial",
-      "statement": "Azure Elastic SAN is a storage-area-network service whose control plane is Azure Resource Manager and whose data plane is iSCSI targets reached over a private endpoint. Emergency access therefore splits into two paths. For the control plane, Microsoft documents break-glass approaches: standing emergency accounts excluded from conditional access, or eligible assignments in Privileged Identity Management activated on demand, plus the customer lockout feature which lets an organisation refuse Microsoft-initiated support access to its subscriptions. For the data plane, Elastic SAN volume access is governed by volume group and volume ACLs and by iSCSI CHAP credentials, so a documented emergency path must include a way to obtain or rotate those credentials and to reach the private endpoint from an out-of-band network path. Microsoft documents the mechanisms but does not document or test an organisation's emergency access procedure; the documentation, the periodic test and the retest after infrastructure change remain customer obligations. Elastic SAN itself has no emergency-access feature of its own.",
+      "statement": "Azure Elastic SAN has no emergency-access mechanism of its own. Break-glass access to the storage fabric is achieved through the Azure control plane: a dedicated Entra ID account with a permanently assigned Owner or User Access Administrator role at subscription or resource-group scope, excluded from Conditional Access and from PIM eligibility, holding a strong credential stored offline. Elastic SAN data-plane access (volume iSCSI connections) is governed by volume group and volume permissions plus network ACLs, so a break-glass path must also cover the SAN's network rules and any private endpoint configuration. Microsoft documents the break-glass pattern and the customer lockout feature for provider access, but the documented method, its periodic testing and its re-test on infrastructure change are entirely customer responsibilities. Elastic SAN itself provides no test harness or verification tooling; testing must be a customer-run exercise against the documented procedure.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-create",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Deploy an Elastic SAN"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-security-guide",
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
           "rel": "reference",
-          "title": "Elastic SAN security guide"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/security-emergency-access",
-          "rel": "reference",
-          "title": "Manage emergency access accounts in Microsoft Entra ID"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/security-planning",
-          "rel": "reference",
-          "title": "Secure privileged access for hybrid and cloud deployments"
+          "title": "Manage emergency access accounts in Microsoft Entra ID",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -541,17 +563,19 @@
       "control-id": "ism-1649",
       "uuid": "f3ea4b57-eeb8-4ef4-92a4-605d55520a2b",
       "status": "partial",
-      "statement": "Privileged Identity Management works with Elastic SAN because its administration is entirely Azure RBAC: you can make Elastic SAN Owner, Volume Group Owner and any custom Elastic SAN roles eligible rather than active, require approval, MFA and a ticket reference, cap activation duration, and require re-justification, with activation and audit records in PIM and the activity log. This gives just-in-time control-plane administration. It does not give just-in-time access to the data on a volume, because Elastic SAN has no mechanism to issue or expire per-session data credentials; iSCSI connectivity and CHAP secrets are configured on the client and persist until changed. Just-in-time administration of the storage contents themselves would need to be built from client-side and network controls outside this service.",
+      "statement": "Just-in-time administration is achievable for Elastic SAN control-plane operations through Microsoft Entra Privileged Identity Management: make Elastic SAN Owner or Volume Group Owner assignments eligible, require activation with justification, approval and MFA, and set a short activation window and expiry. Azure RBAC assignments made through PIM take effect on the SAN resource like any other role assignment. The gap is the data path: iSCSI access to volumes uses credentials configured on the volume group, which are long-lived and not issued or revoked by PIM, so an administrator who needs to mount a volume is not subject to just-in-time control at that layer. There is also no native time-bound or break-glass workflow inside Elastic SAN itself; all JIT behaviour comes from Entra ID and must be configured by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-security",
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-connect-ise",
           "rel": "reference",
-          "title": "Azure Elastic SAN security"
+          "title": "Connect to Elastic SAN volumes",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-add-role-to-user",
           "rel": "reference",
-          "title": "Configure Privileged Identity Management"
+          "title": "Assign Entra roles in PIM",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -562,11 +586,13 @@
       "control-id": "ism-1689",
       "uuid": "1613c039-ede7-414a-b188-fab67ed7e70e",
       "status": "not-applicable",
-      "statement": "Elastic SAN exposes no operating environment that a human logs on to. It is a managed storage service with a control plane in Azure Resource Manager and a data plane reached over iSCSI from client hosts; there is no host operating system, no local administrator account and no interactive logon surface belonging to the service. The privileged identities that manage elastic SANs are Entra ID accounts, and the restriction on using them in unprivileged environments is enforced by directory policy such as Conditional Access and PIM, not by Elastic SAN. The operating environments in scope are the client VMs and their local administrator accounts, which sit outside this service.",
+      "statement": "This control concerns preventing privileged accounts from authenticating to lower-trust operating environments such as unprivileged servers or workstations. Azure Elastic SAN is a fully managed platform service: customers do not receive or administer any operating system, host or local administrator account for it, and there is no unprivileged operating environment within the service to log on to. The only access surfaces are the Azure control plane (ARM/Entra ID) and the iSCSI data path, which uses storage targets and credentials rather than operating-system logons. The control's subject matter therefore does not exist in this service. Restricting where privileged identities may authenticate is handled by Entra ID Conditional Access and privileged access workstations, not by Elastic SAN.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-introduction",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-iscsi",
+          "rel": "reference",
+          "title": "Connect to Elastic SAN volumes (iSCSI)",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -577,21 +603,25 @@
       "control-id": "ism-1707",
       "uuid": "15dd60bb-d6c1-4795-9b67-d8c4bbd93191",
       "status": "partial",
-      "statement": "Elastic SAN has no backup-specific separation of duties: snapshot creation and deletion are governed by the same Azure RBAC roles that manage the SAN, so a privileged operator who can manage the resource can also delete snapshots. The separation has to be built from Azure RBAC and, where backups land in Azure Backup, from the Backup vault's resource guard and multi-user authorisation features, which require a second party to approve destructive operations on backup data. Immutable vault configuration and locked backup policies also stop even an owner from shortening retention or removing recovery points. For Elastic SAN snapshots themselves there is no equivalent guard, so the control is only partly satisfiable and depends on keeping the authoritative backup copy outside the SAN.",
+      "statement": "Elastic SAN has no backup-administrator role separation of its own; access to snapshots and volumes is governed by Azure RBAC roles such as Elastic SAN Volume Owner and Elastic SAN Snapshot Backup Contributor, and a subscription Owner or Contributor can delete snapshots. Separation must be constructed: assign backup operations to a dedicated group, keep that group out of the roles that can delete or modify snapshots, and use resource locks (CanNotDelete) plus immutable vault settings on the backup store so that even privileged accounts cannot remove protected recovery points. Azure Backup's immutable vault, once locked, prevents any user including subscription owners from deleting recovery points or disabling immutability. For Elastic SAN snapshots specifically, the only technical barrier is a CanNotDelete lock, which a user with permission to manage locks can remove, so the control is only partly met natively.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-multi-user-authorization-concept",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
           "rel": "reference",
-          "title": "Multi-user authorisation for Azure Backup"
+          "title": "Azure resource locks",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Azure Backup resource guard"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect",
-          "rel": "reference"
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-rbac",
+          "rel": "reference",
+          "title": "Elastic SAN RBAC roles",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -602,17 +632,25 @@
       "control-id": "ism-1735",
       "uuid": "d1e32658-4ea9-4865-9695-d4887d044f18",
       "status": "partial",
-      "statement": "Elastic SAN has no mechanism to physically destroy or certify destruction of the media it runs on; the underlying disks are owned and managed by Microsoft and are not exposed to the customer. What the service does support is making residual data unrecoverable before a volume or SAN is released: customer-managed keys in Key Vault or Managed HSM can be disabled and then deleted, which cryptographically erases the data, and this is the closest available substitute for destruction where sanitisation by overwriting is not offered. Soft delete and purge protection, where configured, delay irreversible removal and should be understood as retention controls rather than sanitisation. The customer must document that cryptographic erasure is the accepted treatment for media that cannot be overwritten, and must retain key deletion evidence. Physical destruction of Microsoft-owned hardware falls to Microsoft's own media handling, which the customer relies on through the shared responsibility model rather than operating directly.",
+      "statement": "Elastic SAN is a managed block storage service; the underlying media is owned and physically destroyed by Microsoft, and customers have no mechanism to physically destroy it themselves. The customer-side equivalent is to make the data unrecoverable before releasing the resource. Soft delete keeps deleted volumes and snapshots recoverable for the retention period, which is the opposite of destruction, so it must be allowed to expire or be purged once the retention obligation is met. Purge protection, if enabled, blocks early purging and therefore delays final destruction until the protection period ends. Cryptographic erasure via a customer-managed key in Azure Key Vault is the practical route: deleting or permanently deleting the key, or revoking access to it, leaves the volume's ciphertext undecryptable. Note that key deletion is only irreversible if soft delete and purge protection on the key vault are configured to permit it, and that Elastic SAN volumes encrypted with platform-managed keys cannot be cryptographically erased by the customer. The service supports the mechanism but does not itself attest that destruction occurred.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-atrest",
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
           "rel": "reference",
-          "title": "Azure data encryption at rest"
+          "title": "Azure Key Vault soft-delete and purge protection",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-encryption",
           "rel": "reference",
-          "title": "Elastic SAN encryption and customer-managed keys"
+          "title": "Elastic SAN encryption and customer-managed keys",
+          "retrieval-status": "dead"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
+          "rel": "reference",
+          "title": "Elastic SAN snapshots",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -622,18 +660,20 @@
     {
       "control-id": "ism-1781",
       "uuid": "12991704-19e6-40dc-811d-ebbf5fcb5042",
-      "status": "not-supported",
-      "statement": "Elastic SAN presents volumes to clients as iSCSI targets, and Microsoft's documentation does not describe an option to encrypt that iSCSI traffic in transit, nor does it offer IPsec or TLS wrapping of the block data path as a service feature. Network controls such as restricting access to specific subnets, using private endpoints, and applying network security group rules on the client subnets reduce who can reach the target but do not encrypt the payload. A customer could build encryption above the block layer, for example application-level or file-system-level encryption on the connected hosts, but that is outside the service and is not a documented Elastic SAN capability. On the service's own capabilities, the requirement to encrypt all data crossing network infrastructure is not met.",
+      "status": "partial",
+      "statement": "Elastic SAN can be reached only from within a virtual network: access is restricted to subnets that the organisation explicitly allows, and the service supports private endpoints so that traffic stays on the Azure backbone rather than traversing the public internet. Network security groups on the client subnets can restrict which hosts may initiate iSCSI sessions, and service endpoints or private endpoints remove public exposure. What the service does not do is encrypt the iSCSI payload itself; confidentiality over untrusted links depends on the organisation using an encrypted tunnel such as a site-to-site VPN with an approved algorithm, ExpressRoute with MACsec or IPsec, or keeping traffic inside a single virtual network. So the network isolation half is well supported, while the encryption-of-all-communications half relies on customer-side measures. Assessed as partial for that reason.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Azure Elastic SAN encryption at rest"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -644,17 +684,13 @@
       "control-id": "ism-1852",
       "uuid": "82017e52-bdd1-451c-9500-b687e847b186",
       "status": "partial",
-      "statement": "For unprivileged users, Elastic SAN supports read-only and narrowly scoped access through the Elastic SAN Reader role and custom roles limited to read actions, assignable at resource group or individual Elastic SAN scope so a person sees only the storage they support. Volume-level consumption is not delegated through Azure roles, though: a user who needs to use a volume does so from a client machine over iSCSI, and what they can do with that volume is decided by the client's file system and share permissions, not by Elastic SAN. The service also has no per-volume RBAC granularity below the Elastic SAN resource for data access. Least privilege for unprivileged use is therefore achievable for management visibility but must be completed by customer-managed OS and network controls for data access.",
+      "statement": "For unprivileged users, Elastic SAN offers the Elastic SAN Reader role, which permits viewing the SAN, volume groups and volumes without changing them, and can be scoped to a resource group or the SAN resource. Custom roles can be built from a narrower action list if Reader is still too broad. Because Elastic SAN has no per-volume RBAC, a reader sees all volumes in the SAN, and there is no role that grants access to one volume's data only. Data-plane access for unprivileged consumers is not mediated by RBAC at all: it depends on network rules (private endpoint, service endpoint, IP allow-listing) and on iSCSI credentials, which are shared per volume group rather than per user. Least privilege for data access therefore relies on customer-side segmentation, not on the service.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-security",
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN security"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
-          "rel": "reference",
-          "title": "Steps to assign an Azure role"
+          "title": "Configure Elastic SAN networking",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -664,13 +700,14 @@
     {
       "control-id": "ism-2124",
       "uuid": "e98fbe51-a311-4a2f-9e46-cf53c9bf1b12",
-      "status": "not-applicable",
-      "statement": "This control concerns a service provider reaching into the organisation's systems for support or administration. Elastic SAN is a platform service consumed through Azure Resource Manager and the iSCSI data plane; Microsoft does not take remote management sessions into customer Elastic SAN resources, and there is no vendor-operated remote access path into the customer's network that the organisation would approve by source address or time window. The relevant provider-access arrangements are covered by Microsoft's own personnel access controls and the customer's support plan, not by a per-service remote access configuration. Nothing in Elastic SAN is configured to restrict provider access by approved tooling, source address or time window, because no such access channel exists in the service.",
+      "status": "partial",
+      "statement": "Elastic SAN is a customer-operated IaaS-style storage service; Microsoft does not hold standing administrative access to a customer's volume groups or volumes for routine management, and there is no provider-side remote management channel into the customer's data path that the organisation approves or schedules. Customer access is governed by Azure RBAC and, where configured, by network restrictions on the storage service endpoint such as private endpoints, service endpoint policies and firewall rules, which constrain source network addresses. Elastic SAN does not itself offer time-window or just-in-time access controls, and it does not provide an approval workflow for provider access. Restricting administrative access to approved addresses and time windows must be built from Azure Policy, privileged identity management and network controls around the service rather than from Elastic SAN features.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-recommendations",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Elastic SAN security recommendations"
+          "title": "Configure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -681,22 +718,19 @@
       "control-id": "ism-2125",
       "uuid": "e6a8354c-66b2-47bc-ba33-f0e645c2279d",
       "status": "partial",
-      "statement": "Microsoft's own access to Elastic SAN infrastructure for support is governed by the customer lockout feature, which requires an explicit approval before a Microsoft engineer is granted access, and by just-in-time access requests that are recorded. Those approvals and the resulting access are surfaced in the Azure Activity Log and in Microsoft Entra audit logs, and Microsoft states that access is limited and time-bound. However, the organisation's independent, tamper-resistant record depends on the customer exporting those logs to a destination Microsoft cannot alter, such as an immutable storage account with a retention policy or a workspace in a separate subscription with restricted write access. Elastic SAN has no built-in mechanism that independently logs provider access or that analyses it for anomalies; detection requires the customer to build alerting on the exported logs. The control is therefore only partly met by the service and depends on customer configuration and monitoring.",
+      "statement": "Provider access to Elastic SAN resources is mediated by customer lockout for Microsoft support engineers, which requires an explicit customer approval before a support request can access data, and by the Just-In-Time and Customer Lockbox features in PIM for any delegated access. These approvals and the resulting access are recorded in the Activity Log and in Entra ID audit logs, which the customer can export to a workspace the provider does not administer, giving a log the provider cannot alter. However, Elastic SAN does not generate its own tamper-evident audit trail for data-plane volume access, and the completeness of the record depends on the customer enabling diagnostic settings and on Microsoft honouring the approval workflow. Timely analysis requires customer-built alerting on lockout approvals and privileged role activations; Elastic SAN supplies no anomaly detection of its own.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-supportability/customer-lockbox-requests",
           "rel": "reference",
-          "title": "Azure Activity log"
+          "title": "Customer Lockbox for Microsoft Azure",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-guide",
           "rel": "reference",
-          "title": "Customer Lockbox for Microsoft Azure"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
-          "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Security recommendations for Elastic SAN",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -707,17 +741,19 @@
       "control-id": "ism-2138",
       "uuid": "3750c0d3-fd10-4e02-a9e5-9dc88da8da2a",
       "status": "partial",
-      "statement": "Azure Elastic SAN does not create application registrations, service principals or OAuth consents in the customer tenant as part of provisioning a volume group or volume. The control plane is reached through the Azure Resource Manager first-party service principal, which is consented once per tenant when the subscription is created, and the data plane is reached with Entra ID tokens for the caller's own identity or managed identity. What the service does not give you is any consent inventory or review workflow of its own: identifying which applications hold permissions over Elastic SAN resources, and whether those permissions are still needed, is done with Entra ID and Azure RBAC tooling outside the service. Elastic SAN therefore supports the control only in the sense that it adds no hidden consents to review; the periodic review and revocation obligation remains a customer process.",
+      "statement": "Azure Elastic SAN does not create application registrations, service principals or OAuth consents in the customer tenant as part of provisioning a volume group or volume. The control plane is reached through the Azure Resource Manager first-party service principal, and data-plane access to volumes is granted through Azure RBAC role assignments (for example Elastic SAN Volume Data Contributor) to identities the customer chooses. Those assignments are visible in Entra ID and Azure RBAC and can be reviewed on a six-monthly cycle, but Elastic SAN itself provides no consent inventory, no last-used reporting and no revocation workflow. Reviewing consents, identifying unused applications and pruning excessive permissions is a tenant-wide governance activity performed in Entra ID and Azure Policy, not a capability of this service. Treat the service as leaving the control to the customer's identity governance process.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Create an Elastic SAN"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-recommendations",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-manage-access",
           "rel": "reference",
-          "title": "Elastic SAN security recommendations"
+          "title": "Manage access to Elastic SAN",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -728,22 +764,19 @@
       "control-id": "ism-2143",
       "uuid": "a8653fb4-6f05-4f26-a3b1-e5cc1143f875",
       "status": "partial",
-      "statement": "Elastic SAN does not issue per-workload credentials of its own. Access to the control plane is through Microsoft Entra ID identities authorised by Azure RBAC roles scoped to the subscription, resource group, Elastic SAN, volume group or individual volume, so unique per-environment identities can be created and scoped, and separate subscriptions give each environment its own authorisation boundary. The data plane is iSCSI, and the service does not provide per-initiator CHAP secrets or per-volume credentials; any host that can reach the iSCSI endpoint and is authorised at the control plane can attach the volume. Uniqueness of credentials therefore depends on the customer creating distinct Entra identities and client-side iSCSI configuration per environment, and on network rules preventing a test host from reaching production targets. There is no native mechanism that enforces credential non-sharing across environments.",
+      "statement": "Elastic SAN has no workload-level credential of its own. Clients authenticate to volumes using either Microsoft Entra ID (with the volume's iSCSI target treated as a resource, requiring the relevant data-plane role assignment) or a storage account key-style shared secret for the SAN, and the SAN's own management plane uses Entra ID role assignments. Entra ID based access can be made unique per workload and per environment by assigning distinct managed identities or service principals in each subscription and granting them access only to that environment's volume groups, which supports the control. The shared-key path does not: a key is issued for the SAN as a whole, is not scoped to a volume group or environment, and cannot be made unique per workload, so any environment relying on it shares one credential across all volumes in that SAN. The service also does not enforce credential uniqueness or rotation; that must be designed and operated by the customer.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-iscsi",
           "rel": "reference",
-          "title": "Azure built-in roles for Storage"
+          "title": "Connect to Elastic SAN volumes (iSCSI)",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-manage-access",
           "rel": "reference",
-          "title": "Deploy an Elastic SAN"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
-          "rel": "reference",
-          "title": "Configure networking for an Elastic SAN"
+          "title": "Manage Azure Elastic SAN access",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -754,17 +787,19 @@
       "control-id": "ism-2146",
       "uuid": "6ba90c3c-154d-469c-be2b-d6ffc4efe69e",
       "status": "partial",
-      "statement": "Elastic SAN supports Entra ID authentication for the data plane, so iSCSI connections can be authorised with a short-lived token issued to a managed identity rather than with a stored secret; the service also supports shared access signatures for volume access, and those are static bearer credentials with a fixed expiry that must be tracked and allowed to lapse. The service does not issue, rotate or revoke application secrets on the customer's behalf, and it cannot detect that a SAS or a client secret held elsewhere is no longer required. Revoking a managed identity's role assignment or deleting the identity removes its access, but any SAS already issued remains valid until it expires unless the underlying account key is rotated. The service provides the mechanisms; the revocation decision and the inventory of outstanding credentials sit with the customer.",
+      "statement": "Elastic SAN supports Microsoft Entra ID authentication for the data plane, so clients can be authorised with managed identities or user-assigned identities and RBAC role assignments rather than shared keys. However, the service also supports shared access signature (SAS) tokens for volume access, and those are static bearer credentials with a defined expiry that must be tracked and revoked by the customer. Elastic SAN does not issue long-lived service account passwords of its own, and it does not provide a credential inventory or automatic revocation of SAS tokens when a workload is decommissioned. Revoking SAS tokens, removing role assignments and deleting unused managed identities remain customer processes. The service enables the credential-free path but does not enforce it.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-iscsi",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-linux",
           "rel": "reference",
-          "title": "Connect to Elastic SAN volumes (iSCSI)"
+          "title": "Connect to an Elastic SAN volume on Linux",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-recommendations",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-manage-access",
           "rel": "reference",
-          "title": "Elastic SAN security recommendations"
+          "title": "Manage access to Elastic SAN",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -775,17 +810,13 @@
       "control-id": "ism-2148",
       "uuid": "38af2cf3-7c80-4de6-bb29-63f69d9b6527",
       "status": "not-applicable",
-      "statement": "Elastic SAN does not issue interactive sessions, refresh tokens or other authentication artefacts of its own. Management-plane calls are authenticated by Microsoft Entra ID tokens, and data-plane access is an iSCSI CHAP-style credential exchange against the volume group, not a token-based session. There is therefore no Elastic SAN session or refresh token to revoke when credentials are reset, a device falls out of compliance or risky sign-in is detected. Revoking Entra ID sessions and refresh tokens is a Microsoft Entra ID capability, and conditional access on device compliance applies to Entra-protected resources, not to iSCSI traffic to a storage endpoint. The nearest equivalent in this service is rotating the volume group credentials, which invalidates the shared secret but does not terminate an established iSCSI session.",
+      "statement": "Elastic SAN does not issue sessions, refresh tokens or authentication artefacts of its own. Callers authenticate to the control plane with Entra ID tokens and to volumes over iSCSI, optionally with CHAP credentials configured on the volume group. Because the service holds no session state, there is nothing in Elastic SAN to revoke when credentials are reset, a device falls out of compliance or risky sign-in is detected. Those events are handled in Entra ID, where token revocation and Conditional Access apply, and the effect on Elastic SAN is indirect: a revoked identity can no longer obtain a new token for the control plane. CHAP secrets are static shared secrets on the volume group and must be rotated manually; the service does not tie them to identity lifecycle events, so a stale CHAP secret remains valid until changed. This control's subject matter does not exist in the service itself.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-iscsi",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Connect to Elastic SAN volumes (iSCSI)"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
-          "rel": "reference",
-          "title": "Revoke user access in Microsoft Entra ID"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -796,22 +827,25 @@
       "control-id": "ism-2151",
       "uuid": "17e536a0-fd49-4b61-9420-f358b1990ee1",
       "status": "partial",
-      "statement": "Azure Elastic SAN itself has no immutability mechanism for its volumes or snapshots; volume snapshots are mutable and can be deleted by anyone holding the relevant role. Immutability has to come from where the backup copy lands. Azure Backup vaults support immutable vault configuration, and Recovery Services vaults support immutability with a locked policy, both of which enforce retention at the platform level once enabled. Blob storage with version-level immutability policies or a legal hold can also hold exported copies. The gap is that Elastic SAN snapshots are not themselves immutable, so the control is only met if backup data is written to an immutable vault or immutable storage account and the SAN snapshot is treated as a short-lived staging copy rather than the backup of record.",
+      "statement": "Azure Elastic SAN itself has no immutability mechanism for its volumes or snapshots; volume snapshots are ordinary managed-disk snapshots that can be deleted by anyone holding the relevant role. Immutability has to come from the backup layer: Azure Backup vaults (Backup vault and Recovery Services vault) support immutable vault configuration, which blocks deletion and shortening of recovery points for a set period, and optionally enables vault-level immutability that cannot be disabled once set. Azure Blob Storage can hold exported or copied backup data under a time-based retention policy with legal hold and versioning, which is enforced by the storage service. The gap is that Elastic SAN volume snapshots are not covered by vault immutability unless they are protected through Azure Backup, and Elastic SAN has no native WORM capability of its own.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
           "rel": "reference",
-          "title": "Immutable vault for Azure Backup"
+          "title": "Immutable vault for Azure Backup",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
           "rel": "reference",
-          "title": "Immutable storage for Azure Blob Storage"
+          "title": "Immutable storage for Azure Blob Storage",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
           "rel": "reference",
-          "title": "Azure Elastic SAN snapshots"
+          "title": "Elastic SAN volume snapshots",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -822,17 +856,19 @@
       "control-id": "ism-principle-det-01",
       "uuid": "3ced4ae6-d5b6-4875-8b4d-9b4d6c68aa12",
       "status": "partial",
-      "statement": "Azure Elastic SAN exposes control-plane activity through the Azure Resource Manager activity log and, once a diagnostic setting is created on the Elastic SAN resource, can forward that log category to a Log Analytics workspace, storage account, or event hub for central collection. Microsoft documents diagnostic settings for Elastic SAN, so the collection half of this control is natively supportable. What the service does not do is protect the destination: immutability, retention periods, and tamper resistance are properties of the workspace or storage account you choose, not of Elastic SAN, and must be configured there (for example workspace retention, immutable blob storage, and locked resource groups). Data-plane access to volumes is not logged by Elastic SAN itself; file-level or iSCSI session visibility depends on the client operating system and any Azure NetApp Files-style auditing is not present here. Treat this as partial: collection is native, protection and retention are inherited from the sink.",
+      "statement": "Azure Elastic SAN exposes control-plane activity through the Azure Resource Manager activity log (create, update and delete of volumes, volume groups, snapshots and access settings) and data-plane activity through Elastic SAN diagnostic settings, which can stream logs to a Log Analytics workspace, a storage account, or Event Hubs for central collection. Once in a workspace, retention is governed by workspace and table retention settings, and immutability can be added with a locked, time-based retention policy on the destination storage account or a workspace-level data retention configuration. The gap is that Elastic SAN's own diagnostic categories are limited and do not give per-I/O or per-client visibility into volume traffic, so the completeness of the data-plane record depends on what Microsoft currently emits rather than on a customer-selectable audit trail. Protection against deletion of the collected logs is a property of the destination (storage immutability, resource locks, RBAC), not of Elastic SAN itself.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
           "rel": "reference",
-          "title": "Diagnostic settings in Azure Monitor"
+          "title": "Diagnostic settings in Azure Monitor",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-monitoring-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/monitor-elastic-san",
           "rel": "reference",
-          "title": "Monitor Azure Elastic SAN"
+          "title": "Monitor Azure Elastic SAN",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -843,17 +879,25 @@
       "control-id": "ism-principle-det-02",
       "uuid": "5c0e3668-95ca-41a9-aca1-ceafd6a27c66",
       "status": "partial",
-      "statement": "Azure Elastic SAN is a block-storage service whose control plane is Azure Resource Manager and whose data plane is iSCSI sessions to volumes and volume groups. Anomalous behaviour detection is therefore split. On the control plane, Defender for Cloud's Resource Manager and storage-related plans, plus Azure Activity Log alert rules on write/delete operations against Elastic SAN resources, can surface unexpected configuration changes. On the data plane, Elastic SAN itself emits no per-I/O or per-session security telemetry and has no native anomaly detection; the only visibility is Azure Monitor platform metrics (latency, IOPS, throughput, capacity) and diagnostic settings for control-plane logs. Detecting anomalous iSCSI access requires the customer to route traffic through a network virtual appliance or firewall and analyse those logs, and to build their own analytics. Nothing in the service analyses events for you, and no alerting is on by default.",
+      "statement": "Azure Elastic SAN is a block-storage service (iSCSI targets, volumes, volume groups, snapshots) whose control plane is exposed through Azure Resource Manager and whose data plane is iSCSI traffic to private endpoints. Anomalous behaviour detection is therefore split. On the control plane, Azure Activity Log records every management operation (volume or volume group creation, deletion, size changes, snapshot creation, network ACL changes, iSCSI target changes) and Activity Log alert rules can fire on specific operation names, callers, or resource groups; Microsoft Defender for Cloud can raise alerts for suspicious management activity and for anomalous access patterns where the relevant Defender plans are enabled. On the data plane, Elastic SAN itself produces no per-I/O or per-initiator anomaly detection: there is no native behavioural analytics for iSCSI sessions, no per-client audit trail of read/write operations, and no alerting on unusual throughput or access from an unexpected initiator. Microsoft Sentinel can ingest Activity Log and Defender alerts and apply analytics rules, but any data-plane detection must be built by the customer from metrics and network flow data. Timely analysis is achievable for control-plane events only; data-plane anomaly detection is a customer-built gap.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-alerts",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-activity-log",
           "rel": "reference",
-          "title": "Activity log alerts"
+          "title": "Activity log alerts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-metrics",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
           "rel": "reference",
-          "title": "Azure Elastic SAN metrics"
+          "title": "Azure Activity Log",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-introduction",
+          "rel": "reference",
+          "title": "What is Azure Elastic SAN?",
+          "retrieval-status": "dead"
         }
       ],
       "from": [
@@ -865,17 +909,25 @@
       "control-id": "ism-principle-det-04",
       "uuid": "5a380611-743e-4a28-b12c-1e6df351567b",
       "status": "partial",
-      "statement": "Elastic SAN has no identity or credential surface of its own: access to volumes is granted by iSCSI CHAP credentials or by network access rules, and management is via Entra ID and Azure RBAC. Baselines for privileged access can be established from Entra ID sign-in and audit logs and Azure Activity Log for Elastic SAN resource operations, and Defender for Cloud can baseline and alert on unusual Resource Manager activity. However, the service does not log iSCSI session establishment, initiator identity, or CHAP authentication attempts, so there is no native record from which to baseline data-plane access patterns. Customers must derive that baseline from network flow logs or initiator-side logs. There is no built-in baseline maintenance or drift detection for Elastic SAN itself.",
+      "statement": "Baselines for identity and credential access, privileged access and remote access can be established for the Elastic SAN control plane, but not for its data plane. Control-plane identity activity is visible in Entra ID sign-in and audit logs (who created or modified volumes, volume groups, snapshots, network ACLs, and who assigned RBAC roles such as Elastic SAN Volume Group Owner or Reader), and these logs can be exported to Log Analytics or Sentinel to build and maintain baselines of normal administrative behaviour. Privileged access baselines are supported indirectly: role assignments on the Elastic SAN resource are recorded in Activity Log and Entra audit logs, and Privileged Identity Management can govern just-in-time elevation. Remote access baselines are only partly addressable: the service records changes to network ACLs and private endpoint connections, but it does not log individual iSCSI initiator connections, so there is no native record of which client connected, from where, or when, against which a baseline could be maintained. Data-plane access baselining requires customer instrumentation of the connecting hosts.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Configure Elastic SAN networking"
+          "title": "Configure Elastic SAN networking",
+          "retrieval-status": "dead"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-baseline",
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
           "rel": "reference",
-          "title": "Azure security baseline for Elastic SAN"
+          "title": "Azure built-in roles",
+          "retrieval-status": "live"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-sign-ins",
+          "rel": "reference",
+          "title": "Entra ID sign-in logs",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -886,17 +938,19 @@
       "control-id": "ism-principle-det-05",
       "uuid": "f0dcb10c-7312-407f-b5f8-e8b549f10503",
       "status": "partial",
-      "statement": "Effectiveness evaluation and refinement of detection is a customer process, not a service feature. Elastic SAN contributes only indirectly: control-plane activity and platform metrics can be exported to a Log Analytics workspace or Microsoft Sentinel, where analytics rules, threat intelligence matching and detection-tuning workflows exist. Microsoft Sentinel does ingest current threat intelligence feeds and supports scheduled rule review, but none of that is specific to Elastic SAN, and the service supplies no data-plane events for those rules to evaluate. There is no native detection-coverage reporting, no simulated-attack or purple-team capability, and no feedback loop from Elastic SAN into detection quality. Any evaluation of whether Elastic SAN-related detections work must be designed and run by the customer.",
+      "statement": "Elastic SAN has no detection capability of its own to evaluate or refine; effectiveness assessment applies to the surrounding detection stack. Microsoft Defender for Cloud continuously updates its analytics and threat intelligence, and Microsoft Sentinel provides scheduled and near-real-time analytics rules plus threat intelligence connectors (including Microsoft and third-party feeds) that can be tuned against Elastic SAN control-plane telemetry. Detection content can be tested by replaying Activity Log data, using Sentinel's rule simulation and incident review, and by reviewing Defender alert fidelity over time. What the service cannot support is evaluation of data-plane detection effectiveness, because no data-plane telemetry exists to evaluate; any such detection is customer-built and must be validated by the customer. Sector-specific intelligence ingestion and rule refinement are configuration and process activities in Sentinel and Defender, not features of Elastic SAN, so the control is only partly met through the platform and depends on the organisation operating that refinement cycle.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-ti-integration",
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
           "rel": "reference",
-          "title": "Threat intelligence integration in Microsoft Sentinel"
+          "title": "Microsoft Defender for Cloud concepts",
+          "retrieval-status": "live"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-monitor-overview",
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
           "rel": "reference",
-          "title": "Monitor Azure Elastic SAN"
+          "title": "Threat intelligence integration in Microsoft Sentinel",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -907,17 +961,19 @@
       "control-id": "ism-principle-pro-08",
       "uuid": "43b58f83-0c13-4792-bc98-6e7a0752ad7e",
       "status": "partial",
-      "statement": "Azure Elastic SAN encrypts all data at rest by default with AES-256, and the platform-managed key can be replaced with a customer-managed key held in Azure Key Vault or Managed HSM, with the key vault bound to the storage account's region and identity. In transit, Elastic SAN traffic between the client and the volume group is carried over iSCSI, and the service documentation does not present a documented option to enforce encryption on that iSCSI path; the data plane is therefore not encrypted in transit by default. Network access can be restricted to selected subnets and private endpoints, which limits exposure but does not itself provide confidentiality on the wire. The at-rest half of the requirement is well supported; the in-transit half is not, so the control is only partly met by this service alone.",
+      "statement": "Azure Elastic SAN encrypts all data at rest by default with AES-256, and the platform supports customer-managed keys held in Azure Key Vault or Managed HSM for volume groups, so the at-rest half of the requirement can be met with ASD-approved algorithms. In transit, Elastic SAN traffic between the client and the storage endpoint uses TLS, and iSCSI connections can be protected with CHAP authentication for the initiator-target handshake. However, the service does not offer a documented setting that forces encryption of the iSCSI data path itself, and CHAP is authentication rather than encryption. The organisation therefore has to rely on network-level protection (private endpoints, VPN or ExpressRoute with encryption) for the data path, which is a compensating arrangement rather than a native control. Treat this as partial: at-rest encryption is native and strong, in-transit encryption is not fully enforceable by the service.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-encryption",
           "rel": "reference",
-          "title": "Azure Elastic SAN encryption at rest"
+          "title": "Azure Elastic SAN encryption at rest",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -928,17 +984,19 @@
       "control-id": "ism-principle-pro-09",
       "uuid": "df5ed497-cdd8-4092-bd79-1a3ae2d9c601",
       "status": "partial",
-      "statement": "Azure Elastic SAN exposes block storage over iSCSI from a volume group endpoint, and the documented controls for controlling that path are network-based. Private endpoints place the storage endpoint inside a chosen subnet so traffic does not traverse the public internet, and the service supports restricting access to selected virtual networks and subnets. Network security groups applied to the client subnet can limit which hosts reach the iSCSI target port, and Azure Firewall can govern egress from workloads that mount volumes. What is not available is inspection or verification of the iSCSI payload itself: Elastic SAN offers no native content inspection, no per-volume authorisation beyond the network and identity controls, and no in-band policy engine. Cross-domain control therefore rests on segmentation and routing design that the customer must build and maintain, not on a capability the service enforces.",
+      "statement": "Azure Elastic SAN is a block storage service whose iSCSI data plane is reached over a private endpoint (an Elastic SAN volume group exposes a private endpoint in a delegated subnet), so cross-domain traffic can be confined to a chosen VNet and subnet rather than the public internet. Network security groups can be applied to the client subnets and to the private endpoint subnet to restrict which sources may reach the iSCSI target ports, and Azure Firewall can govern the management-plane and any egress paths. However, Elastic SAN itself has no native inspection or verification of the block-level iSCSI payload, and NSGs filter by address and port only. Inspection of the data itself depends on customer-side controls (host-based agents, firewall policy on the client subnet). Elastic SAN also does not support service endpoints or Azure Firewall as a native in-path filter for its own data plane.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Deploy an Elastic SAN"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -949,17 +1007,19 @@
       "control-id": "ism-principle-pro-10",
       "uuid": "298d86c2-fe7a-458e-861e-7933d1ed922c",
       "status": "partial",
-      "statement": "Elastic SAN provides native volume snapshots, which are incremental, taken at the volume level, and can be used to create a new volume or restore in place. Snapshots are stored within the same Elastic SAN resource, so they do not survive deletion of the parent SAN and are not a substitute for an off-resource backup. Azure Backup does not currently offer a workload backup for Elastic SAN volumes, so getting data into a vault requires a customer-built process, for example attaching volumes to a host and copying data with an agent or scripted job into a Recovery Services or Backup vault, or exporting to blob storage. Restore validation is likewise a customer process: snapshots can be restored to a new volume for testing, but there is no built-in restore-testing or reporting feature for Elastic SAN.",
+      "statement": "Elastic SAN provides volume snapshots, which are incremental, point-in-time copies of a volume that can be used to create a new volume or restore in place, and snapshots can be instant or scheduled through the volume's snapshot policy. These are a recovery aid, not a full backup product: they live in the same service and subscription as the source, so they do not survive subscription-level loss, and Elastic SAN is not a supported data source for Azure Backup. A proven backup regime therefore requires the customer to copy or export data to a separate protected store (for example Azure Backup for the workloads on the volumes, or Blob/Archive storage), and to run and record restore tests. Elastic SAN offers no native restore-validation or backup-reporting capability; that process must be built and evidenced by the customer.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix",
           "rel": "reference",
-          "title": "Azure Backup support matrix"
+          "title": "Azure Backup support matrix",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
           "rel": "reference",
-          "title": "Azure Elastic SAN snapshots"
+          "title": "Elastic SAN snapshots and snapshot policies",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -970,22 +1030,19 @@
       "control-id": "ism-principle-pro-12",
       "uuid": "e65ba9ab-57f3-4bba-88fa-9b95d7786497",
       "status": "partial",
-      "statement": "Azure Elastic SAN is a control-plane resource (volumes, volume groups, snapshots, iSCSI targets) governed entirely by Azure RBAC, so least privilege can be expressed at management group, subscription, resource group or individual Elastic SAN scope. Built-in roles such as Elastic SAN Owner, Elastic SAN Volume Group Owner and Elastic SAN Reader, plus custom role definitions built from the Microsoft.ElasticSan resource provider operations, let you grant only the actions a person needs. However, RBAC on the Elastic SAN resource does not govern the data path: once a volume is attached to a client, access to the data on that volume is controlled by the client's operating system, iSCSI/CHAP credentials and network rules, not by Azure roles. Least privilege for the data itself therefore depends on customer-side configuration outside this service, so the control is only partly met by Azure RBAC alone.",
+      "statement": "Azure Elastic SAN supports least-privilege assignment through Azure RBAC. Access is granted by assigning built-in roles such as Elastic SAN Owner, Elastic SAN Volume Group Owner and Elastic SAN Reader, or custom role definitions, to a security principal at a chosen scope: management group, subscription, resource group, or the Elastic SAN resource itself. Volume groups and volumes inherit permissions from the parent Elastic SAN, so finer granularity below the SAN resource is limited. Data-plane access to individual volumes is not separately authorised by RBAC; iSCSI access is controlled by network rules and by the initiator/CHAP credentials you configure, not by role assignment. The mechanism therefore supports minimum access for management operations, but the customer must design the role and scope model, and must separately restrict data-plane connectivity. Nothing in the service enforces that assignments are minimal.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-security",
+          "href": "https://learn.microsoft.com/en-us/azure/elastic-san/elastic-san-create",
           "rel": "reference",
-          "title": "Azure Elastic SAN security"
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "dead"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/storage",
           "rel": "reference",
-          "title": "Azure built-in roles for Storage"
-        },
-        {
-          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
-          "rel": "reference",
-          "title": "Azure custom roles"
+          "title": "Azure built-in roles for Storage",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -996,16 +1053,19 @@
       "control-id": "ism-principle-pro-18",
       "uuid": "9f88381b-4fac-427e-be3e-6944932b2d6d",
       "status": "partial",
-      "statement": "Azure Elastic SAN is a block-storage service whose data plane is reached over iSCSI from client VMs, and it supports network segmentation only in a limited way. A volume group can be restricted to selected subnets in one virtual network, and public network access can be disabled so that access is only via private endpoints. However, Elastic SAN does not support network security groups on its own subnets, does not support service endpoints, and does not offer a per-volume or per-initiator ACL beyond subnet membership and iSCSI CHAP. Segmentation of the storage zone therefore depends on the client-side subnets, NSGs on those subnets, and Azure Firewall or a network virtual appliance for egress control. Inbound paths to the SAN are controlled and can be monitored via diagnostic logs, but the service itself provides no zone-to-zone policy engine.",
+      "statement": "Azure Elastic SAN is a block-storage service whose data plane is reached over iSCSI from client VMs, and it offers no native network zoning of its own. Segmentation is achieved by placing the SAN in a virtual network subnet with a delegated service association, attaching a private endpoint so volumes are reachable only from inside the VNet, and setting the public network access property to Disabled so no internet-facing endpoint exists. Outbound control from the SAN is not a customer-configurable surface; the SAN initiates no traffic to the internet. Zone-to-zone paths are governed by NSGs on the client subnets, Azure Firewall for egress filtering and logging, and VNet peering or hub-and-spoke topologies. Monitoring of permitted paths relies on NSG flow logs, Firewall logs and Private Endpoint connection state, not on Elastic SAN itself. The service therefore supports the control only in combination with the surrounding network design, and the customer must build and monitor that design.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
-          "rel": "reference"
+          "rel": "reference",
+          "title": "Deploy an Elastic SAN",
+          "retrieval-status": "live"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Azure Elastic SAN networking",
+          "retrieval-status": "live"
         }
       ],
       "from": [
@@ -1015,7 +1075,7 @@
   ],
   "notes": {
     "regulatory_controls": {
-      "summary": "Azure Elastic SAN is a block-storage aggregation service (iSCSI targets over a SAN volume group, with volumes, snapshots and volume-group encryption). From an Australian cloud-security perspective the applicable instruments are: the ACSC ISM (storage encryption, key management, data-at-rest protection, backup, event logging, gateway/network separation, and outsourced/cloud service controls), the Privacy Act 1988 APP 11 (security of personal information held on volumes), the Security of Critical Infrastructure Act 2018 (if the SAN backs critical infrastructure systems), APRA CPS 234 (for regulated entities), and the ASD/ACSC cloud security guidance for PROTECTED workloads. Elastic SAN can support encryption, private endpoint and logging controls, but it is not itself an assessed/IRAP-assessed service, so several ISM controls depend on the surrounding configuration and the organisation's own assessment.",
+      "summary": "Azure Elastic SAN is a block-storage service (iSCSI targets backed by Azure Storage) that an Australian organisation would typically assess against several regimes. The ACSC ISM is the primary control set; the Privacy Act/APPs and the SOCI Act also apply, plus sector regulators (APRA CPS 234, ASD/ACSC cloud guidance). Elastic SAN's own capabilities matter: it supports encryption at rest with platform-managed or customer-managed keys in Key Vault/HSM, private endpoints and service endpoints, Azure RBAC and Entra ID auth for the control plane, and network ACLs. Gaps to note: iSCSI data-plane access is controlled by network reachability and CHAP-style credentials rather than Entra ID, so identity-based per-volume authorisation and detailed data-plane audit logging are limited; there is no native per-volume audit trail comparable to file/object services. I cannot confirm any live deployment meets a control.",
       "links": [
         {
           "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
@@ -1023,14 +1083,14 @@
           "title": "ACSC Information Security Manual"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-guide",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/",
           "rel": "reference",
-          "title": "Azure Elastic SAN security guide"
+          "title": "Azure Elastic SAN documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-guide",
           "rel": "reference",
-          "title": "Elastic SAN encryption at rest"
+          "title": "Elastic SAN security guide"
         },
         {
           "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
@@ -1038,14 +1098,14 @@
           "title": "OAIC Australian Privacy Principles"
         },
         {
-          "href": "https://www.apra.gov.au/prudential-standard-cps-234-information-security",
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism/cyber-security-guidelines/guidelines-for-procurement-and-outsourcing",
           "rel": "reference",
-          "title": "APRA CPS 234"
+          "title": "ISM procurement and outsourcing guidelines"
         }
       ]
     },
     "service_overview": {
-      "summary": "Azure Elastic SAN is a cloud-native, iSCSI-accessible block storage area network service. You provision a pool of capacity and IOPS once, then carve it into volumes attached to compute over the iSCSI protocol, rather than sizing each disk individually. Key features: pooled capacity and performance, volumes and volume groups, snapshots, customer-managed keys via Key Vault, private endpoint connectivity, and support for Windows/Linux clients plus Azure VMware Solution and container workloads. It is typically used with Azure Virtual Machines, AKS, Azure VMware Solution, and Backup. Security relies on network isolation (private endpoints, service/private-link firewalls), Entra ID RBAC for control-plane access, iSCSI CHAP for data-plane authentication, CMK encryption, and diagnostic logging. Note that ISM compliance depends on configuration, not the service alone.",
+      "summary": "Azure Elastic SAN is a cloud-native, iSCSI-accessible block storage area network service. You provision a pool of capacity and IOPS once, then carve it into volumes attached to compute over the iSCSI protocol, rather than sizing each disk individually. Key features: pooled capacity and performance, volumes and volume groups, snapshots, customer-managed keys via Key Vault, private endpoint connectivity, and support for Windows/Linux clients plus Azure VMware Solution and container workloads. It is typically used with Azure Virtual Machines, AKS, Azure VMware Solution, and Backup. Security relies on network isolation (private endpoints, service/private-link firewalls), Entra ID RBAC for control-plane access, iSCSI CHAP for data-plane authentication, encryption at rest with CMK, and diagnostic logging. Note that ISM compliance depends on your configuration, not the service alone.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
@@ -1053,24 +1113,19 @@
           "title": "Azure Elastic SAN overview"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-guide",
-          "rel": "reference",
-          "title": "Security recommendations for Azure Elastic SAN"
-        },
-        {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
           "rel": "reference",
-          "title": "Azure Elastic SAN networking"
+          "title": "Elastic SAN networking options"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-encryption",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-guide",
           "rel": "reference",
-          "title": "Azure Elastic SAN encryption and key management"
+          "title": "Elastic SAN security baseline"
         }
       ]
     },
     "service_levels": {
-      "summary": "Azure Elastic SAN is covered by the Azure Services SLA, which commits to at least 99.9% availability of the data path for provisioned capacity and volumes; it is a service-level uptime commitment, not a DR guarantee. It says nothing about RTO or RPO, and Microsoft does not publish a target for either. Elastic SAN is zone-redundant only within a single region, so it offers no cross-region replication or native failover; DR depends on customer-built replication (for example host-based copy or Azure Backup) and on the customer's own RTO/RPO design. Treat the SLA as one input to availability planning, not evidence of a control being met.",
+      "summary": "Azure Elastic SAN is covered by the Azure Services SLA, which commits to at least 99.9% availability of the data path for provisioned capacity and volumes; there is no separate Elastic SAN SLA. That figure is a monthly uptime commitment with service credits, not an RTO or RPO. Elastic SAN is zone-redundant within a region (data replicated across availability zones) but has no built-in cross-region replication, geo-redundancy or native backup, so Microsoft documents no RTO/RPO for regional failure. Recovery objectives must be met by your own design: snapshot-based copies, cross-region replication of snapshots, or application-level replication, with RTO/RPO derived from your restore and replication cadence. ISM availability and DR controls are therefore only partly supported by the service itself.",
       "links": [
         {
           "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
@@ -1078,19 +1133,24 @@
           "title": "Microsoft Service Level Agreements for Online Services"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction",
+          "href": "https://learn.microsoft.com/en-us/azure/azure-elastic-san/",
           "rel": "reference",
-          "title": "What is Azure Elastic SAN?"
+          "title": "Azure Elastic SAN documentation"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning",
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-elastic-san",
           "rel": "reference",
-          "title": "Plan for an Azure Elastic SAN"
+          "title": "Reliability in Azure Elastic SAN"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-elastic-san/elastic-san-snapshots",
+          "rel": "reference",
+          "title": "Elastic SAN snapshots"
         }
       ]
     },
     "cost_control": {
-      "summary": "Azure Elastic SAN is billed on provisioned capacity (base volume plus capacity units) and on IOPS/throughput tiers, not on consumption, so cost control means right-sizing provisioned capacity and performance rather than stopping workloads. There is no deallocate/stop state: the SAN and its volumes are always provisioned and billed while they exist. Options: reduce base capacity or capacity units (online resize, subject to minimums and only increasing in some directions), delete unused volumes and snapshots, use smaller performance tiers, and delete the whole SAN when not needed. Security implications: shrinking capacity can force data deletion and risks availability; deleting volumes or the SAN destroys data and must be gated by RBAC, resource locks, change control and backup/export. Cost tooling (budgets, tags, Azure Policy) supports governance but does not reduce spend by itself.",
+      "summary": "Azure Elastic SAN is billed on provisioned capacity (base volume plus capacity units) and on IOPS/throughput tiers, not on consumption, so cost control means right-sizing the SAN itself. Options: (1) delete the SAN when not needed — there is no deallocate/stop state for Elastic SAN, so it cannot be paused; (2) scale down by reducing provisioned capacity or removing capacity units, subject to not going below data already stored and to volume/volume-group limits; (3) delete unused volumes and volume snapshots, and use volume groups to track ownership; (4) use Azure Policy, budgets and cost alerts, and tags for chargeback. Security implications: deletion is irreversible and destroys data, so require soft-delete/backup, RBAC separation and resource locks; scaling down can break workloads and snapshot dependencies; cost tooling and tags must not expose sensitive metadata.",
       "links": [
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning",
@@ -1103,9 +1163,9 @@
           "title": "Elastic SAN scale targets"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-resize",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-snapshots",
           "rel": "reference",
-          "title": "Resize an Elastic SAN"
+          "title": "Elastic SAN snapshots"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
@@ -1115,12 +1175,12 @@
       ]
     },
     "performance": {
-      "summary": "Azure Elastic SAN performance is tuned mainly through capacity and tier choices rather than per-volume knobs. Options include: provisioning larger base capacity (IOPS and throughput scale with capacity), using premium SSD-backed volumes, setting per-volume IOPS/throughput limits within the SAN's aggregate budget, choosing the right volume group layout, enabling iSCSI multi-session/multipath I/O from clients, co-locating compute in the same region/zone, and using Premium SSD v2 or managed disk snapshots for tiering. Security implications: multipath and multi-session increase the number of network paths and initiators that must be authorised via volume group access controls and network ACLs; larger capacity widens the blast radius of data at rest, so encryption (platform or customer-managed keys) and private endpoint/network restrictions should be enforced; per-volume caps help contain noisy-neighbour and denial-of-service effects. Elastic SAN cannot itself enforce ISM-specific controls; those depend on your configuration.",
+      "summary": "Azure Elastic SAN performance is tuned mainly through capacity and tier choices rather than per-volume knobs. Options include: sizing the SAN and volume groups to raise the aggregate IOPS/throughput ceiling (performance scales with provisioned capacity); choosing the premium or standard performance tier per volume group; setting per-volume capacity and IOPS/throughput limits within the group's budget; using iSCSI sessions with multiple connections and enabling multipath I/O on the client for parallelism and resilience; co-locating clients in the same region/zone and using accelerated networking; and selecting appropriate VM sizes. Security implications: higher throughput widens data-exfiltration and denial-of-service blast radius, so pair tuning with private endpoints, network ACLs, encryption at host/CMK, and least-privilege RBAC on SAN and volume group management. Elastic SAN cannot exceed its documented per-SAN limits, and no live deployment is asserted here.",
       "links": [
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-scale-targets",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning",
           "rel": "reference",
-          "title": "Azure Elastic SAN scale targets"
+          "title": "Plan for Azure Elastic SAN"
         },
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-create",
@@ -1130,12 +1190,17 @@
         {
           "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-windows",
           "rel": "reference",
-          "title": "Connect to Elastic SAN volumes (multipath iSCSI)"
+          "title": "Connect to Elastic SAN volumes (Windows)"
         },
         {
-          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-networking",
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-connect-linux",
           "rel": "reference",
-          "title": "Elastic SAN networking options"
+          "title": "Connect to Elastic SAN volumes (Linux)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-security-guide",
+          "rel": "reference",
+          "title": "Elastic SAN security"
         }
       ]
     }
