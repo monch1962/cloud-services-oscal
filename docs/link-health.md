@@ -105,6 +105,32 @@ status and at least one rlink).
 must not fail on a vendor's outage; integrity is the gate's, because a dangling
 reference is the document's own fault.
 
+## Does the page support the claim? (first sample)
+
+A 200 says a page exists. It does not say the page supports the sentence attached to
+it, and no status code ever will. `scripts/spot_check.py` does the mechanical half:
+it draws a seeded sample, fetches each cited page and prints the claim beside the
+page's own title and opening text. Verdicts go in `data/review-log.json` as
+`supports`, `partially`, `off-topic` or `contradicts`.
+
+First pass, five AWS citations, reviewed by reading the page:
+
+| verdict | count |
+|---|---|
+| off-topic | 2 |
+| partially | 2 |
+| supports | 0 |
+| unreviewed | 1 |
+
+The off-topic pair cite the Service Authorization Reference — a list of API actions —
+to support claims about console behaviour and cross-account policy. The partial pair
+cite a page that covers an adjacent thing (service-linked roles for an OAuth claim;
+permissions for a cipher-suite claim). **Five is a queue, not a review**, and the
+sample is not representative, but the direction is the one that matters: resolving
+links has not made citations support their claims, and reaching that needs a
+different lever from a reachability audit — the model should cite the page that
+states the claim, or record a gap.
+
 ## What this does not license
 
 **Do not repair the links mechanically.** Applying the `aws-` prefix turns 17 dead
