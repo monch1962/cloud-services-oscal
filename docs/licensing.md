@@ -18,7 +18,11 @@ Checked 2026-12-03 against the live terms pages.
 | Prowler | Apache-2.0 (no NOTICE file; licence text is the attribution) | yes | yes, with LICENSE | yes | **in use** — vendored under `data/aws/` and `data/azure/` |
 | `Azure/PSRule.Rules.Azure` | MIT | yes (`AZR-#####` refs; rule name where a ref is absent) | yes, with LICENSE | yes | **in use** — vendored under `data/azure/` |
 | `turbot/steampipe-mod-gcp-compliance` | Apache-2.0 | yes (control names) | yes, with LICENSE | yes | **in use** — vendored under `data/gcp/` |
-| CIS Benchmarks | not determined — terms page unreadable at check time | ? | ? | — | **do not expand** until checked |
+| CIS Benchmarks (PDF, non-member) | **CC BY-NC-SA 4.0** — verified 2026-12-09 | yes (control ids are facts) | no: non-commercial *and* share-alike | no | **excluded** — the CIS Terms of Use additionally forbid derivative works and any claim of compliance or consistency with a CIS Benchmark. Kubernetes content comes via `aquasecurity/kube-bench` (Apache-2.0), which is the only route in use |
+| CIS Benchmarks via `aquasecurity/kube-bench` | Apache-2.0 | yes | yes, with LICENSE | yes | **in use** — Kubernetes catalogue only |
+| OWASP (Top Ten, cheat sheets) | **not checked** | yes | ? | — | **excluded until recorded**; OWASP projects are commonly CC BY-SA 4.0, which is a share-alike like AWS docs |
+| NIST SP 800-53 / 800-190 | **not checked** | yes | ? | — | **excluded until recorded**; US Government works are usually public domain, but "usually" is not a licence position |
+| CSA Cloud Controls Matrix | **not checked** | yes | ? | — | **excluded until recorded** — the download page carries no licence statement |
 | ACSC Information security manual, OSCAL release | CC BY 4.0 (attribution, **no share-alike**) | yes (`ism-1182`, `ism-principle-pro-08`) | yes, with attribution | yes | **in use** — vendored under `data/ism/` |
 
 ## The clauses that decided it
@@ -125,11 +129,14 @@ obligations to reason against, not as an attestation target.
   nothing yet detects a *new upstream release* — refreshing the vendor file is a
   manual step. When it is refreshed, re-run `scripts/extract_ism.py`, then review
   the assessment results for ids that no longer resolve.
-- **CIS Benchmarks.** The Kubernetes component-definition reproduces CIS control
-  titles and remediation text, sourced via `aquasecurity/kube-bench`, which is
-  Apache-2.0. That route is the licence basis in use; CIS's own terms could not be
-  read at check time (the page returned a 4 KB shell). Worth confirming when
-  someone touches that content.
+- **CIS Benchmarks — resolved 2026-12-09, excluded.** The terms page now reads: the
+  PDFs are **CC BY-NC-SA 4.0**, and the Terms of Use for Non-Member CIS Products add
+  that you may not *"create any derivative work based directly on"* a benchmark, nor
+  *"represent or claim a particular level of compliance or consistency with"* one.
+  Non-commercial and share-alike together rule this catalogue out, and the derivative
+  and compliance-claim clauses rule out the mapping route as well. The Kubernetes
+  content therefore stays sourced via `aquasecurity/kube-bench` (Apache-2.0), which
+  is a licence we can redistribute under; it does not extend to other services.
 - **AWS Control Catalog.** The cleanest vendor-authored source for broad service
   coverage, but it is an authenticated API with no public export; it would need a
   redistribution grant before use.

@@ -527,3 +527,66 @@ a service-overview page cannot support a claim about a specific configuration.
 3. The retrieval status proves unstable enough that a stale `live` misleads: then it
    is moved out of the document into the audit report, and the document carries only
    the citation.
+
+## D10 — industry best practice is a second source, never a substitute for vendor evidence
+
+**Status:** decided, partly implemented (the Kubernetes catalogue already does the
+first role). **Date:** 2026-12-09.
+
+**Decision.** Non-vendor industry documentation may enter this repository in three
+roles and not a fourth:
+
+1. **As its own control source.** A control-implementation whose `source` is the
+   benchmark, carrying the benchmark's controls — which is what Kubernetes does with
+   `https://www.cisecurity.org/benchmark/kubernetes/`. It adds breadth of documented
+   guidance and changes the ISM coverage count by nothing.
+2. **As prompt context.** Benchmark categories may inform what the assessment asks
+   about (logging, key management, network exposure). They may not appear as the
+   citation for a capability claim.
+3. **As corroboration where the licence is permissive** — NIST or ACSC hardening
+   guidance alongside an ISM requirement, once the licence is recorded.
+
+And **not** as a route to ISM coverage through an authored crosswalk, until two
+things exist: a licence position permitting it, and a sample-reviewed mapping.
+
+**Why.** The measured facts decided it. A benchmark states what a deployment should
+be configured to do; a requirement here states what a service can do. Mapping the
+first onto the second is a two-hop inference on top of a one-hop failure we have
+already measured — five sampled citations, none of which supported the claim
+attached to it. Worse, the source that looked most authoritative is licensed in a way
+that forbids exactly our use: CIS Benchmark PDFs are **CC BY-NC-SA 4.0**, and CIS's
+Terms of Use for Non-Member Products add that you may not *"create any derivative
+work based directly on"* a benchmark or *"represent or claim a particular level of
+compliance or consistency with"* one. Non-commercial and share-alike together rule
+out redistribution in a commercially-used catalogue; the derivative clause rules out
+the crosswalk. The Kubernetes content survives only because it arrives via
+`aquasecurity/kube-bench` (Apache-2.0), and that route does not extend to other
+services.
+
+**Consequences.** (a) Coverage expands through sources already licensed — Prowler
+(687 AWS, 210 Azure, 116 GCP checks vendored), Steampipe (203 GCP controls), PSRule
+(197) and Azure Policy (720) — not through benchmarks. (b) The benchmark route stays
+available for any future provider whose community converter is permissively
+licensed, on the Kubernetes pattern. (c) OWASP, NIST and CSA remain *excluded until
+recorded*: absence of a licence position is treated as "no", not "probably fine".
+(d) Coverage is a licence problem before it is a technique problem, which is what
+`docs/licensing.md` said before this pass confirmed it.
+
+**Rejected.** (a) Bulk CIS crosswalk into ISM — NC/SA plus the no-derivatives clause.
+(b) Class-level coverage claims ("this service class is covered by benchmark X") — a
+reader takes that as per-service assurance. (c) Benchmark control lists as prompt
+context *without* a state-phrasing guard — a model handed a control list writes "this
+is implemented", a claim about a deployment this corpus must never make. (d)
+Contributed mappings — they move the licence liability without answering it, and put
+unvetted inference behind our gate. (e) Vendor-agnostic-only citations (NIST, ACSC
+guidance) as the main breadth lever — those documents are class-level, so they cannot
+support a service-level capability claim.
+
+**What would reopen this.** Any one of:
+
+1. A permissive licence is recorded for a benchmark set with service-level scope.
+2. A consumer requires ISM coverage above roughly 50%, which makes the crosswalk the
+   only affordable route and forces the licence and mapping questions together.
+3. A vendor or standards body publishes a service-level, permissively licensed
+   mapping to a recognised control set — the crosswalk then arrives authored and
+   licensed, which is the version worth having.
