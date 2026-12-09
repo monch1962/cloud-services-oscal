@@ -61,6 +61,28 @@ detect without fetching.
 One malformed URL was also found — `list_aws transfer family.html` contains a space,
 so it cannot resolve for anyone.
 
+## Where a citation lives
+
+Since D9 a requirement's `links` carry `#<resource-uuid>`, not a URL. The URL, its
+`media-type` and the audit's verdict live on the resource in `back-matter`:
+
+```json
+{"uuid": "ddf1d3f4-1228-4e5a-89a2-72bdd80cd91a",
+ "rlinks": [{"href": "https://aws.amazon.com/about-aws/global-infrastructure/regions_az/",
+             "media-type": "text/html"}],
+ "props": [{"name": "retrieval-status", "value": "live"}]}
+```
+
+`retrieval-status` is `live`, `dead`, `unreachable`, or `unknown` — the last
+meaning the audit never saw that URL, which is not the same as healthy. Two gate
+checks hold the result: `link-shape` (https, declared host, no whitespace, declared
+`rel`) and `back-matter` (every `#uuid` resolves, every resource carries exactly one
+status and at least one rlink).
+
+**Neither check fetches anything.** Reachability is this audit's job because CI
+must not fail on a vendor's outage; integrity is the gate's, because a dangling
+reference is the document's own fault.
+
 ## What this does not license
 
 **Do not repair the links mechanically.** Applying the `aws-` prefix turns 17 dead
