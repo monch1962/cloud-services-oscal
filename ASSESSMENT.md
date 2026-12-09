@@ -33,7 +33,7 @@ The gate needs `jsonschema` and `regex`; the assessment needs
 Assess one service first — that is the reviewable unit:
 
 ```bash
-scripts/.venv/bin/python scripts/assess-with-llm.py --only-service "Amazon Simple Storage"
+scripts/.venv/bin/python scripts/assess-with-llm.py --provider aws --only-service "Amazon Simple Storage"
 ```
 
 Then regenerate and gate:
@@ -48,20 +48,20 @@ worth doing, because an ISM opinion sitting next to Security Hub or Prowler evid
 can be checked against it. 20–21 calls each, so roughly 3.5 minutes per service:
 
 ```bash
-scripts/.venv/bin/python scripts/assess-with-llm.py --require-vendor-controls --limit 50 --max-calls 2000
+scripts/.venv/bin/python scripts/assess-with-llm.py --provider aws --require-vendor-controls --limit 50 --max-calls 2000
 ```
 
 Long runs are worth detaching: the calls are sequential, and the run is resumable
 service by service, so a dropped terminal costs nothing but a restart.
 
 ```bash
-nohup scripts/.venv/bin/python scripts/assess-with-llm.py --require-vendor-controls --limit 50 --max-calls 2000 > /tmp/assess.log 2>&1 &
+nohup scripts/.venv/bin/python scripts/assess-with-llm.py --provider aws --require-vendor-controls --limit 50 --max-calls 2000 > /tmp/assess.log 2>&1 &
 ```
 
 Whole catalogue — 455 services, alphabetically, so the obscure tail comes first:
 
 ```bash
-scripts/.venv/bin/python scripts/assess-with-llm.py --max-calls 10000
+scripts/.venv/bin/python scripts/assess-with-llm.py --provider aws --max-calls 10000
 ```
 
 `--limit` counts services attempted in this run; `--max-calls` counts calls

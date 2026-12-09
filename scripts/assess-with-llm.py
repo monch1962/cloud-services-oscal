@@ -771,9 +771,11 @@ def main() -> int:
     parser.add_argument(
         "--provider",
         choices=sorted(PROVIDERS),
-        default="aws",
-        help="Catalogue to assess (default aws). Each provider has its own prompts "
-        "file, results directory and progress file.",
+        required=True,
+        help="Catalogue to assess; required, because defaulting to one provider "
+        "silently assessed the wrong catalogue when a command was copied between "
+        "providers. Each provider has its own prompts file, results directory and "
+        "progress file.",
     )
     parser.add_argument("--max-calls", type=int, default=LLM_CALL_BUDGET)
     parser.add_argument("--only-service", default=None, help="Substring of a service title")
