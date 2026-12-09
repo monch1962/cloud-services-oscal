@@ -44,6 +44,41 @@ def run(label: str, *args: str, allow: tuple[int, ...] = (0,)) -> int:
     return code
 
 
+def run_captured(label: str, *args: str) -> tuple[int, str]:
+    """Run a step and keep its output, so a failure can be reported by name.
+
+    The gate prints one line per check, and the reason for a failure is *which*
+    check failed. Reading that from a stream is what let a description hint get
+    attached to a stale-catalogue failure: the summary line asserted a cause
+    nobody had verified.
+    """
+    command = " ".join(args)
+    print(f"\n== {label}\n   {command}", flush=True)
+    proc = subprocess.run([sys.executable, *args], cwd=REPO_ROOT,
+                          capture_output=True, text=True)
+    out = (proc.stdout or "") + (proc.stderr or "")
+    print(out.rstrip(), flush=True)
+    if proc.returncode:
+        print(f"   FAILED (exit {proc.returncode})", flush=True)
+    return proc.returncode, out
+
+
+def gate_failure_report(out: str) -> list[str]:
+    """Say which check failed, and name the description rule only when it fired.
+
+    Before this, any gate failure printed "a new service with no description" --
+    a cause nobody had verified. A run that failed because a *different* provider's
+    catalogue was stale sent me looking for a missing sentence that did not exist.
+    """
+    fails = [line.strip() for line in out.splitlines() if "FAIL" in line]
+    lines = ["Gate failed on: " + "; ".join(fails)] if fails else [
+        "Gate failed without naming a check; see the output above."]
+    if any(line.split()[0].split("-")[0] == "descriptions" for line in fails if line.split()):
+        lines.append("A service with no description fails here by design: "
+                     "add its sentence to data/<provider>/service-descriptions.json.")
+    return lines
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--provider", choices=PROVIDERS, action="append", help="repeatable; default all assessed providers")
@@ -84,10 +119,10 @@ def main() -> int:
             return code
 
     if not args.no_gate:
-        code = run("gate", "scripts/check_gate.py")
+        code, out = run_captured("gate", "scripts/check_gate.py")
         if code:
-            print("\nGate failed. A new service with no description fails here by design:", flush=True)
-            print("add its sentence to data/<provider>/service-descriptions.json.", flush=True)
+            for line in gate_failure_report(out):
+                print("\n" + line, flush=True)
             return code
 
     print("\nDone.", flush=True)
