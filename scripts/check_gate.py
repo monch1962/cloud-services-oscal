@@ -253,6 +253,47 @@ def link_shape(doc: dict) -> tuple[bool, list[str]]:
     return (not errs, errs)
 
 
+def back_matter_intact(doc: dict) -> tuple[bool, list[str]]:
+    """Every internal citation resolves, and every resource says what the audit found.
+
+    D9 moved citations into back-matter, which introduces two failure modes the
+    schema cannot see: a `#uuid` that names no resource (the requirement then cites
+    nothing at all, silently), and a resource with no recorded status (so a dead
+    citation looks the same as a live one).
+    """
+    cd = doc["component-definition"]
+    resources = {r["uuid"]: r for r in cd.get("back-matter", {}).get("resources", [])}
+    errs, cited = [], set()
+    for comp in cd["components"]:
+        for ci in comp.get("control-implementations", []):
+            for req in ci.get("implemented-requirements", []):
+                for link in req.get("links", []):
+                    href = link.get("href", "")
+                    if not href.startswith("#"):
+                        continue
+                    cited.add(href[1:])
+                    if href[1:] not in resources:
+                        errs.append(
+                            f"{comp['title']!r} {req.get('control-id')}: dangling "
+                            f"back-matter reference {href[1:]}"
+                        )
+    allowed = {"live", "dead", "unreachable", "unknown"}
+    for uuid_, res in resources.items():
+        if not res.get("rlinks"):
+            errs.append(f"resource {uuid_}: no rlinks, so it points nowhere")
+            continue
+        for rlink in res["rlinks"]:
+            href = rlink.get("href", "")
+            if not href.startswith("https://"):
+                errs.append(f"resource {uuid_}: rlink is not https ({href[:50]})")
+        statuses = [p["value"] for p in res.get("props", []) if p.get("name") == "retrieval-status"]
+        if len(statuses) != 1:
+            errs.append(f"resource {uuid_}: {len(statuses)} retrieval-status props, expected 1")
+        elif statuses[0] not in allowed:
+            errs.append(f"resource {uuid_}: retrieval-status {statuses[0]!r} is not one of {sorted(allowed)}")
+    return (not errs, errs)
+
+
 def status_vocabulary(doc: dict) -> tuple[bool, list[str]]:
     """Every `status` prop must be one of the four declared statuses.
 
@@ -454,6 +495,10 @@ def main() -> int:
         pv, perrs = no_placeholders(doc)
         print(f"  no-placeholders {'PASS' if pv else 'FAIL: ' + '; '.join(perrs[:3])}")
         ok = ok and pv
+
+        bmv, bmerrs = back_matter_intact(doc)
+        print(f"  back-matter    {'PASS' if bmv else 'FAIL: ' + '; '.join(bmerrs[:3])}")
+        ok = ok and bmv
 
         lsv, lserrs = link_shape(doc)
         print(f"  link-shape     {'PASS' if lsv else 'FAIL: ' + '; '.join(lserrs[:3])}")

@@ -56,6 +56,21 @@ def urls() -> list[str]:
                 u = link.get("href") or link.get("url") or ""
                 if u.startswith("http"):
                     seen.add(u)
+    # Catalogues cite vendor URLs (Security Hub remediation guidance, Prowler
+    # references) that no result file carries — 389 of them on AWS alone. Auditing
+    # only the result files left those reading `unknown` in the document.
+    for f in glob.glob(str(REPO_ROOT / "*/*-services.component-definition.oscal.json")):
+        cd = json.load(open(f))["component-definition"]
+        for res in cd.get("back-matter", {}).get("resources", []):
+            for rlink in res.get("rlinks", []):
+                if rlink.get("href", "").startswith("http"):
+                    seen.add(rlink["href"])
+        for comp in cd["components"]:
+            for ci in comp.get("control-implementations", []):
+                for req in ci.get("implemented-requirements", []):
+                    for link in req.get("links", []):
+                        if link.get("href", "").startswith("http"):
+                            seen.add(link["href"])
     return sorted(seen)
 
 

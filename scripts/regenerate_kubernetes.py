@@ -35,6 +35,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA = REPO_ROOT / "data" / "kubernetes"
+LINK_HEALTH_PATH = REPO_ROOT / "data" / "link-health.json"
 OUT_PATH = REPO_ROOT / "kubernetes" / "kubernetes.component-definition.oscal.json"
 
 OSCAL_VERSION = "1.2.3"
@@ -42,6 +43,7 @@ VERSION = "0.1.0"                     # seed only; live value is in the sidecar
 META_PATH = DATA / "document-metadata.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import document_metadata  # noqa: E402 - local helper, path set above
+import oscal_links  # noqa: E402 - citation helpers (D9)
 
 # Primary source URI per domain: the document that owns the listed controls.
 CIS_BENCH = "https://www.cisecurity.org/benchmark/kubernetes/"
@@ -59,6 +61,17 @@ def _domain_source(domain_id: str) -> str:
     # CIS controls carry the CIS benchmark as their source; NSA/OWASP
     # supplements carry their own document.
     return CIS_BENCH
+
+
+def link_retrieval() -> dict[str, str]:
+    """URL -> live | dead | unreachable, from the committed audit (D9).
+
+    A URL the audit never saw reads `unknown` rather than `live`: the absence of a
+    measurement is not a clean bill of health.
+    """
+    if not LINK_HEALTH_PATH.exists():
+        return {}
+    return json.loads(LINK_HEALTH_PATH.read_text()).get("retrieval", {})
 
 
 def build(data_dir: Path | None = None) -> dict:
@@ -148,7 +161,7 @@ def build(data_dir: Path | None = None) -> dict:
     components.sort(key=lambda c: c["title"])
 
     meta = document_metadata.load(META_PATH, "2026-12-03", VERSION)
-    return {
+    doc = {
         "component-definition": {
             "uuid": v4("kubernetes-hardening|0.1.0"),
             "metadata": {
@@ -170,6 +183,17 @@ def build(data_dir: Path | None = None) -> dict:
             "components": components,
         }
     }
+    requirements = [
+        req
+        for comp in components
+        for ci in comp.get("control-implementations", [])
+        for req in ci.get("implemented-requirements", [])
+    ]
+    resources = oscal_links.build_resources("kubernetes", requirements, link_retrieval())
+    oscal_links.rewrite_links("kubernetes", requirements)
+    if resources:
+        doc["component-definition"]["back-matter"] = {"resources": resources}
+    return doc
 
 
 def main() -> int:
