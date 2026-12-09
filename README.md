@@ -66,6 +66,7 @@ scripts/
   check_gate.py                    multi-provider freshness + validity + coverage gate
   extract_ism.py                   deterministic id index from the vendored ISM
   check_docs.py                    guard: docs name real scripts, flags and paths
+  check_links.py                   audit the links the model cites (see docs/link-health.md)
   refresh_services.py              fetch live service lists, report drift (AWS/Azure/GCP)
   stage_services_if_changed.py     stage a service refresh only when it really changed
   assess-with-llm.py               LLM assessment of AWS/Azure/GCP services against ACSC ISM
@@ -74,6 +75,8 @@ scripts/
 The scaffolds are generated, not hand-authored. Each
 `*-services.component-definition.oscal.json` is the single committed artifact;
 everything in `data/` and `scripts/` exists so it can be reproduced and verified.
+The links the model cites have been audited for reachability: 17.3% are dead, and
+`docs/link-health.md` reports which and why. A live link is not a verified claim.
 
 ## What each scaffold contains
 

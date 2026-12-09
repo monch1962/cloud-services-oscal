@@ -29,7 +29,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOC_FILES = ["README.md", "ASSESSMENT.md", "docs/control-implementations.md",
-             "docs/decisions.md", "docs/licensing.md"]
+             "docs/decisions.md", "docs/licensing.md", "docs/link-health.md"]
 
 SCRIPT_RE = re.compile(r"scripts/([a-z0-9_]+\.py)")
 FLAG_RE = re.compile(r"(?<![\w-])(--[a-z][a-z0-9-]+)")
