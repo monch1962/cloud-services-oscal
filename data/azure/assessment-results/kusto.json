@@ -1,0 +1,1172 @@
+{
+  "service": {
+    "slug": "kusto",
+    "title": "Azure Kusto",
+    "uuid": "07dad4d8-6138-41dd-b198-f4f7ee3f68dc"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T22:14:18Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "654a3623-0391-4288-a018-7788d35007f9",
+      "status": "partial",
+      "statement": "Azure Kusto does not itself decrypt and inspect TLS traffic passing through it; it is an endpoint, not a gateway. Inspection has to be performed by Azure Firewall (Premium) with TLS inspection enabled, or by a third-party NVA, placed on the path. That works for traffic the customer routes through the firewall, but two gaps are material. First, Private Endpoint traffic from a client in the same or peered virtual network does not traverse a firewall unless you force tunnelling with user-defined routes and the firewall is the next hop; the private endpoint's private DNS resolution must also be pointed at the firewall. Second, the Kusto client and ingestion SDKs pin certificates and the service presents certificates for the cluster hostname, so TLS inspection requires the firewall to trust and re-sign with a CA the clients trust, and some ingestion paths (queued ingestion via storage, streaming ingestion) may break or bypass inspection. Native Kusto capabilities do not provide this; it is a firewall configuration plus customer routing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium features (TLS inspection)"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "0f8900e2-eb0a-48ee-ac24-e5cf49e4ae7e",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) gives you several documented mechanisms that bear on sanitising stored data, but none of them is a media sanitisation process in itself. Soft delete keeps deleted tables and extents recoverable for a configurable retention window (default 7 days, settable via the soft delete policy on the database or table), so a delete is reversible and not yet sanitisation. Purge protection, when enabled on the cluster or database, blocks permanent purge operations for the configured period, which is the opposite of sanitisation but prevents premature or malicious destruction. A purge operation (data purge, or dropping a table with soft delete disabled) removes the data from the service's storage, and customer-managed keys in Key Vault can be revoked or deleted to render remaining ciphertext unreadable (cryptographic erasure). What the service does not provide is a documented, evidenced media sanitisation procedure covering the underlying physical media, which remains a Microsoft responsibility described in its published data destruction and reuse documentation. Your organisation must still write and maintain the procedure, decide which mechanism applies to which data class, and record the outcome.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/data-purge",
+          "rel": "reference",
+          "title": "Data purge"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/purge-protection",
+          "rel": "reference",
+          "title": "Purge protection"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/soft-delete-policy",
+          "rel": "reference",
+          "title": "Soft delete policy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-controls-policy",
+          "rel": "reference",
+          "title": "Azure Data Explorer security controls"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "2ead6051-06d9-4001-9e0f-ddcf15b250db",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) has no environment concept of its own: a cluster is a flat container of databases, and nothing inside the service separates a dev database from a prod database beyond database-level permissions and table-level access. Segregation therefore has to be built from Azure constructs around the cluster. Separate subscriptions give the strongest boundary, with distinct resource groups, RBAC assignments, policy, budgets and network settings per environment; management groups let you apply differing policy and access at scale but do not themselves isolate data. Separate clusters in separate virtual networks, with private endpoints and no public ingestion or query endpoints, prevent cross-environment network reachability. Limits: multiple databases in one cluster share the cluster's compute, its identity, its diagnostic settings and its data-management endpoints, so a principal with cluster-level rights can reach every database; resource-group separation alone is not a data boundary because RBAC can be granted at cluster scope; and cross-cluster queries and follower databases deliberately bridge environments, so they must be excluded from dev/test clusters.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/manage-database-security",
+          "rel": "reference",
+          "title": "Database security roles - Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-security",
+          "rel": "reference",
+          "title": "Secure your cluster - Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "e9b09dee-0a7d-4134-83b3-f0b195a96fde",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) has no service-level switch that suspends a user's access on a given day. Access is granted through Microsoft Entra ID principals and Kusto database-level role assignments (database admin, user, viewer, and table-level grants), so removal is done by deleting the principal's role assignment or by disabling the account in Entra ID. Cluster-level controls are coarser: disabling public network access, restricting to private endpoints, or applying IP firewall rules blocks everyone rather than one user, and the Azure portal 'disable' of the cluster stops the whole service. Azure Policy can deny new role assignments but does not remove existing ones, and it is evaluated on resource operations, not on data-plane queries. The practical pattern is to keep role assignments in a small number of Entra groups so that removing a user from the group takes effect quickly, and to scripted-revoke via the management API. Nothing in the service enforces a same-day deadline; that is a customer process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-database-permissions",
+          "rel": "reference",
+          "title": "Manage Azure Data Explorer database permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-overview",
+          "rel": "reference",
+          "title": "Azure Data Explorer security and network access overview"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "45534b3b-1e4e-4d93-b105-eb80fb731067",
+      "status": "partial",
+      "statement": "Azure RBAC lets an organisation give a person a separate identity for privileged work: a distinct Entra ID account can hold Owner, Contributor or a Kusto-specific role such as Cluster Admin on the subscription or cluster scope, while the person's day-to-day account holds only Reader or a database-level role. Azure Kusto itself does not create, issue or enforce dedicated privileged accounts; it only evaluates the role assignments presented to it. Whether a given human actually uses a separate account for privileged duties depends on identity governance outside the service: account provisioning, conditional access policy, privileged identity management and sign-in monitoring. The service supports the pattern but cannot attest that it is followed, so this is partial rather than implemented.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-permissions",
+          "rel": "reference",
+          "title": "Manage Azure Data Explorer cluster permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "rel": "reference",
+          "title": "Azure RBAC overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "1ba6f488-c1dc-4226-beab-9902f3c10ab8",
+      "status": "not-applicable",
+      "statement": "Azure Data Explorer is a managed analytics database service. It does not provide, host or manage a network intrusion detection or prevention system positioned inside an outer firewall for a gateway. The cluster has a managed virtual network injection option and firewall rules, but these are traffic filtering controls, not a NIDS/NIPS with signature or anomaly-based inspection generating alerts against a firewall ruleset. Network inspection for the platform is a Microsoft responsibility and its outputs are not exposed to the customer as a NIDS feed. The control's subject matter — a customer-operated NIDS/NIPS at a gateway — does not exist in this service, so it is not applicable here and must be satisfied by separate network security infrastructure.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network",
+          "rel": "reference",
+          "title": "Azure Data Explorer network security"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "4197284b-6f58-4d1f-a10e-d8cbc07ae3b0",
+      "status": "partial",
+      "statement": "Azure Data Explorer endpoints negotiate TLS and the documented minimum is TLS 1.2; the service does not expose a customer setting to require TLS 1.3, and TLS 1.3 is not documented as the enforced floor for cluster data-plane or control-plane connections. Because the control requires the newest protocol version only, a Kusto cluster cannot be configured to guarantee that outcome on its own. Where clients connect through a private endpoint or a service such as Azure Front Door or Application Gateway, the TLS floor of that fronting layer is configurable, but that governs the client-to-front-end hop, not the hop into the cluster. Treat this as a gap that must be closed by client-side policy and by the fronting service, and verify the current documented minimum with Microsoft before relying on it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security",
+          "rel": "reference",
+          "title": "Azure Data Explorer security overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "e07adfc5-b9e3-4d9c-84f2-b9c21211a5fa",
+      "status": "partial",
+      "statement": "Kusto does not govern what a privileged user's workstation can reach; that is enforced by the network the administrator sits in. The practical pattern is to require all cluster administration to originate from management hosts in a segregated subnet reached through Azure Bastion, with Azure Firewall or an NSG on that subnet denying outbound traffic to the internet, email and general web services except an approved allow-list, and with the cluster's public network access disabled so the data plane is only reachable privately. Azure Policy and role assignments can restrict who may administer the cluster, but they cannot stop a privileged account from browsing the web from an unmanaged device. The control is therefore met only through customer-built network controls around the administrative path, not by a native Kusto capability.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "1a2c1a9a-22b9-496b-96ba-c247590878c1",
+      "status": "partial",
+      "statement": "Azure Kusto is a managed analytics service, not a server application with its own local account store, so there is no Kusto-native privileged account per cluster. Administration is expressed as Azure RBAC assignments on the cluster resource (for example Cluster Admin, Contributor, Owner) and as database-level principals inside Kusto (database admins, table admins, users). An organisation can therefore give each cluster its own distinct set of privileged identities and keep them separate from identities used for other applications, and Kusto database principals can be individual accounts rather than shared groups. The service does not enforce uniqueness of accounts across applications; that separation is a design decision made in Entra ID and in the role assignment model. Hence partial.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/security-roles",
+          "rel": "reference",
+          "title": "Kusto role-based access control"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-database-permissions",
+          "rel": "reference",
+          "title": "Manage Azure Data Explorer database permissions"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "1167485e-6240-4694-8df8-79d2f76ed291",
+      "status": "partial",
+      "statement": "Azure Data Explorer does not expose a setting to restrict TLS connections to AES-GCM cipher suites. Cipher suite selection is made by the underlying Azure platform and by the client, and the documented Kusto configuration surface covers protocol version and private connectivity rather than cipher suite allow-lists. A customer can influence the negotiated suite only indirectly, by constraining the client's cipher suite order and by placing a fronting service in front of the cluster that supports a configurable cipher policy. That leaves the cluster's own listener outside customer control, so the requirement cannot be demonstrated from Kusto configuration alone. Confirm the platform's current cipher suite set with Microsoft and record it as a provider assertion rather than a configuration you enforce.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security",
+          "rel": "reference",
+          "title": "Azure Data Explorer security overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "5f8476bf-d74d-4fb2-940c-40b3d8341b1f",
+      "status": "partial",
+      "statement": "Kusto has no administrative plane of its own that can be placed in a segregated management network; cluster management is performed through the Azure control plane (ARM, portal, CLI) and through the cluster's own query/management endpoints. The Azure control plane can be reached only from approved networks by combining private endpoints for the cluster with Azure Bastion-hosted jump hosts in a dedicated management subnet, and by restricting who holds privileged roles. Azure Bastion provides browser or native-client RDP/SSH to management virtual machines without exposing them to the internet, and Azure Firewall can constrain their egress. The segregation of the administrative path is therefore achieved by surrounding Azure services and customer network design, not by a Kusto feature, and depends on the customer actually routing all administration through those hosts.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-private-endpoint",
+          "rel": "reference",
+          "title": "Azure Data Explorer private endpoints"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "b941180e-5856-4b97-b6a8-bf91e0f1bbb8",
+      "status": "not-applicable",
+      "statement": "This control concerns host-based firewalling on workstations and servers. Azure Data Explorer is a platform-managed analytics service: customers do not get operating system access to cluster nodes and cannot install or configure a host firewall on them. Network filtering for the cluster is expressed at the network layer instead, through private endpoints, public network access settings, service endpoint rules and network security groups on the subnets that host the private endpoint or the clients. Those mechanisms are covered under the segmentation control; there is no server or workstation in this service for a software firewall to be applied to.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-restrict-access",
+          "rel": "reference",
+          "title": "Restrict access to Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "12ecea1b-1254-42a7-a782-f781336f5b6d",
+      "status": "partial",
+      "statement": "Azure Kusto (Azure Data Explorer) is a managed analytics service whose ingestion and query endpoints are fronted by Microsoft's own edge infrastructure, and Microsoft publishes its DoS/DDoS posture and shared-responsibility split, but the specific discussion items in this control are contractual and organisational rather than service features. What the service itself offers: cluster autoscale (optimised or manual) to absorb load, ingestion batching and throttling policies, capacity and streaming-ingestion limits, query limits and workload groups to cap concurrent queries and resource use, and diagnostic logs plus Azure Monitor alerts on failed requests, ingestion failures and cluster health for availability monitoring and thresholds. Cost exposure from a sustained attack is not bounded by the service; you must model it with budget alerts and cost anomaly alerts. Microsoft's DDoS Response Team engagement, pre-approved runbook actions, service-shutdown thresholds and upstream traffic-blocking arrangements must be agreed with Microsoft (account team, support plan, and any enterprise agreement terms) and documented in your own DoS plan. Front Door or API Management in front of the query/ingestion endpoints can add rate limiting and caching, but that is a customer architecture choice, not a Kusto capability.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/workload-groups",
+          "rel": "reference",
+          "title": "Workload groups"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-horizontal-scaling",
+          "rel": "reference",
+          "title": "Manage cluster horizontal scaling in Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-diagnostic-logs",
+          "rel": "reference",
+          "title": "Monitor Azure Data Explorer with diagnostic logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "5ced9430-3ed4-4195-98f6-26b200dd7a6c",
+      "status": "partial",
+      "statement": "Azure Kusto does not itself segregate a critical workload from other, more attack-prone services; segregation is achieved through deployment topology you control. Options the service supports: deploying a dedicated cluster (rather than a shared cluster or a free/shared-tier cluster) so that a critical analytics workload has its own compute, ingestion and query endpoints; placing that cluster in its own resource group, subscription and virtual network with private endpoints and public network access disabled, so only private traffic reaches it; and fronting internet-facing ingestion or query paths with Azure Front Door or Application Gateway with WAF, keeping the cluster endpoint itself non-public. Cross-cluster and follower/follower-database configurations let you keep a critical database on a hardened cluster while other teams use separate clusters. Note that the service does not provide per-database network isolation within a single cluster, and DDoS Protection Standard is a virtual-network-level control that must be enabled on the cluster's VNet (or inherited from a protected VNet) — the service does not enable it for you.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-security",
+          "rel": "reference",
+          "title": "Secure your cluster in Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/private-endpoint-connections",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-overview",
+          "rel": "reference",
+          "title": "Azure Data Explorer network security"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "2117956a-51da-4dc5-934b-f9c75a6e7f72",
+      "status": "partial",
+      "statement": "Privileged access to a Kusto cluster can be constrained using Azure RBAC scopes and custom roles, and elevated assignments can be made eligible rather than permanent through Microsoft Entra Privileged Identity Management, with approval, MFA, justification, ticket reference and maximum activation duration settings. Database-level admin roles (database admin, table admin) can likewise be limited to specific databases rather than the whole cluster. The gap is that PIM governs Entra ID role and Azure resource role assignments; it does not govern Kusto's own database-level security roles, which are assigned directly in the cluster and remain standing until removed. There is also no built-in time-bound mechanism for database principals. So limiting privileged access is supported but requires customer process for the data plane and for reviewing standing assignments.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/manage-database-security-roles",
+          "rel": "reference",
+          "title": "Database security roles in Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "b6de279f-7a90-4fa7-976c-89d8e418c52e",
+      "status": "partial",
+      "statement": "Privileged operations on a Kusto cluster are Azure control-plane and data-plane events, not Kusto-native audit records. Control-plane role assignments, cluster create/delete, and configuration changes flow to the Azure Activity Log automatically; data-plane database and table administration, and query/ingestion access, are captured only if diagnostic settings are enabled and routed to a Log Analytics workspace, storage account or event hub. Kusto's own .show diagnostics and database-level audit logs cover query and command text but are not a substitute for the platform log. Central logging therefore depends on the organisation enabling diagnostic settings per cluster and forwarding to a central workspace; the service does not do this by default and does not itself provide a centralised privileged-access log. Entra ID sign-in and audit logs for the identities used against the cluster must also be collected separately.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/database-audit-logs",
+          "rel": "reference",
+          "title": "Database audit logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-diagnostic-logs",
+          "rel": "reference",
+          "title": "Monitor Azure Data Explorer with diagnostic logs"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "bd510ad8-d593-4382-ba37-7b0d7f3b023e",
+      "status": "partial",
+      "statement": "Kusto does not perform backups on a schedule tied to business criticality. Retention of live data is set per database through a retention policy, and recoverability of the cluster and its settings comes from infrastructure as code (ARM, Bicep, Terraform) plus resource locks. Where an organisation needs retained copies, it must configure continuous export to a storage account with its own lifecycle and immutability settings, and align those retention periods with business continuity requirements. The service gives the building blocks — retention policy, export, template-based redeployment — but the decision on what is backed up, how often and for how long is entirely customer-defined, so the control is only partly supported by the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/continuous-export-overview",
+          "rel": "reference",
+          "title": "Continuous data export overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/retention-policy",
+          "rel": "reference",
+          "title": "Kusto retention policy"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "7490d0de-952c-448a-b9a3-d398d5e7005b",
+      "status": "partial",
+      "statement": "Kusto supports documented export paths that allow data to leave the service without loss: continuous export to Azure Storage (including to a storage account in another subscription or region), one-off export to storage or to a local file, and the export-to-storage commands, all of which produce portable formats such as Parquet, CSV, JSON and Avro. Cluster and database schema can be captured as scripts, and the management commands are documented, so a service can be rebuilt elsewhere. What the service cannot do is put the contractual obligation in place. The requirement that portable storage, backup, migration and decommissioning without data loss be written into the contract with the provider is a procurement and legal action: you must ensure the Microsoft agreement and any supporting documentation you rely on actually commit to it, and record the export formats, cadence and retention you require. Kusto's own backup posture is limited — there is no customer-initiated full cluster backup and restore, so portability depends on your export design, which should be documented and tested.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/data-export/continuous-export-overview",
+          "rel": "reference",
+          "title": "Continuous data export overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/data-export/export-data-to-storage",
+          "rel": "reference",
+          "title": "Export data to storage"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "9df1af3d-be84-4124-a949-ae8ad852470c",
+      "status": "partial",
+      "statement": "Azure Data Explorer supports autoscale, which adds or removes cluster nodes based on metrics such as CPU, ingestion utilisation, and cache utilisation, with configurable minimum and maximum node counts, cooldowns, and scale-in/scale-out behaviour. Optimised autoscale is also available for streaming ingestion workloads. This gives the provider's dynamic scaling capability that can be discussed and verified in capacity planning. Verification is a customer activity: you would review autoscale configuration, run load tests to observe scale-out behaviour and timings, and confirm that maximum node counts and regional quota are sufficient for genuine demand spikes. The service does not itself verify that scaling meets your demand profile, and scaling is bounded by subscription quota and regional capacity, so the control is only partly satisfied by the platform alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-horizontal-scaling",
+          "rel": "reference",
+          "title": "Manage horizontal scaling (scale out/in) of an Azure Data Explorer cluster"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/optimized-autoscale",
+          "rel": "reference",
+          "title": "Optimised autoscale for Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "33b357da-a7d9-4729-b709-b5a35d44b45e",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) clusters can be created with zone redundancy, which places cluster nodes across availability zones within a region and lets the service continue operating and fail over automatically if a zone is lost. This is a cluster-level setting chosen at creation time (or via supported migration paths) and is available in regions that have availability zones. However, zone redundancy is not universal: it depends on region support, SKU, and cluster configuration, and some dependent components (for example certain ingestion or external table endpoints, or customer-managed dependencies such as Event Hubs or storage accounts) must themselves be zone-redundant for end-to-end resilience. Cross-region continuity is not automatic failover between paired regions; it relies on features such as follower databases or a second cluster plus customer-run failover procedures. So the service supports the architecture, but automatic transition across zones is only achieved where zone redundancy is enabled and the surrounding dependencies are configured to match.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/business-continuity-overview",
+          "rel": "reference",
+          "title": "Business continuity and disaster recovery overview for Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/create-cluster-and-database",
+          "rel": "reference",
+          "title": "Create an Azure Data Explorer cluster and database"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "29ef24b9-887f-4066-9d81-92a1f40e879f",
+      "status": "partial",
+      "statement": "Azure Data Explorer exposes platform metrics through Azure Monitor, including CPU, ingestion utilisation, cache utilisation, node count, and health-related signals, and supports metric alerts, activity log alerts, and log-based queries over diagnostic logs. These can be configured to give near real-time alerting on capacity and availability, and Azure Monitor alert rules can trigger action groups for notification and automation. The service provides the telemetry and alerting mechanisms, but continuous real-time monitoring as a control is a customer responsibility: you must enable diagnostic settings, define alert rules and thresholds, and operate the monitoring pipeline. There is no built-in guarantee that monitoring is continuous or that alerts are tuned to your availability requirements, so this is partial rather than implemented by the service alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Overview of alerts in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-metrics",
+          "rel": "reference",
+          "title": "Monitor Azure Data Explorer performance, health, and usage with metrics"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "39d1da83-0aba-4bf2-9054-0000e027c6e3",
+      "status": "partial",
+      "statement": "Azure Data Explorer records administrative and data-access operations in its own diagnostic logs, which can be sent to a Log Analytics workspace, a storage account, or an event hub. The relevant categories are command/query audit logs (who ran which control command or query, against which database and tables) and ingestion logs, plus the built-in .show queries and .show commands history. These give a record of data being read out of the cluster and of data being ingested, but they are operation logs, not byte-level transfer logs: they do not capture the volume of data returned to a client or exported to an external table, and they do not cover exports performed by a client that queries and then writes elsewhere. For a complete import/export record you need to combine the diagnostic settings with storage account access logs for external tables and with network flow logs from the firewall or NSG. Retention and immutability depend on the destination you choose.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/external-tables-azurestorage-azuredatalake",
+          "rel": "reference",
+          "title": "External tables"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-diagnostic-logs",
+          "rel": "reference",
+          "title": "Monitor Azure Data Explorer with diagnostic logs"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "06cf3b89-ac60-48ea-92f7-00fee8b4263f",
+      "status": "partial",
+      "statement": "For a detected malicious user, the fastest service-side levers are Entra ID account disablement and revocation of the user's refresh tokens, plus removal of their Kusto database role assignment. Kusto itself does not detect malicious query behaviour and has no per-user kill switch; the cluster-wide options (disable public network access, tighten firewall or private endpoint rules, rotate or delete the cluster's connection strings and revoke SAS tokens on any attached storage or Event Grid/Event Hub sources) cut off all users, including the attacker, but also legitimate ones, and take effect only after the network change propagates. Deleting a cluster is destructive and not a temporary measure. Azure Policy deny effects apply to control-plane writes only, so they cannot stop an already-authenticated principal from running queries. Rapid containment therefore depends on Entra ID and on customer automation that reacts to Microsoft Defender for Cloud or Entra ID Protection alerts; the service provides the mechanisms but not the detection-to-revocation loop.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-security",
+          "rel": "reference",
+          "title": "Secure your Azure Data Explorer cluster"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "e0ebb027-2a8f-4340-82e1-cf762c9a258d",
+      "status": "partial",
+      "statement": "Azure Kusto (Azure Data Explorer) has no emergency-access mechanism of its own. Break-glass access is built from Azure platform primitives: a dedicated Entra ID account excluded from Conditional Access and PIM, assigned a standing high-privilege role at subscription or cluster scope, with credentials held offline. PIM can also be configured so a break-glass account is permanently eligible or permanently active, bypassing approval and MFA prompts. Customer Lockout (deny assignments) is a separate lever that blocks Microsoft support engineers from accessing the cluster without explicit approval, and is relevant to provider-side emergency access rather than to the organisation's own. The service documents these options but does not document, test or evidence an emergency-access procedure; the organisation must write the runbook, record the test, and re-test after changes to identity configuration, cluster topology or subscription structure. Nothing in the service enforces that testing occurs.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Customer Lockout / deny assignments"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-baseline",
+          "rel": "reference",
+          "title": "Azure Data Explorer security baseline"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "869a719c-8d1f-42e7-aac5-69d923de7080",
+      "status": "partial",
+      "statement": "Just-in-time administration is available for the Azure control plane of a Kusto cluster through Privileged Identity Management: Azure resource role assignments (for example Contributor or Data Explorer Cluster Admin) can be made eligible, requiring activation with MFA, justification, optional approval and a bounded duration, after which the assignment lapses. This covers administration of the cluster resource itself. It does not cover Kusto database-level administration: database admin and table admin principals are granted directly in the cluster and are not PIM-eligible, so those privileges are standing. There is no native time-bound or approval workflow for data-plane roles. Organisations needing JIT for data-plane administration must build it themselves, for example by scripting role grants and revocations around an approved request process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-permissions",
+          "rel": "reference",
+          "title": "Manage Azure Data Explorer cluster permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "c704ba24-98f4-4ce6-9bbf-f5770edf2177",
+      "status": "not-applicable",
+      "statement": "This control concerns preventing privileged accounts from signing in to unprivileged operating environments, which presupposes operating systems that users log on to. Azure Kusto is a fully managed platform-as-a-service offering: customers do not receive operating system access to cluster nodes, do not manage local administrator accounts on them, and cannot log on to the underlying hosts. There is no unprivileged operating environment within the service for a privileged account to reach. The equivalent concern for Kusto is which identities can reach the cluster's data plane and control plane, and that is governed by Azure RBAC, database principals and network controls rather than by operating system logon restrictions. The subject matter of the control does not exist here.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security",
+          "rel": "reference",
+          "title": "Azure Data Explorer security overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "8694f97b-ff0c-4dd4-bd45-4f704454df6b",
+      "status": "partial",
+      "statement": "Kusto's own role-based access control (database and cluster level roles, plus Azure RBAC on the cluster resource) can restrict who may drop databases, tables or the cluster, but it does not create a class of backup administrator separate from other privileged users, and a sufficiently privileged account can still delete data. For copies held in Azure Backup, the vault's resource group and subscription separation, plus immutable vault and multi-user authorisation, keep backup administrators distinct from other privileged roles. For copies in immutable blob storage, a locked time-based retention policy prevents even storage owners from deleting blobs early. The gap is that Kusto itself offers no mechanism to stop a cluster or database administrator from deleting live data; protection there relies on resource locks and on copies held elsewhere.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-multi-user-authorization-concept",
+          "rel": "reference",
+          "title": "Multi-user authorisation for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/access-control/role-based-access-control",
+          "rel": "reference",
+          "title": "Kusto role-based access control"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "1750dd90-b037-4c91-b234-c9a3e4a2aaf0",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Azure Data Explorer is a managed analytics service; customers do not hold, handle or dispose of the disks, hosts or storage media that hold their data. Media lifecycle, including destruction of failed or unerasable drives, sits with Microsoft under its published data destruction commitments and is not something a Kusto cluster configuration can express. There is no Kusto setting, policy or API that destroys media, and no customer-visible evidence of media destruction beyond Microsoft's audit and compliance reporting. If your assessment needs to cover media destruction, it must be assessed against the underlying Azure platform and the provider's contractual and audit artefacts, not against this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/assurance/assurance-data-destruction",
+          "rel": "reference",
+          "title": "Microsoft data destruction"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "05c0c7b3-ebc2-4b2b-94d9-83f33a2f75c5",
+      "status": "partial",
+      "statement": "Azure Data Explorer supports private endpoints so that ingestion and query traffic can be confined to a virtual network, and it supports managed private endpoints for outbound connections to data sources, which removes public internet exposure for those paths. Network security groups apply to the delegated subnet used by the cluster and to private endpoint subnets, giving you subnet-level filtering. However, the service does not encrypt traffic inside the Azure backbone beyond the platform's default transport protection, and it does not offer a customer-selectable encryption profile for inter-node or service-to-storage traffic. Encryption of data in transit is therefore present but not customer-configurable to an ASD-approved algorithm set. The practical control you can exercise is path control: private endpoints, disabled public network access, and NSG rules that restrict which sources may reach the cluster.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network",
+          "rel": "reference",
+          "title": "Azure Data Explorer network security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "a24e25aa-f474-4191-a1e3-2ea2ab44e230",
+      "status": "partial",
+      "statement": "Unprivileged access in Kusto is expressed through the database viewer role and table-level or column-level grants, and through read-only Azure roles such as Reader at resource-group or cluster scope. Row-level security policies and restricted view access can further narrow what a viewer sees. These mechanisms allow access to be limited to the specific databases, tables or rows a person needs. The limitation is that the service provides the primitives, not the assurance: it does not detect over-broad grants, does not expire them, and does not reconcile them against a person's duties. Least-privilege outcomes for unprivileged users therefore depend on customer-defined role design, access reviews and periodic revalidation of database principals.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/manage-database-security-roles",
+          "rel": "reference",
+          "title": "Manage database security roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/rowlevelsecuritypolicy",
+          "rel": "reference",
+          "title": "Row level security policy"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "e26129cf-aa35-43d5-b6bf-56d9128a20b6",
+      "status": "partial",
+      "statement": "Kusto is a customer-operated data platform rather than a provider-managed service, so there is no vendor remote-management channel into your cluster to constrain. Access by Microsoft support engineers is possible only through a support request you raise, and the customer-initiated support access model and Lockbox for sensitive operations are the mechanisms that gate it; these are tenant-level Microsoft capabilities, not Kusto settings. For your own administrators and applications, Kusto supports network restrictions at the cluster level: the firewall can be limited to approved public addresses, Private Endpoint can remove public exposure, and public network access can be disabled. Kusto does not enforce time-window restrictions on access; approved time windows would have to be applied through conditional access or a privileged access workflow in Entra ID, outside the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/private-endpoint-connections",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-overview",
+          "rel": "reference",
+          "title": "Azure Data Explorer network security"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "09325c17-e5db-4eea-8d36-8176ce6488a1",
+      "status": "partial",
+      "statement": "Customer Lockout is the mechanism that constrains Microsoft support access to a Kusto cluster: a deny assignment on the cluster or its resource group blocks support engineers from reading data or configuration unless the organisation approves a time-bound request, and each request is surfaced in the Azure portal and in the Activity Log. That gives the organisation an independent record of provider access that the provider cannot silently remove, provided the log is exported to a destination the provider does not administer. However, the service does not itself deliver the analysis step: detecting anomalous or unexpected provider activity requires the organisation to build alerting on the Customer Lockout request events and on Activity Log entries, and to review them in a timely manner. Diagnostic logs and Activity Log retention are finite unless exported, so the immutability and the timely analysis are both customer responsibilities.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "73804dca-f16e-4abc-899c-1271c374484f",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) does not create application registrations or OAuth consents in your tenant on its own. The service-to-service identities it relies on are first-party Microsoft applications, and the cluster's own access control is built on Microsoft Entra ID principals (users, groups, service principals, managed identities) that you add to cluster and database roles. Those principals, and any app registrations your automation uses to call the cluster, are ordinary Entra objects, so their consents and permissions are reviewed through Entra ID access reviews, the enterprise applications consent view and sign-in logs rather than through anything Kusto provides. Kusto exposes no inventory of which applications hold access to it beyond the database role assignments you can list, and it cannot revoke a consent. The review cadence and the decision to revoke unused apps or trim excessive permissions are therefore customer processes; the service only supplies the role-assignment data they need.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-database-permissions",
+          "rel": "reference",
+          "title": "Manage Azure Data Explorer database permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "rel": "reference",
+          "title": "Review and remove application permissions in Entra ID"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "65bea2e3-95c0-4932-90ea-818a8d694a86",
+      "status": "partial",
+      "statement": "Kusto authenticates callers through Microsoft Entra ID; the cluster has a system-assigned or user-assigned managed identity used for its own outbound access (storage, Key Vault, Event Hubs), and you can attach a distinct user-assigned identity per cluster so each environment's cluster holds its own credential. Principals are granted database-level or table-level roles, so a service principal or managed identity can be scoped to one database rather than the cluster. Limits: the service does not issue or rotate application credentials itself, and it cannot enforce that a given principal is used by only one workload or one environment. Sharing a cluster across environments means sharing its managed identity and its cluster-level principals, and any principal with cluster admin or database admin can add further principals. Uniqueness per environment is achieved only by provisioning separate clusters with separate identities and separate role assignments, and by keeping connection strings and service principals in per-environment Key Vaults; that discipline is a customer process, not a service control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/manage-database-security",
+          "rel": "reference",
+          "title": "Database security roles - Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-security",
+          "rel": "reference",
+          "title": "Secure your cluster - Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/managed-identities",
+          "rel": "reference",
+          "title": "Managed identities in Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "98f2b2de-ce55-4859-8fe3-0fb7f4f67157",
+      "status": "partial",
+      "statement": "Kusto supports Microsoft Entra ID authentication for all callers and does not require static credentials of its own; there are no service-level API keys or shared secrets issued by the cluster. Workloads can authenticate with managed identities, which removes stored secrets entirely, and the cluster can be configured to accept only Entra ID authentication. Where applications must use a secret or certificate, those credentials live in Entra ID or a key store, not in Kusto, and Kusto has no visibility of them and cannot revoke them. Kusto does let you remove the principal's role assignments, which immediately ends its access to the cluster, and connection strings and app keys for ingestion or query endpoints can be regenerated or disabled. Revoking the underlying credential itself, and detecting credentials that are no longer required, remains an Entra ID and customer-process responsibility.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/manage-database-security-roles",
+          "rel": "reference",
+          "title": "Kusto database security roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/managed-identities-overview",
+          "rel": "reference",
+          "title": "Use managed identities in Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "27599728-8f55-420b-81a2-01c319d7c653",
+      "status": "partial",
+      "statement": "Kusto does not issue its own long-lived credentials: queries and management commands are authenticated by Microsoft Entra ID tokens, so revocation is an Entra ID function. Resetting a password or disabling the account, and using 'revoke sessions' in Entra ID, invalidates refresh tokens so the user must re-authenticate; conditional access sign-in frequency and token protection shorten the window for already-issued access tokens, which cannot be revoked individually and remain valid until expiry (typically up to an hour). Kusto connection strings and any SAS tokens used for external tables or ingestion sources are separate secrets that must be rotated or deleted by the customer; rotating them does not invalidate Entra ID sessions and vice versa. Device compliance and high-risk sign-in signals are enforced by Entra ID Conditional Access, not by Kusto, and Kusto will honour the resulting token refusal. There is no Kusto-native mechanism to enumerate or terminate active query sessions.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/access-control/",
+          "rel": "reference",
+          "title": "Kusto access control overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "ef803c32-ab1e-4ee1-80be-40dfd07b1356",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) has no native backup product of its own; the immutability of any copy therefore depends on where the copy lives. Azure Backup recovery vaults support immutability with a locked policy, and Azure Storage immutable blob containers (time-based retention with a locked policy, or legal hold) can hold exported data. Both are technically enforced once the policy is locked, and neither can be shortened or removed by an ordinary administrator afterwards. The gap is that Kusto does not write its own backups into either mechanism, so immutability only applies to copies the customer exports and stores. Data held in Kusto itself, including its managed storage, is not covered by an enforced immutability control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "a77b569d-5545-4592-bd5e-c3746be1016a",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) emits control-plane activity through the Azure Activity Log and data-plane and query activity through diagnostic settings, which can stream to a Log Analytics workspace, storage account, or event hub. Once in a workspace, Log Analytics data can be locked down with immutable table-level retention and a resource lock, and exported to immutable storage. However, central collection, tamper protection and retention are properties of the destination you choose, not of the Kusto cluster itself; the cluster only produces the records. Microsoft does not guarantee that every query, ingestion or configuration change is captured unless the relevant diagnostic categories are enabled, and the customer must configure and protect the sink. Treat this as partial: the service supplies the telemetry, but the collection, protection and retention obligations sit with the customer's logging architecture.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "rel": "reference",
+          "title": "Log Analytics data retention and archive"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-diagnostic-logs",
+          "rel": "reference",
+          "title": "Monitor Azure Data Explorer with diagnostic logs"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "fc577c5a-d63b-44e9-b47f-8b71d577fa5f",
+      "status": "partial",
+      "statement": "Azure Kusto (Azure Data Explorer) emits control-plane and data-plane telemetry into Azure Monitor activity logs, diagnostic logs and Kusto's own query/ingestion audit records, and these can be routed to a Log Analytics workspace or event hub for analysis. Microsoft Defender for Cloud can raise alerts on suspicious activity against the cluster and its data, and Microsoft Sentinel analytics rules can be authored over the exported telemetry to detect patterns such as unusual query volumes, access from new locations, or mass export. Entra ID Protection contributes risk detections for the identities used to reach the cluster. However, none of these are on by default and none of them analyse anything unless the customer enables the relevant plan, connects the data source and tunes the rules; the service itself does not perform behavioural analysis of query or ingestion activity. Timely analysis is therefore a customer-built pipeline, not a service capability.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-controls",
+          "rel": "reference",
+          "title": "Azure Data Explorer security controls"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-diagnostic-logs",
+          "rel": "reference",
+          "title": "Monitor Azure Data Explorer with diagnostic logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-overview",
+          "rel": "reference",
+          "title": "Security alerts in Microsoft Defender for Cloud"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "3d7abc0f-50d1-42a1-aba0-b0d6025c22a7",
+      "status": "partial",
+      "statement": "Kusto does not maintain behavioural baselines of identity, credential, privileged or remote access activity. What it does provide is the raw material: principal-level audit records for control-plane changes, database-level audit logs for queries and management commands, and sign-in telemetry via Entra ID, all exportable to Log Analytics or Sentinel. Baselines can then be built with Sentinel's entity behaviour analytics, custom analytics rules, or KQL-based scheduled queries comparing current activity to a learned or manually defined norm. Entra ID Protection separately baselines sign-in behaviour for the identities involved. The gap is that baseline establishment and maintenance is entirely customer work: there is no built-in profile of normal query patterns, no anomaly scoring on data-plane operations, and no default privileged-access baseline for cluster administrators or database admins.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/using-diagnostic-logs",
+          "rel": "reference",
+          "title": "Azure Data Explorer diagnostic logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/identify-threats-with-entity-behavior-analytics",
+          "rel": "reference",
+          "title": "Entity behavior analytics in Microsoft Sentinel"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "rel": "reference",
+          "title": "Entra ID Protection risk detections"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "4d00c5a5-993f-4bf8-a930-878ad80a257d",
+      "status": "partial",
+      "statement": "Detection effectiveness for Kusto is a function of the customer's Sentinel and Defender for Cloud configuration, not of the service. Microsoft does continuously update Defender for Cloud's analytics and Sentinel's built-in analytics rule templates and threat intelligence connectors, and Sentinel supports ingestion of threat intelligence feeds (including via the Microsoft Defender Threat Intelligence and TAXII connectors) that can be referenced in KQL rules covering Kusto telemetry. That gives a documented path to refining detections against current and sector-specific intelligence. What Kusto itself offers is no detection-tuning surface: there is no built-in detection catalogue for the service, no effectiveness metrics, and no feedback loop. Regular evaluation, purple-team style testing of the rules, and intelligence-driven refinement all remain customer processes layered on top of exported telemetry.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "rel": "reference",
+          "title": "Cloud security posture management in Defender for Cloud"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "rel": "reference",
+          "title": "Detect threats with built-in analytics rules in Microsoft Sentinel"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
+          "rel": "reference",
+          "title": "Import threat intelligence into Microsoft Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "3b664b3f-85bc-4484-b662-29b126f47f84",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) encrypts data at rest by default with AES-256, using platform-managed keys, and supports customer-managed keys held in Azure Key Vault or Managed HSM for the cluster's disks and for data in the storage layer. In transit, the service enforces TLS on all ingestion and query endpoints and supports private connectivity so traffic does not traverse the public internet. The gap is that the service does not let you choose the cryptographic algorithms or modules used for at-rest encryption, and it does not offer an ASD-approved (ISM-listed) cryptographic evaluation for those primitives; you can only select key custody and rotation. Whether the combination meets the ASD-approved requirement therefore depends on an assessment of the underlying platform cryptography, not on a Kusto setting. Integrity protection of data at rest is provided by the storage layer, not by a customer-configurable mechanism.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security",
+          "rel": "reference",
+          "title": "Azure Data Explorer security overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-customer-managed-keys",
+          "rel": "reference",
+          "title": "Customer-managed keys in Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "10e73945-0db5-4c32-bba9-d57e713ccbf0",
+      "status": "partial",
+      "statement": "Azure Data Explorer (the service behind Azure Kusto) lets you restrict inbound reach to a cluster through Private Endpoint (managed private endpoints in the cluster's virtual network injection, or a private endpoint on the cluster resource) and through the cluster's network security group rules on the injected subnet, so traffic between security domains can be forced onto private paths. Outbound egress from the cluster is constrained by the managed virtual network's subnet NSG and by the cluster's allowed outbound destinations (FQDN allowlists for storage, Event Hub, and callout policy). Azure Firewall can sit in the hub and inspect that egress, but inspection of the Kusto query/ingest protocol itself is limited: the service uses TLS on 443 and the firewall sees only SNI and destination, not query content. Verification of what crosses the boundary is therefore only partly native; content-level verification needs customer-side controls such as a proxy with TLS inspection or application-level auditing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/callout-policy",
+          "rel": "reference",
+          "title": "Callout policy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-overview",
+          "rel": "reference",
+          "title": "Azure Data Explorer network security overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "b31740c3-02e5-44dd-84d1-1db8121b3811",
+      "status": "partial",
+      "statement": "Kusto provides no scheduled, restorable backup of cluster databases. Its documented continuity options are: continuous export to external storage (an ongoing copy, not a point-in-time backup), the ability to recreate a cluster from an ARM/Bicep/Terraform template, and re-ingestion of source data. Azure Backup does not offer a workload backup for Kusto clusters. Restore validation is therefore a customer-built process: periodically redeploying the cluster from infrastructure as code, re-ingesting or re-attaching exported data, and testing that queries and access still work. The service supports the mechanics but does not supply a proven, tested restore path, so the control is only partly met and the validation obligation sits with the organisation.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/continuous-export-overview",
+          "rel": "reference",
+          "title": "Continuous data export overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-horizontal-scaling",
+          "rel": "reference",
+          "title": "Manage cluster scaling and redeployment"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "332e5adf-b20e-4c43-acf4-8cdb227563e8",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) clusters are Azure resources, so access is governed by Azure RBAC at management-group, subscription, resource-group and cluster scope, plus a separate data-plane layer of database-level principals (database admins, users, viewers, and table/function-level access). Built-in roles such as Contributor, Reader, Data Explorer Cluster Admin and the database-scoped roles let you grant only what a person needs, and custom role definitions can narrow actions further. However, the service does not enforce least privilege by itself: the default posture is whatever assignments your organisation makes, and the built-in Contributor role is broad. Achieving minimum access depends on a customer-designed role model, periodic access reviews and removal of standing assignments. Note also that management-plane roles do not automatically grant data access, and data-plane grants do not confer control over the cluster, so both layers must be scoped deliberately.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/manage-database-security-roles",
+          "rel": "reference",
+          "title": "Manage database security roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-permissions",
+          "rel": "reference",
+          "title": "Manage Azure Data Explorer cluster permissions"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "df399095-7dc4-4918-81b8-48169d71d7dd",
+      "status": "partial",
+      "statement": "Azure Data Explorer (Kusto) clusters can be deployed with private endpoints via Azure Private Link, which places the cluster's query and ingestion endpoints on a private IP inside a nominated virtual network subnet and removes the need for any internet-facing path. Public network access can be turned off on the cluster so the only reachable route is the private endpoint; the cluster also supports restricting access to specified virtual networks and subnets through service endpoints. Segmentation between zones is expressed with network security groups on the private endpoint subnet and on client subnets, and with Azure Firewall for egress control and logging. What the service itself does not do is define zones, approve flows or monitor them: the zone model, NSG and firewall rule sets, and the review of flow logs are customer responsibilities, so the control is only partly satisfied by the service's own capabilities.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-private-endpoint",
+          "rel": "reference",
+          "title": "Azure Data Explorer private endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-restrict-access",
+          "rel": "reference",
+          "title": "Restrict access to Azure Data Explorer"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Data Explorer (Kusto) is a managed analytics/log store, so the controls that bite are those on data residency, access control, logging and monitoring, and provider assurance. Key Australian instruments: ACSC ISM (control families on data location, access, event logging, cryptography, outsourcing), the Privacy Act 1988 APP 8/11 and Notifiable Data Breaches scheme (OAIC), APRA CPS 234 and CPS 230 for financial entities, the Security of Critical Infrastructure Act 2018 (CISC/SoCI) rules, and ASD's cloud security guidance including the IRAP/PROTECTED assessment programme. Each applies to how the service is configured and assured, not automatically satisfied by the service.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism/cyber-security-guidelines/guidelines-guidelines-system-security-planning",
+          "rel": "reference",
+          "title": "ISM guidelines index"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-controls-policy",
+          "rel": "reference",
+          "title": "Azure Data Explorer security controls (Azure Policy)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-baseline",
+          "rel": "reference",
+          "title": "Azure Data Explorer security baseline"
+        },
+        {
+          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
+          "rel": "reference",
+          "title": "OAIC Australian Privacy Principles"
+        },
+        {
+          "href": "https://www.apra.gov.au/information-security-management",
+          "rel": "reference",
+          "title": "APRA CPS 234"
+        },
+        {
+          "href": "https://www.cisc.gov.au/",
+          "rel": "reference",
+          "title": "Cyber and Infrastructure Security Centre"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Kusto (Azure Data Explorer) is a managed, high-volume analytics and time-series/log data platform using a KQL query engine over columnar storage. Key features include fast ingestion from Event Hubs, IoT Hub, Blob Storage and Log Analytics, materialised views, update policies, external tables, and cluster-level data partitioning. It is commonly paired with Microsoft Sentinel, Azure Monitor/Log Analytics, Event Hubs, Data Factory, Power BI and Synapse. Security relies on Entra ID authentication, database/table-level RBAC and row-level security, managed identities, private endpoints with public access disabled, VNet injection, customer-managed keys with double encryption, TLS in transit, and diagnostic/audit logging. Note that ISM compliance depends on configuration, not the service alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-overview",
+          "rel": "reference",
+          "title": "Azure Data Explorer security overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Azure Data Explorer"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/security-roles",
+          "rel": "reference",
+          "title": "Kusto role-based access control"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/security-network-overview",
+          "rel": "reference",
+          "title": "Network security for Azure Data Explorer"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Data Explorer (Kusto) is covered by the Azure SLA for Azure Data Explorer, which commits to availability of the query/ingestion service (typically 99.9% monthly uptime for the standard offering), with a service credit remedy rather than a technical guarantee. That SLA addresses availability only. It says nothing about RTO or RPO, and it is not a disaster recovery commitment: no SLA obliges Microsoft to restore your data or clusters within a stated time after a regional outage. Recovery objectives are therefore yours to define and engineer, using documented features such as zone redundancy (where available), geo-replication/follower databases for cross-region read access, and your own backup/export or re-ingestion strategy. Treat the SLA as a credit mechanism, not evidence of DR capability.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/",
+          "rel": "reference",
+          "title": "Azure Data Explorer documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-explorer",
+          "rel": "reference",
+          "title": "Reliability in Azure Data Explorer"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Azure Data Explorer (Kusto) has no deallocate/stop state like a VM; cost control is sizing and lifecycle. Options: (1) right-size the cluster SKU and instance count, scaling down or in via portal/CLI/ARM, with autoscale (optimised or manual) to shrink during quiet periods; (2) pause compute by stopping the cluster (portal/CLI), which halts compute billing while data and storage charges persist — restart is a documented operation, not a deallocation; (3) shut down by deleting the cluster, which removes all data, so only viable with external backup/export; (4) use the free/low-cost Dev/Test tier or smaller SKUs for non-production; (5) follow documented cost guidance (reserved capacity, caching policy, retention, streaming ingestion off). Security implications: scaling down reduces capacity for DDoS/query floods and can affect availability; stopping a cluster breaks dependent apps and may leave stale identities, firewall rules and diagnostic settings; deletion destroys audit logs and data unless exported, and RBAC/CMK/private endpoint configuration must be rebuilt. Cost changes should be change-managed and monitored, and any shutdown must preserve log retention and key vault access.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-horizontal-scaling",
+          "rel": "reference",
+          "title": "Manage cluster horizontal scaling (autoscale)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-vertical-scaling",
+          "rel": "reference",
+          "title": "Manage cluster vertical scaling (SKU)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/stop-start-cluster",
+          "rel": "reference",
+          "title": "Stop and start an Azure Data Explorer cluster"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-security",
+          "rel": "reference",
+          "title": "Secure your Azure Data Explorer cluster"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/best-practices-cost",
+          "rel": "reference",
+          "title": "Cost optimization best practices for Azure Data Explorer"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Data Explorer (Kusto) performance is tuned through cluster SKU and scale-out (more nodes, larger VMs, autoscale), storage and caching settings (hot/window cache policy, streaming ingestion, batching policy), query controls (query limits, workload groups, materialised views, update policies, precomputed partitions, query acceleration policy), and ingestion tuning (ingestion batching, managed streaming ingestion, table partitioning). Security implications: autoscale and workload groups change blast radius and cost exposure; materialised views and update policies duplicate data into new tables, so row-level security, restricted table access and data-retention rules must be re-applied; streaming ingestion and query acceleration increase the attack surface and cost; database-level connection strings and ingestion endpoints need least-privilege managed identities. None of these settings alone demonstrates ISM compliance.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/manage-cluster-scaling",
+          "rel": "reference",
+          "title": "Manage cluster scaling"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/cache-policy",
+          "rel": "reference",
+          "title": "Cache policy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/workload-groups",
+          "rel": "reference",
+          "title": "Workload groups"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/materialized-views/materialized-view-overview",
+          "rel": "reference",
+          "title": "Materialized views"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/kusto/management/query-acceleration-policy",
+          "rel": "reference",
+          "title": "Query acceleration policy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/data-explorer/ingest-data-streaming",
+          "rel": "reference",
+          "title": "Streaming ingestion"
+        }
+      ]
+    }
+  }
+}

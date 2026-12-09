@@ -1,0 +1,1113 @@
+{
+  "service": {
+    "slug": "applicationinsights",
+    "title": "Azure Application Insight",
+    "uuid": "0929d8f3-03fe-4df7-ab75-dbf91eb588b3"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T21:06:40Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "bcf32ff5-507d-479c-aa80-6b2847647901",
+      "status": "not-supported",
+      "statement": "Application Insights has no gateway of its own and no capability to decrypt and inspect TLS. Telemetry is sent by SDKs and agents directly to the ingestion endpoint over TLS, and the service terminates that TLS at the front end; it does not expose the plaintext to the customer for inspection, nor does it offer a TLS-inspection or interception feature. Azure Firewall with TLS inspection can be placed on the customer egress path to break out and inspect traffic leaving the workload, but that is a separate service and it only works where the client trusts the inspection certificate and where the SDK honours the proxy; it does not inspect anything inside Application Insights. Private endpoints remove the traffic from the public path entirely, which reduces the need for inspection but does not satisfy a requirement to decrypt and inspect. Treat this control as unmet by Application Insights and address it with customer-side network security appliances.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium TLS inspection"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "23cb4820-080e-4fc6-b4e9-21a61da1626d",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry store, not a media-handling service, so it offers no media sanitisation process of its own. What it does provide is data-level deletion and erasure tooling that a customer's sanitisation procedure can reference: a configurable retention period (30 to 730 days) after which telemetry is aged out, a soft-delete window (default 30 days, extendable to 90) during which deleted data can be recovered, and a purge API for permanent removal of specified data by table, column and predicate. Purge operations are recorded in the Azure Activity Log, and diagnostic settings can forward those records to a Log Analytics workspace for retention and review. Cryptographic erasure is available indirectly: data at rest is encrypted with either Microsoft-managed or customer-managed keys, and disabling or deleting the customer key renders the data unreadable. The gap is that the service documents no sanitisation of the underlying physical media and gives no per-deletion audit trail for retention expiry, so the procedure must cover both the Application Insights steps and the provider's media handling assurances.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
+          "rel": "reference",
+          "title": "Customer-managed keys for Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/personal-data-mgmt",
+          "rel": "reference",
+          "title": "Data retention and personal data handling in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/purge",
+          "rel": "reference",
+          "title": "Purge API for Log Analytics and Application Insights"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "e78c39d9-2251-445b-a2ec-1ac9b6e22a6b",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry store, not an environment boundary. Isolation is achieved by giving each environment its own Application Insights resource (or workspace-based component) in a separate resource group, and ideally a separate subscription under a distinct management group, so that RBAC, Azure Policy, data retention and access to telemetry are scoped per environment. Connection strings and instrumentation keys are per resource, so a component in one environment cannot write into another unless someone deliberately configures it. Limits: nothing in the service prevents a single resource being shared across environments, and the portal, ARM and the SDKs all make cross-environment reuse easy; virtual network isolation does not apply to ingestion (Private Link/AMPLS governs private access to the ingestion and query endpoints, not separation of environments); managed identities scope who can read or write a component but do not themselves segregate data. Segregation therefore depends on deployment discipline, policy and naming conventions enforced by the customer, not on the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Workspace-based Application Insights resources"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/separate-resources",
+          "rel": "reference",
+          "title": "Separate Application Insights resources for dev, test and production"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Use Private Link to secure Azure Monitor networks"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "9fc18308-35e1-4f4b-a828-f9b1ff44c817",
+      "status": "partial",
+      "statement": "Application Insights has no service-level switch that suspends a user's access. The levers available are indirect. Disabling public network access on the component, or restricting it to selected virtual networks and private endpoints, cuts off ingestion and query traffic from outside the permitted paths, but it is a network boundary rather than a per-user revocation and it also stops legitimate telemetry and monitoring. Rotating or deleting the instrumentation key and connection string stops new data being sent under the old credential, yet the key is a shared write credential with no identity attached, so it cannot be withdrawn from one person, and previously ingested data remains readable by anyone with a role assignment. Azure Policy deny effects block new or changed resources, not existing access. The workable approach is to remove the user's Azure RBAC role assignments on the component and its resource group, which takes effect immediately, and to rely on Entra ID for the identity side.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Application Insights workspace-based resources and access control"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/separate-resources",
+          "rel": "reference",
+          "title": "Application Insights separation and access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Use private endpoints for Azure Monitor"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "2ccc403b-0209-4d58-a2e6-d096c94b407b",
+      "status": "partial",
+      "statement": "Azure RBAC lets an organisation give a person a separate identity for privileged work: a distinct Entra ID account can hold Owner, Contributor, Monitoring Contributor or Log Analytics Contributor on the Application Insights resource, while the person's day-to-day account holds only Reader or Monitoring Reader. Application Insights itself does not create, enforce or detect the use of dedicated accounts; it only consumes whatever identity the request presents. Nothing in the service prevents a privileged role being granted to an ordinary account, and nothing flags when a privileged account is used for routine work. The separation is achieved only if the customer provisions the second account, assigns roles to it, and monitors sign-in activity through Entra ID and Azure Monitor. Treat this as a governance and identity-layer control that Application Insights can be scoped into, not a capability of the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/resources-roles-access-control",
+          "rel": "reference",
+          "title": "Access control with Microsoft Entra ID for Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "c254c614-db81-4ca0-9fc1-ba9c2d9c2e22",
+      "status": "not-applicable",
+      "statement": "Application Insights is an application performance telemetry service; it has no network position, no traffic inspection capability and no firewall ruleset to compare traffic against. It cannot host or act as a network intrusion detection or prevention system, and it does not sit inline inside an outer firewall for gateways. Network-level intrusion detection for Azure workloads is delivered by other services (for example Azure Firewall with IDPS, network security groups with flow logs, or a marketplace NVA), and Application Insights would at most receive the resulting logs if they were routed to its workspace. No Application Insights capability addresses this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "1dbd5383-2e23-4b05-82f8-e9dd7151bb85",
+      "status": "partial",
+      "statement": "Application Insights ingestion and query endpoints accept TLS 1.2 and above; TLS 1.0 and 1.1 are not supported for the modern ingestion endpoints. However, the service does not expose a customer-settable minimum TLS version, so an organisation cannot pin connections to TLS 1.3 only. Clients that negotiate TLS 1.2 will still be accepted. Where the requirement is to use only the newest TLS version, the gap must be closed on the client side (SDK and HTTP stack configuration, or a proxy/private endpoint path that enforces the floor), not by the Application Insights resource. The service therefore supports but does not itself enforce the latest-version-only requirement.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-security",
+          "rel": "reference",
+          "title": "Azure Monitor data security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "1a413109-2341-4ef7-9adf-442d6a1c7754",
+      "status": "not-supported",
+      "statement": "Application Insights has no concept of a privileged user account and no mechanism to stop an account from reaching the internet, email or web services. It authenticates callers to its own APIs and portal experiences via Entra ID and authorises them with roles such as Monitoring Reader, Monitoring Contributor and Log Analytics Contributor, but it cannot constrain what those identities do elsewhere. Preventing privileged accounts from browsing the web or using email is enforced at the identity and endpoint layer: Entra ID Conditional Access with terms of use and named locations, Intune compliance and device restrictions, Defender for Cloud Apps session policies, and network egress control on the administrative hosts. Those are separate services and must be configured by the customer. The one adjacent capability worth noting is that disabling public network access on the resource limits where privileged operators can reach the telemetry data plane from, which narrows exposure but does not satisfy this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "rel": "reference",
+          "title": "Roles, permissions and security in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Conditional Access overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "bbd6f18c-442c-4056-a2be-bdb8f7c7f789",
+      "status": "partial",
+      "statement": "Application Insights is a managed telemetry service, not a server application with its own local accounts, so there is no service-native privileged account per instance. The equivalent is a unique Entra ID identity holding a role scoped to the individual Application Insights component rather than to the resource group or subscription. Azure RBAC supports this: Contributor, Monitoring Contributor, Log Analytics Contributor or a custom role can be assigned at the component's own scope, and the service honours that boundary for portal, API and data-plane access. However, the service does not require uniqueness, does not stop a shared account being granted the role, and does not detect shared use. Achieving unique per-component administrative identities depends on the customer's role-assignment design and on Entra ID controls, with Application Insights only enforcing the scope it is given.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/resources-roles-access-control",
+          "rel": "reference",
+          "title": "Application Insights resource roles and access control"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-access",
+          "rel": "reference",
+          "title": "Manage access to Log Analytics workspaces"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "40f2046d-9da5-4a0d-b623-2aeae6a90dc5",
+      "status": "partial",
+      "statement": "Application Insights endpoints negotiate TLS with the Azure front-end, which supports AES-GCM cipher suites (for example TLS_AES_256_GCM_SHA384 and ECDHE_RSA_AES_256_GCM_SHA384) alongside other suites. There is no documented customer control to restrict the negotiated cipher suite list for Application Insights ingestion or query endpoints, and no per-resource TLS/cipher policy setting comparable to those on Application Gateway or API Management. An organisation can influence the suite only from the client side by constraining the SDK's TLS stack, or by fronting ingestion with a service that has a configurable TLS policy. The service's own configuration surface does not let you guarantee AES-GCM exclusively.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-security",
+          "rel": "reference",
+          "title": "Azure Monitor data security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "f602b6b5-98ff-4ef9-a6d4-8e2a1b8a55d1",
+      "status": "partial",
+      "statement": "Application Insights has no administrative plane of its own that can be placed in a segregated management network; administration happens through the Azure Resource Manager control plane, Azure portal, CLI and IaC pipelines, and is governed by Entra ID roles, PIM, conditional access and Azure Policy rather than by network placement. The service does offer a relevant lever: disabling public network access on the Application Insights resource and on the linked Log Analytics workspace means the data plane is reachable only through private endpoints in the AMPLS, so management tooling that must read or write telemetry has to sit in a network with that private path. Azure Bastion is the documented way to reach administrative jump hosts without exposing RDP or SSH to the internet, but Bastion protects the customer's VMs, not the Application Insights resource. Segregation of the administrative estate itself, and keeping administrative sessions off the internet, remains a customer architecture obligation.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "What is Azure Bastion?"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "979199c7-9063-49ed-b1cd-6d352f8bdd50",
+      "status": "not-applicable",
+      "statement": "This control concerns host-based firewalls on workstations and servers, restricting which applications and services may open connections. Application Insights is a managed telemetry service: the customer does not operate its hosts, does not install agents on them, and has no visibility of or control over the operating system firewall in the service's backend. There is no server or workstation in the customer's scope here to carry a software firewall. The equivalent intent for the customer's own compute is met with NSGs, Azure Firewall and the built-in OS firewalls on the VMs and AKS nodes that emit telemetry, and those are separate from this service. Note that the Application Insights SDKs and agents run inside the customer's applications and do open outbound connections to the ingestion endpoint, so the egress rules on the customer's hosts and subnets must permit that path.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "What is Application Insights?"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "9413c5da-c109-4b0e-add5-1d038437f00a",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry ingestion and query service, not a front door for customer workloads, so most of this control is a discussion item rather than a configuration item. Microsoft documents platform-level DDoS protection for Azure's own endpoints and publishes an Azure DDoS Protection product with adaptive tuning, telemetry and alerts, but ingestion endpoints for Application Insights are not customer-configurable for DDoS tuning. Cost exposure is real and asymmetric: ingestion is billed per gigabyte, so a flood of telemetry or a runaway SDK loop inflates the bill, and Microsoft's cost guidance covers daily caps and sampling rather than attack-specific credits. Availability alerting can be built on the service's own availability tests and metric alerts, and ingestion can be throttled or disabled per component via daily caps and data collection rules, which gives a practical lever for turning functionality off. Upstream traffic scrubbing is Microsoft-managed and not something the customer negotiates per resource. Treat the control as satisfied only through a documented discussion with Microsoft plus customer-side caps and alerts.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/availability-overview",
+          "rel": "reference",
+          "title": "Application Insights availability tests"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap",
+          "rel": "reference",
+          "title": "Set a daily cap on a Log Analytics workspace"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "60181c9c-9df3-46e6-ae84-14446e27cf00",
+      "status": "partial",
+      "statement": "Application Insights does not present an internet-facing service of its own that a customer can place in a separate network segment; the ingestion endpoints are shared Microsoft infrastructure. What the customer can do is separate the telemetry plane from the workload plane: use separate Application Insights resources and Log Analytics workspaces per workload or sensitivity tier, apply distinct data collection rules, and keep the monitored application's public entry points behind a dedicated front door or gateway so that attack traffic is absorbed there rather than reaching the application and its telemetry pipeline. Private connectivity via Azure Monitor Private Link Scope and private endpoints keeps ingestion and query traffic off the public internet for the customer's own networks. These measures segregate data and management paths, but they do not give the customer a way to isolate Application Insights' shared ingestion front end from other tenants, so the control is only partly addressable at this layer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Application Insights workspace-based resources"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "abbb8fde-dd1e-4642-bde7-a6863e0464a1",
+      "status": "partial",
+      "statement": "Privileged operations on Application Insights, such as creating or deleting components, changing data retention, altering sampling or workspace linkage, and managing diagnostic settings, are governed by Azure RBAC roles including Owner, Contributor, Monitoring Contributor and Application Insights Component Contributor. These can be assigned at narrow scopes, and custom roles can exclude destructive actions such as delete. Privileged Identity Management can make such assignments eligible rather than permanent, with activation requiring justification, approval, MFA and a bounded duration, and access reviews can re-certify them. The gap is that PIM governs Azure resource roles only; it does not cover the Application Insights data plane, so a user with standing read access to telemetry is not subject to just-in-time control through this mechanism. Limiting privileged access to only what duties require is therefore a configuration outcome the customer must design and maintain, not something the service enforces.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "rel": "reference",
+          "title": "Azure Monitor roles and permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Microsoft Entra Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "5a11dd5e-6b1e-4b46-8005-8563e79bbd3f",
+      "status": "partial",
+      "statement": "Application Insights does not itself authenticate privileged users or generate privileged access events; those events originate in Microsoft Entra ID and Azure Resource Manager. The service does emit an audit trail of control-plane and data-plane operations against Application Insights resources through Azure Activity Log and resource diagnostic settings, and these can be routed to a Log Analytics workspace, storage account or event hub for centralisation. Privileged access events such as role assignments, PIM activations and sign-ins are captured by Entra ID sign-in and audit logs, which must be exported separately to the same central destination. Application Insights is therefore a useful collection and analysis point for privileged activity relating to its own resources, but central logging of privileged access events across the environment depends on Entra ID diagnostic settings and Azure Monitor configuration rather than on Application Insights alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-export-data",
+          "rel": "reference",
+          "title": "Export Microsoft Entra ID logs"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "2ae3f110-1413-4325-8f6f-a4ad6cce4d56",
+      "status": "partial",
+      "statement": "Application Insights supports the configuration side of this control but not the backup side. Retention of telemetry is set per workspace (interactive retention from 30 to 730 days, with long-term retention and archive tiers available), so data can be kept in line with business continuity requirements, and the resource configuration itself can be captured as infrastructure as code (ARM, Bicep or Terraform) and versioned in source control so it can be redeployed. Soft delete on the workspace gives a short recovery window after accidental deletion. What is missing is a backup regime: there is no scheduled backup, no retention policy expressed as a backup schedule, and no restore validation. Whether the retention period and the soft-delete window meet the organisation's recovery objectives must be assessed by the organisation, and any gap closed by exporting telemetry to a separately protected store.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
+          "rel": "reference",
+          "title": "Configure data retention and archive in Azure Monitor Logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace",
+          "rel": "reference",
+          "title": "Soft delete and recovery for a Log Analytics workspace"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "12d64ec7-8f78-4dd5-8376-c26ae2de2616",
+      "status": "partial",
+      "statement": "Application Insights supports the technical side of portability but not the contractual side. Telemetry can be exported continuously through diagnostic settings to a storage account, Event Hubs or a Log Analytics workspace, and queried data can be exported via the API or the export function, so backups and migration copies are achievable. However, the service does not offer a native full-fidelity bulk export of all stored telemetry in a documented portable format, and retention is capped at 730 days, so a complete extract must be engineered by the customer before decommissioning. Nothing in the service documents or enforces contractual terms covering backup, migration and decommissioning without data loss; that must be negotiated in the Microsoft agreement or the relevant Microsoft Products and Services Data Protection Addendum. The control is therefore only partly supportable by the service itself, with the remainder resting on contract and customer-built export processes.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "rel": "reference",
+          "title": "Data retention and archive in Azure Monitor Logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "feeffd4b-b90f-47c0-ac90-7038412c7a6f",
+      "status": "partial",
+      "statement": "Application Insights does not expose customer-configurable autoscale rules for its own ingestion or query capacity; the platform absorbs demand and applies documented ingestion throttling and sampling behaviour when limits are approached, rather than scaling on customer-defined rules. What the customer can do is use the service to evidence scaling of the workloads it monitors: autoscale settings on the monitored Azure resources emit metric and activity-log events that Application Insights and Azure Monitor can surface, and workbooks or alerts can chart scale-out events against demand. Capacity planning for the Application Insights resource itself is a matter of understanding documented daily caps, data retention and sampling, and confirming with Microsoft that quota increases are available. Verify by reviewing throttling and sampling metrics during a load test, and by correlating autoscale activity of monitored resources with demand in a workbook.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
+          "rel": "reference",
+          "title": "Autoscale overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/service-limits",
+          "rel": "reference",
+          "title": "Azure Monitor service limits"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "c2f2d682-801e-4a7d-b4f8-ced9e1cb1f97",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry ingestion and query service, not a workload host, so the availability-zone question is about where the service's own components run and where the customer's data lands. Microsoft documents that Application Insights resources can be created as zone-redundant where the region supports availability zone support, which spreads the service's storage and ingestion across zones within the region without customer action beyond selecting the option at creation. There is no customer-facing configuration to make ingestion or query fail over between zones, and no zone-pinning control; the transition is handled by the platform. Classic and workspace-based resources differ in what zone redundancy covers, and the option generally cannot be added to an existing resource. The customer's own application components that emit telemetry are outside this service and must be made zone-resilient separately. Verify by confirming the resource was created with zone redundancy in a supported region and reviewing the resource's documented redundancy setting.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/availability-zones",
+          "rel": "reference",
+          "title": "Azure Monitor availability zone support"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-service-support",
+          "rel": "reference",
+          "title": "Azure services with availability zone support"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "438e97e4-e009-456a-b7bc-ad5a45c0ec4a",
+      "status": "implemented",
+      "statement": "Application Insights is itself a monitoring service, and it provides the mechanisms for continuous capacity and availability monitoring of the workloads that send it telemetry. Metric alerts, log search alerts and availability tests (standard and custom TrackAvailability tests) run on a schedule and evaluate near real time, with alert rules, action groups and alert processing rules to route notifications. Availability tests actively probe endpoints from multiple locations, giving an external view of service availability, while metrics and logs give the capacity view. Dashboards and workbooks provide continuous visual monitoring. The service monitors the customer's applications, not its own health; for the health of the monitoring pipeline itself the customer should rely on Azure Service Health and resource health alerts. Verify by deliberately breaching an alert threshold and confirming notification delivery, and by reviewing availability test results and alert history.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/availability-overview",
+          "rel": "reference",
+          "title": "Availability tests overview"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "b5abf418-fbe9-413b-8c12-52f4af461141",
+      "status": "partial",
+      "statement": "Application Insights records what was ingested and queried, but not as a data-transfer audit of imports and exports. Diagnostic settings can stream categories such as ingestion, query and API access to a Log Analytics workspace, a storage account or an event hub, and the activity log records control-plane changes to the resource. Query auditing can be enabled on the linked workspace to capture who ran which query. What is missing is a record of the content and volume of data leaving the service: there is no export ledger, no per-export record for continuous export or API pulls, and telemetry payloads are not logged. Data leaving via the query API, workbooks, dashboards or export jobs is not itemised. Meeting this control needs the customer to build the record from diagnostic logs plus workspace query audit and to correlate it with egress logs from the network layer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/query-audit",
+          "rel": "reference",
+          "title": "Query auditing in Log Analytics"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "bf408c30-68bc-4b5c-836e-81e9c0724caf",
+      "status": "partial",
+      "statement": "For a suspected compromise, Application Insights offers no per-user kill switch. The fastest effective action is to delete the person's Azure RBAC role assignments on the component, its workspace and the resource group, which removes read and query access at once. Rotating the instrumentation key or connection string invalidates the old value for future ingestion, but the key is shared by every application instance, so rotation disrupts all senders and does not stop an attacker who already holds a valid Entra ID token or role. Disabling public network access or applying a private-endpoint-only configuration blocks external ingestion and query paths quickly and is reversible, though it also halts legitimate monitoring and does not affect callers already inside the permitted network. Azure Policy deny assignments can prevent re-creation of permissive resources but do not revoke existing access. None of these mechanisms detect malicious activity; that depends on Microsoft Defender for Cloud, Entra ID sign-in risk and Azure Monitor alerts, and the response itself is a customer-run process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/api-custom-events-metrics",
+          "rel": "reference",
+          "title": "Application Insights telemetry ingestion and connection strings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Application Insights workspace-based resource access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Azure Monitor private link and public access controls"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "9f1b626e-16b7-4f4e-8cef-f47f1826bd84",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry and monitoring service, not an identity or access-control plane, so it holds no break-glass accounts, no PIM emergency activation and no customer lockout of provider access of its own. What it can do is support the documentation and testing requirement indirectly: it can record the telemetry that evidences an emergency access test, such as sign-in and privileged operation traces surfaced through Azure Monitor, and alert rules or workbooks can be used to confirm that a break-glass sign-in produced the expected signals. The emergency access mechanism itself must be documented and tested in Microsoft Entra ID (break-glass accounts, PIM emergency access) and in Azure Customer Lockout for provider access. Application Insights cannot create, test or enforce those mechanisms, so the control is only partly addressed by this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "52ac8f6a-7760-4bb0-a0fd-07d0a0bc40ac",
+      "status": "partial",
+      "statement": "Just-in-time administration for Application Insights is delivered indirectly, through Microsoft Entra Privileged Identity Management over the Azure resource roles that control the component. An administrator can be made eligible for Monitoring Contributor or a custom role at component, resource group or subscription scope, and must activate the assignment with justification, optional approval, MFA and a maximum duration before any change is possible. Access reviews and alerts on activation provide ongoing assurance. The limitation is scope: PIM covers control-plane roles only, so it cannot make read access to the telemetry itself just-in-time, and there is no native time-bound or break-glass mechanism inside Application Insights. Just-in-time administration is thus supported for administrative actions on the resource, but not for data access, and depends on the customer configuring PIM rather than on any setting within the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "rel": "reference",
+          "title": "Azure Monitor roles and permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "ae633ef0-45d6-4d20-8c44-42d45e80ab14",
+      "status": "not-applicable",
+      "statement": "This control concerns operating environments — the ability to sign on to a server or workstation that is not designated for privileged work. Application Insights is a fully managed SaaS telemetry service: customers do not receive an operating system, host, or interactive logon surface for it, so there is no unprivileged operating environment belonging to the service that a privileged account could be used to log on to. Access is exclusively through Entra ID-authenticated control-plane and data-plane APIs, the Azure portal and SDKs, which are governed by conditional access and role assignment rather than by operating-system logon rights. The control would apply to any customer-operated jump hosts or build agents used to administer the resource, but those are outside the service's boundary and cannot be assessed here.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "e20a3554-4a41-4ad4-b133-ca70532c21eb",
+      "status": "partial",
+      "statement": "Application Insights does not hold backups, so there is no backup-specific separation of duties inside the service. What the platform does offer is role separation over the resources that hold the data: Azure RBAC roles such as Monitoring Contributor and Log Analytics Contributor can be withheld from privileged operators, and resource locks (CanNotDelete, ReadOnly) can be applied at the resource group or resource scope so that deletion requires an explicit lock-management permission. Azure Policy can deny lock removal or deny deletion of the resource. However, anyone holding Owner or User Access Administrator at the scope can remove locks and reassign roles, so the protection is only as strong as the tenant's separation of subscription-level administration from day-to-day operations. There is no equivalent of a backup administrator role that is structurally barred from touching the protected copies.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Lock your Azure resources to protect them from deletion"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "8d4a6f43-939d-4687-a35b-f93443503a35",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Application Insights is a hosted telemetry service; customers never hold, sanitise or dispose of the media on which their telemetry is stored, and the service exposes no media-handling interface. There is therefore no customer-side media destruction step to assess. The equivalent obligation sits with Microsoft under the shared responsibility model and is addressed through its datacentre asset disposal and certified media destruction processes, which a customer would rely on via contractual and certification evidence rather than through any Application Insights configuration. Cryptographic erasure by revoking a customer-managed key is a data-access control, not destruction of the physical medium, and should not be presented as satisfying this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/assurance/assurance-data-retention-deletion-and-destruction-on-azure",
+          "rel": "reference",
+          "title": "Data retention, deletion and destruction on Azure"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "54146b4a-c316-4840-9802-3dbc9021d426",
+      "status": "partial",
+      "statement": "All telemetry sent to Application Insights over the public ingestion endpoints is carried over HTTPS/TLS, and the service supports Azure Private Link so ingestion and query traffic can be routed privately through a private endpoint in the customer's virtual network, avoiding the public internet path. Private Link scopes (Azure Monitor Private Link Scope) are the documented mechanism, and network security groups and route tables apply to the private endpoint subnet. However, the service does not offer a customer-configurable encryption floor or cipher policy for that traffic, and the private endpoint only removes the public path rather than adding a separate encryption layer. Encryption of the network path is therefore supported and private connectivity is available, but the cryptographic parameters remain provider-controlled.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-security",
+          "rel": "reference",
+          "title": "Azure Monitor data security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "ec9bb6cf-dcb2-48e8-a048-7616fb997aaa",
+      "status": "partial",
+      "statement": "Unprivileged access to Application Insights is granted through read-oriented roles such as Monitoring Reader, Log Analytics Reader and Reader, which allow querying telemetry and viewing component configuration without permitting changes. Assignments can be scoped to a single component or resource group so that a team sees only its own application's data, and custom roles can restrict access to particular telemetry operations. However, the granularity stops at the component: there is no way to restrict a reader to a subset of tables, custom dimensions or individual records within a component, and no row-level or column-level authorisation. Anyone with read access can also see all custom properties and exception details stored in the telemetry. Meeting the requirement therefore relies on the customer partitioning telemetry into separate components or workspaces aligned to duty boundaries, and on reviewing assignments; the service provides scoping but not fine-grained data restriction.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-access",
+          "rel": "reference",
+          "title": "Manage access to Log Analytics workspaces"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "rel": "reference",
+          "title": "Azure Monitor roles and permissions"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "f80b9b26-da0a-439e-8ab5-0c951f1a1158",
+      "status": "not-applicable",
+      "statement": "Application Insights is a telemetry store and query endpoint, not a remote management channel into your systems. Microsoft does not use it to reach into your environment, and it exposes no remote administration session, no source-address allowlist for provider access and no time-windowed access grant. The only inbound paths are the ingestion endpoints and the query/portal APIs, which are called by your own workloads and users under your own identities and network controls. Restricting a service provider's remote management access is therefore not a property this service can be assessed against; the relevant controls sit with whatever support or delegated-administration arrangement you have with Microsoft, not with the Application Insights resource itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "d163aabf-37d0-4b1c-b716-87ba6b515906",
+      "status": "not-supported",
+      "statement": "Application Insights cannot satisfy this control. It is a telemetry store for application and platform signals, not an independent audit facility for service provider access. Microsoft's own administrative access to the underlying platform is not recorded in a customer-visible Application Insights log, and the customer cannot make such records immutable or prevent the provider from altering them. Application Insights data is also mutable by anyone holding sufficient Azure RBAC rights, and retention is bounded by workspace configuration, so it does not provide tamper-evident, provider-independent logging. To approach the intent, an organisation would need to export activity and audit records to a destination the provider cannot modify, such as an immutable storage account with a legal hold or WORM policy, or a third-party log service, and then analyse them with a SIEM. Customer Lockout in Azure can restrict provider access to customer data, but it does not produce the independent, tamper-proof log this control requires.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "ea4e4e49-4142-4e26-8a37-3b5aed7029ef",
+      "status": "partial",
+      "statement": "Application Insights does not create application registrations, service principals or OAuth consents in your tenant when you create a component. Its ingestion and query paths are authenticated by keys (instrumentation key, later connection strings) or by Entra ID tokens issued to a caller you control, and the portal experience runs under the signed-in user's own identity. The service therefore adds no third-party consent for you to review. What it does add is a standing credential surface: instrumentation keys and API keys are long-lived shared secrets that grant write (and, for API keys, read) access to telemetry, and they are not OAuth grants, so a consent review will not surface them. Reviewing consents every six months is a tenant-wide Entra activity; Application Insights only contributes the requirement that you inventory its keys and any service principals you have deliberately granted roles such as Monitoring Metrics Publisher or Log Analytics Reader on the component or its workspace.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/api-keys",
+          "rel": "reference",
+          "title": "Application Insights API keys (deprecated)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/connection-strings",
+          "rel": "reference",
+          "title": "Application Insights connection strings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Application Insights workspace-based resources"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "a579d1ec-fdc2-4559-8e4c-1c0bb748e85d",
+      "status": "partial",
+      "statement": "Each Application Insights resource has its own connection string containing a unique instrumentation key, and workspace-based components inherit a workspace-specific shared key for ingestion. These are per-resource secrets, so separate components per environment give each environment distinct ingestion credentials, and Microsoft Entra ID authentication (via managed identities or service principals with the Monitoring Metrics Publisher role) can replace the shared key entirely for ingestion. Limits: the connection string and instrumentation key are not credentials in the strong sense — they authorise write-only ingestion and are commonly embedded in client-side or configuration files, so they are easily copied between environments; the service does not enforce that a key is used by only one application. Entra-based ingestion is supported for the ingestion endpoint but not for every SDK/agent path, and browser-side telemetry still relies on the key. Preventing credential reuse across environments is a customer configuration and secrets-management obligation, not something Application Insights enforces.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication for Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/connection-strings",
+          "rel": "reference",
+          "title": "Application Insights connection strings"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "38513615-e01a-40db-9bd8-61efabd2738d",
+      "status": "partial",
+      "statement": "Application Insights supports revoking its static credentials, but only through manual, per-resource actions. Instrumentation keys and connection strings can be regenerated or replaced, and API keys can be deleted or disabled, which immediately invalidates the old value for ingestion and read. There is no expiry, rotation schedule or automatic revocation built into the service, and no way to scope a key to a single application or to a time window. Legacy API keys are deprecated in favour of Entra ID authentication, and Microsoft recommends disabling local (key-based) authentication on the linked Log Analytics workspace so that only Entra-authenticated ingestion is accepted. Achieving the control depends on you tracking which keys are still in use and revoking them; the service provides the mechanism but not the lifecycle management.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/api-keys",
+          "rel": "reference",
+          "title": "Application Insights API keys"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/azure-monitor-workspace-manage-access",
+          "rel": "reference",
+          "title": "Manage access to Azure Monitor workspaces"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "c593098b-6fea-4ee5-992e-fa637d193d66",
+      "status": "partial",
+      "statement": "Application Insights does not issue its own sessions or refresh tokens; authentication to the portal, API and query endpoints is delegated to Microsoft Entra ID, so revocation of sessions and refresh tokens is performed in Entra ID, for example by revoking refresh tokens or requiring reauthentication, and takes effect for Application Insights access as it does for any Entra ID-protected resource. Within the service, the closest artefact is the instrumentation key or connection string, which is a shared secret rather than a user credential: rotating it in the portal or via the API invalidates the previous value for new ingestion, but it cannot be scoped to a person and does not revoke anything already issued. There is no mechanism in Application Insights to revoke a specific user's active query session, and no device compliance or sign-in risk evaluation of its own; those signals come from Entra ID Conditional Access, which the customer must configure.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Application Insights access control and connection strings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "0a764209-0ce0-4442-b4e2-04a5255e80c6",
+      "status": "not-supported",
+      "statement": "Application Insights does not store backups under a technically enforced immutability mechanism. Telemetry is held in a Log Analytics workspace whose data is retained for a configured period and then aged out; retention is a lifecycle setting, not a write-once lock, and a privileged operator can shorten retention or delete the workspace. Immutable blob storage is a Storage account capability and is not a property of Application Insights data. The only immutability-adjacent option is a CanNotDelete resource lock, which blocks deletion of the resource itself but does not make the stored telemetry unmodifiable and can be removed by anyone with lock permissions. If immutable copies of exported telemetry are required, they must be produced by a separate export pipeline into an account with versioning and immutability policies, which is outside this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
+          "rel": "reference",
+          "title": "Configure data retention in a Log Analytics workspace"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "94d1c254-e34b-431f-b69e-a266588e0e30",
+      "status": "partial",
+      "statement": "Application Insights is itself a telemetry collection and storage service: SDKs and agents send requests, dependencies, exceptions, traces, page views and custom events to a Log Analytics-backed workspace, and Azure Activity Log can be routed to the same workspace so control-plane changes to the Application Insights resource are captured alongside application events. Diagnostic settings on the component can stream to a Log Analytics workspace, storage account or event hub, and workspace data retention is configurable (interactive retention plus long-term retention/archive). Protection against modification or deletion is only partly native: the component and workspace support Azure RBAC, resource locks and immutable/legal-hold options on the storage path, but Application Insights data is not write-once by default and a principal with sufficient rights can purge telemetry. Central collection, tamper resistance and retention therefore depend on customer configuration of workspace, export and lock settings.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
+          "rel": "reference",
+          "title": "Configure data retention in Log Analytics"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "3d156eff-5366-44dd-8cc1-c408bfa002eb",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry and diagnostics platform, not a detection engine. It records requests, dependencies, exceptions, traces, page views and custom events, and its own alerting is threshold-based (metric alerts, web tests, smart detection). Smart detection is the closest native capability: it applies machine learning to request failure rates, response times, dependency failure rates and trace severity to raise anomalies, and it can notify by email or webhook. However, smart detection covers a narrow set of performance and reliability signals, not security events, and it is not a substitute for a SIEM. To meet the control, Application Insights telemetry must be exported (continuous export, diagnostic settings, or Log Analytics workspace-based ingestion) into Microsoft Sentinel or another analytics platform where correlation, threat detection rules and analyst triage occur. Defender for Cloud alerts and activity log alert rules do not read Application Insights telemetry at all, so they cannot detect anomalies in application behaviour. Treat Application Insights as the sensor and Sentinel as the analyser.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/alerts",
+          "rel": "reference",
+          "title": "Application Insights alerts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/export-telemetry",
+          "rel": "reference",
+          "title": "Export telemetry from Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/smart-detection",
+          "rel": "reference",
+          "title": "Smart detection in Application Insights"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "d3e10b6f-ac16-45e9-9e38-d85dd7c1712f",
+      "status": "partial",
+      "statement": "Application Insights can establish behavioural baselines for application-level activity, but not for identity, credential or privileged access. It captures authenticated user identifiers (if the application populates them), client IP, user agent, session identifiers, operation names and dependency calls, and smart detection builds adaptive baselines of request volume, failure rate and response time per operation. Those baselines support detection of anomalous application usage patterns. They do not cover Entra ID sign-in behaviour, credential use, role activation or remote access to infrastructure; those baselines must come from Entra ID sign-in and audit logs, Privileged Identity Management, and Defender for Identity. Application Insights also has no native baseline export or drift reporting, so maintaining a documented baseline over time requires querying the workspace with KQL and storing results externally. Relying on smart detection alone gives an opaque, per-resource baseline that cannot be reviewed, tuned or evidenced to an assessor.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/data-model-complete",
+          "rel": "reference",
+          "title": "Application Insights telemetry data model"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/smart-detection",
+          "rel": "reference",
+          "title": "Smart detection in Application Insights"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "2d4d1df8-48c7-4513-a25b-4c13c7d66eb1",
+      "status": "partial",
+      "statement": "Application Insights offers no threat intelligence ingestion and no detection-tuning workflow. Its smart detection settings can be adjusted per resource (for example disabling specific detection types or changing notification recipients), and alert rules can be revised, but there is no mechanism to import strategic or sector-specific threat intelligence, no detection rule versioning, and no effectiveness metrics beyond alert volume. Evaluation of detection effectiveness must therefore be performed in the consuming platform: Microsoft Sentinel provides analytics rule tuning, incident metrics, and threat intelligence connectors (TAXII, Microsoft Defender Threat Intelligence, and third-party feeds) that can be used to refine detections built on Application Insights telemetry. Any claim that Application Insights itself satisfies this control would be unsupported; the service contributes telemetry that makes evaluation possible elsewhere.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/smart-detection",
+          "rel": "reference",
+          "title": "Smart detection in Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-taxii",
+          "rel": "reference",
+          "title": "Connect threat intelligence to Microsoft Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "962f992c-b000-4c40-aea7-cbfef77e5532",
+      "status": "partial",
+      "statement": "Application Insights stores telemetry (traces, metrics, logs, custom events) in an Azure Monitor data store that is encrypted at rest by default with Microsoft-managed AES-256 keys, and ingestion and query endpoints are HTTPS-only. Customer-managed keys are available for the workspace-based data store via Azure Monitor's dedicated data store, using Key Vault or Managed HSM, but this is configured at the Log Analytics workspace / data collection rule level rather than on the Application Insights resource itself, and some components (classic, non-workspace resources; certain linked features) cannot use CMK. Encryption in transit is TLS 1.2 or above with no option to raise the minimum to TLS 1.3 on the ingestion endpoints. ASD-approved algorithm selection is therefore largely provider-determined and not customer-configurable, so the control is only partly supported by the service's own options.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
+          "rel": "reference",
+          "title": "Azure Monitor customer-managed keys"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-platform-logs",
+          "rel": "reference",
+          "title": "Azure Monitor Logs data platform"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "0e85eb47-0fa4-44b4-9f2b-9c2a92edbda2",
+      "status": "partial",
+      "statement": "Application Insights ingests telemetry over HTTPS to the regional ingestion endpoints, and the documented options for constraining that path are: disabling local (non-Entra) authentication so all SDK and agent traffic is authenticated with Entra ID tokens, using Azure Private Link scopes with private endpoints so ingestion and query traffic stays on the customer VNet, and restricting the linked Log Analytics workspace and Application Insights resource to public ingestion off / private access only. Network security groups and Azure Firewall govern the customer-side egress path to those endpoints. What the service does not do is inspect or verify the content of telemetry crossing the boundary: there is no payload validation, schema enforcement or content filtering on ingestion, and the connection strings and instrumentation keys are bearer secrets that any host holding them can use to send data. Inspection and verification therefore depend on customer-side controls (firewall, proxy, NSG egress rules) rather than on Application Insights itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/azure-ad-authentication",
+          "rel": "reference",
+          "title": "Entra ID authentication for Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Azure Private Link for Azure Monitor"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "6edbd5f1-21d1-4c11-87e0-7a96c9adc9ab",
+      "status": "not-supported",
+      "statement": "Application Insights has no backup or restore capability of its own. There is no point-in-time restore, no backup vault registration, and no documented restore procedure for telemetry data; Azure Backup does not support Application Insights as a workload. Deleted components can be recovered only through soft delete of the underlying Log Analytics workspace (a 14-day window, extendable to 30 days on request) or through the resource's own soft-delete behaviour, and neither is a scheduled, validated backup. Restoration testing is therefore not possible for the telemetry itself. The practical approach is to treat Application Insights configuration as code in source control and to export telemetry to a separate store that has its own backup and restore story; that is a customer-built process, not a service capability.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace",
+          "rel": "reference",
+          "title": "Recover a deleted Log Analytics workspace"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-support-matrix",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "884fbb69-4347-4de6-8afc-04206b1e9135",
+      "status": "partial",
+      "statement": "Application Insights has no access model of its own: every request is authorised by Azure RBAC on the component's resource ID, so least privilege is achievable in principle through built-in roles (Monitoring Reader, Monitoring Contributor, Log Analytics Reader, Application Insights Component Contributor) and custom role definitions whose Actions are narrowed to specific data-plane operations. Scopes can be set at management group, subscription, resource group or the individual component, and deny assignments can block inherited grants. What the service cannot do is enforce least privilege by itself: it offers no per-field, per-table or per-query restriction, and anyone holding read access to the component can query all telemetry in it, including custom properties that may carry personal or sensitive data. Achieving minimum access therefore depends on the customer designing role assignments and separating sensitive data into distinct components or workspaces; the platform supplies the mechanism, not the outcome.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/roles-permissions-security",
+          "rel": "reference",
+          "title": "Azure Monitor roles, permissions and security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "cd9da6e7-deea-4514-9fb5-c1896ad44855",
+      "status": "partial",
+      "statement": "Application Insights is a telemetry ingestion and query service, not a network boundary. Its documented network controls are: Private Link scoped resources (an Azure Monitor Private Link Scope, AMPLS) that expose private endpoints for ingestion and query, and a workspace-level setting to block ingestion and query from public networks so that only traffic arriving via the private endpoints is accepted. That gives a controlled, monitored inbound path for telemetry and query traffic. What it does not do is segment the customer's own workloads into zones: the zone design, the NSGs and Azure Firewall rules between zones, and the monitoring of those flows are built in the customer's virtual networks and subscriptions. Application Insights also cannot restrict which private networks may reach it beyond the AMPLS membership, and the DNS resolution that makes the private path work (private DNS zones linked to the AMPLS) must be configured and governed by the customer. Treat the service as one endpoint inside a zone, not as the zoning mechanism.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-design",
+          "rel": "reference",
+          "title": "Design your Azure Private Link setup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Use Azure Private Link to connect networks to Azure Monitor"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Application Insights is a telemetry/APM service, so the controls that bite are those about what telemetry may contain, where it is stored, who can read it, and how long it is kept. In an Australian context the main sources are the ACSC ISM (event logging, monitoring, data management, access control, cryptography, outsourcing), the Privacy Act 1988 / APPs (personal information in telemetry, cross-border disclosure), the APRA CPS 234 (if you are a regulated entity), and the SOCI Act rules for critical infrastructure. Application Insights can support most of these through workspace-based storage, retention settings, RBAC, customer-managed keys and Private Link, but it cannot itself enforce data classification or stop developers sending personal information in custom dimensions — that is a configuration and process gap you must close.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Azure Monitor Private Link Scope"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Application Insights is the application performance monitoring (APM) component of Azure Monitor. It collects telemetry from web apps, APIs, containers and background services via SDKs, auto-instrumentation or the OpenTelemetry agent, and provides request/dependency tracing, distributed transaction views, live metrics, failure and performance analysis, availability tests, workbooks, alerting and log-based query over the underlying Log Analytics workspace. It is most often paired with Azure Monitor, Log Analytics, Azure Functions, App Service, AKS, API Management, Azure DevOps/GitHub Actions and Microsoft Sentinel. Security relies on Entra ID/RBAC for access, workspace-based storage with resource-context and table-level controls, private connectivity via Azure Private Link/AMPPLS and ingestion over private endpoints, TLS in transit, customer-managed keys and lockbox for data at rest, connection-string/ instrumentation-key handling, and careful control of telemetry content since SDKs can capture request data. It is not itself a security control; it supports monitoring and audit objectives only.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview",
+          "rel": "reference",
+          "title": "Application Insights overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Azure Monitor Private Link Scope"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/customer-managed-keys",
+          "rel": "reference",
+          "title": "Customer-managed keys for Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/ip-addresses",
+          "rel": "reference",
+          "title": "IP addresses used by Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-access",
+          "rel": "reference",
+          "title": "Manage access to Azure Monitor data"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Application Insights is covered by the Azure Service Level Agreement for Application Insights (part of the Azure SLA suite), which commits to availability of the ingestion/query service rather than to your recovery outcomes. It is a financial-remedy commitment, not a DR guarantee: it says nothing about RTO or RPO, and no SLA can, because those are properties of your configuration. Application Insights data is stored in the workspace's region; Microsoft documents geo-redundancy only where the backing Log Analytics workspace uses a region with availability-zone or geo-redundant storage, and cross-region restore is a workspace-level feature. You must define RTO/RPO yourself and test failover; the SLA supports availability claims, not DR assurance.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-design",
+          "rel": "reference",
+          "title": "Design a Log Analytics workspace architecture"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/restore",
+          "rel": "reference",
+          "title": "Restore data in a Log Analytics workspace"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Application Insights is billed on data ingestion and retention, not on running compute, so there is no deallocate or scale-down lever like a VM. Cost control comes from: sampling (adaptive, fixed-rate, ingestion sampling) to cut telemetry volume; daily caps on ingestion per component; workspace-based resources with table-level retention and Data Collection Rules that filter or transform events before ingestion; reducing custom metrics, log-based metrics and multi-step tests; and deleting or stopping collection from unused components. Security implications: sampling and filtering reduce forensic and audit fidelity, so security-relevant events should be excluded from sampling and caps; daily caps can silently drop telemetry, including security signals, so alerting on cap hits is needed; retention changes shorten investigation windows; and DCR transformations must not strip fields needed for audit. Stopping collection entirely removes monitoring coverage.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/sampling",
+          "rel": "reference",
+          "title": "Sampling in Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/daily-cap",
+          "rel": "reference",
+          "title": "Set a daily cap on a Log Analytics workspace"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/data-collection-rule-overview",
+          "rel": "reference",
+          "title": "Data collection rules overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-configure",
+          "rel": "reference",
+          "title": "Configure data retention and archive"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Application Insights performance is tuned mainly through ingestion and query design rather than a throughput dial. Options include sampling (adaptive, fixed-rate, ingestion-time) to cut volume, telemetry filtering and initialisers to drop noisy events, batching and offline storage in the SDKs, connection-string based regional endpoints and data-plane endpoint control, workspace-based resources to consolidate and query via Log Analytics, and retention/table plan settings. Security implications: sampling and filtering reduce forensic completeness, so document what is discarded; ingestion-time sampling is applied after receipt and cannot be undone; disabling local auth and using Entra ID with least-privilege roles limits who can alter configuration or read telemetry; private links and firewall rules affect SDK connectivity.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/sampling",
+          "rel": "reference",
+          "title": "Sampling in Application Insights"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/connection-strings",
+          "rel": "reference",
+          "title": "Connection strings and endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/private-link-security",
+          "rel": "reference",
+          "title": "Azure Monitor Private Link Scope"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/create-workspace-resource",
+          "rel": "reference",
+          "title": "Workspace-based Application Insights"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1262 @@
+{
+  "service": {
+    "slug": "compute",
+    "title": "Azure Compute",
+    "uuid": "9976e510-718f-49f0-85d2-79f1a9856658"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T21:25:44Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "e5be0861-a3b5-4254-84c4-b1596853abcd",
+      "status": "partial",
+      "statement": "Azure Firewall Premium supports TLS inspection: it presents a certificate to the client, decrypts the flow, applies application and URL rules, and re-encrypts to the destination. It requires a customer-managed CA certificate in Key Vault, the Premium SKU, and explicit enablement of TLS inspection on the policy, plus a rule collection that names the destination in the rule's target FQDNs for inspection to apply. Two limits matter for this control. First, inspection only covers traffic that actually traverses the firewall, so egress must be forced through it and workloads must not have a direct path out. Second, clients must trust the firewall's issuing CA, and applications that pin certificates or use mutual TLS will break or bypass inspection. Azure Firewall does not decrypt traffic inside a private endpoint flow or traffic that stays within a subnet. So the capability is real and documented, but coverage depends entirely on routing and client trust configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium features"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-inspect-traffic",
+          "rel": "reference",
+          "title": "TLS inspection with Azure Firewall Premium"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "0e53821d-dcca-4784-9f73-403cda5be6da",
+      "status": "partial",
+      "statement": "Azure Compute does not expose a media sanitisation process to the customer. Disks, snapshots and images are logical resources; the underlying physical media are erased and recycled by Microsoft under its own sanitisation procedures, which the customer neither directs nor observes. What the customer can do natively is control the lifecycle of the data-bearing artefacts: delete managed disks, snapshots and images, and rely on platform-side destruction of the backing storage. Cryptographic erasure is available where disks are encrypted with customer-managed keys in Key Vault or Managed HSM - disabling and then deleting the key renders the ciphertext unreadable, and Key Vault soft delete plus purge protection govern whether that key can be recovered or must be permanently purged. Deletion activity can be recorded by routing the Azure Activity Log (disk, snapshot, image and key delete operations) to a Log Analytics workspace via a diagnostic setting, with retention set on the workspace. The procedural half of the control - a documented, maintained sanitisation process covering these steps - remains a customer obligation; the platform supplies mechanisms, not a procedure.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/key-vault/general/soft-delete-overview",
+          "rel": "reference",
+          "title": "Azure Key Vault soft-delete overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/disk-encryption-overview",
+          "rel": "reference",
+          "title": "Azure disk encryption overview"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "02c0544d-755a-4b47-abd7-c58cb90c413f",
+      "status": "partial",
+      "statement": "Azure Compute (virtual machines, VM scale sets, disks, availability sets/zones) has no environment concept of its own. Segregation is built from the surrounding platform: subscriptions are the strongest boundary, giving separate resource quotas, separate Azure RBAC assignments, separate policy assignments and separate cost and activity logs; management groups let you apply policy and access at a hierarchy level above subscriptions; resource groups give lifecycle and RBAC scoping but are not a security boundary, since anyone with rights at subscription level reaches every group in it. Virtual networks isolate traffic, but only if peering is not configured and shared services such as DNS, jump hosts and private endpoints are not reused. Managed identities are per-resource and cannot be shared across subscriptions, which helps, but a production identity can still be granted access to a test resource by mistake. Nothing in the service enforces that a VM belongs to one environment; that depends on subscription design, Azure Policy and deployment discipline, so the control is only partly met by the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org",
+          "rel": "reference",
+          "title": "Resource organisation design area"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/management-groups/overview",
+          "rel": "reference",
+          "title": "Azure management groups overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview",
+          "rel": "reference",
+          "title": "Azure Virtual Network overview"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "c54e89a8-4b0e-42f2-b41a-7ddbd41eb327",
+      "status": "partial",
+      "statement": "Azure Compute is a control-plane service (virtual machines, scale sets, disks, VM extensions) with no user-facing data plane of its own, so removing a person's access means removing their Azure RBAC role assignments and any other paths to the resources. Documented options: delete or narrow role assignments at subscription, resource group or individual VM scope; deny assignments via Azure Policy deny effects or deployment blocks; Azure AD Conditional Access to block sign-in to the Azure management plane; and revoking Azure AD sessions so existing tokens stop working. Deleting a role assignment takes effect quickly, but the practical limit is that access is inherited from higher scopes and from other identities (managed identities, service principals, guest accounts, classic administrators), so a same-day removal requires the customer to enumerate every path. Azure Policy deny effects prevent new deployments and changes but do not remove existing access or stop data-plane operations on a running VM. Nothing in the platform enforces the same-day timing; that is a customer process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/concepts/effects",
+          "rel": "reference",
+          "title": "Azure Policy effects including deny"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-remove",
+          "rel": "reference",
+          "title": "Remove Azure role assignments"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "1a7ffff7-8dcd-4f66-8cf0-0288fcf2207e",
+      "status": "partial",
+      "statement": "Azure Compute (virtual machines, VM scale sets, disks, availability sets) has no identity model of its own; authorisation comes from Azure RBAC roles such as Owner, Contributor, Reader, Virtual Machine Contributor, Virtual Machine Administrator Login and Virtual Machine User Login, plus the classic Compute Operator/Contributor roles. These roles can be granted to a dedicated privileged account, and Microsoft documents separating day-to-day accounts from privileged ones, but nothing in the service enforces that a human uses a separate account for privileged duties. Assignment at subscription scope is the main risk: Owner and Contributor at that scope let a holder create, modify or delete any VM, disk or scale set, attach disks, run script extensions and read secrets via VM extensions, so a single broad assignment undermines the separation the control asks for. The service supports the control through role design and scope discipline; the account-separation policy itself must be enforced by the organisation's identity governance.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
+          "rel": "reference",
+          "title": "Steps to assign an Azure role"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "fc3deef4-323d-4fe0-b02e-f255f0a6b015",
+      "status": "not-supported",
+      "statement": "Azure Compute does not provide a network intrusion detection or prevention system positioned inside the outermost firewall for gateways. Compute networking primitives — NSGs, Azure Firewall, and private endpoints — filter traffic by rules and can log flows, and Azure Firewall Premium offers signature-based IDPS with alert and deny modes plus its own logs. However, that IDPS is a property of Azure Firewall, not of Azure Compute, and it is not automatically placed immediately inside an outer firewall for gateways; placement is a customer network design decision. There is no Compute-native NIDS/NIPS that inspects traffic for rule contraventions and generates the required alerts. To meet this control you would need to deploy and position a firewall or third-party NVA with IDPS capability and configure its logging; Azure Compute alone cannot support it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium IDPS"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "543df931-19eb-4518-bbe2-a1440a4d18f2",
+      "status": "partial",
+      "statement": "Azure Compute has no single TLS setting of its own; TLS termination happens in front of the compute resource. Where the customer fronts virtual machines with Application Gateway, Front Door or API Management, those services expose a minimum TLS version setting that can be pinned to TLS 1.2 or 1.3, and Azure Storage endpoints can be set to require a minimum TLS version. Traffic to a bare VM's public IP is not TLS-terminated by the platform, so the minimum version is whatever the guest operating system and application negotiate. The platform therefore supports enforcing the latest TLS version at the edge, but cannot guarantee it for direct connections to the VM, and TLS 1.3 support varies by front-end service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-ssl-policy-overview",
+          "rel": "reference",
+          "title": "Application Gateway TLS policy overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version",
+          "rel": "reference",
+          "title": "Enforce a minimum TLS version for a storage account"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "485c4523-97dd-419d-bfed-b86e6b371497",
+      "status": "partial",
+      "statement": "Azure Compute has no native concept of a privileged account being barred from the internet; it offers the network controls that can enforce such a bar. Placing administrative jump hosts and privileged-access workstations in a subnet whose network security group and route table send all egress to Azure Firewall, with firewall rules denying internet, mail and web categories for those source addresses, prevents privileged sessions from reaching the internet. Azure Bastion keeps administrative sessions off the internet path entirely, and private endpoints keep management traffic to Azure services on the Microsoft backbone. Forbidding public IP addresses on privileged VMs via Azure Policy removes the direct path. The gap: the control is about account behaviour, and enforcement depends on identity and endpoint controls outside Azure Compute — Conditional Access, Entra ID sign-in risk and device compliance policies, and browser or proxy restrictions — plus the customer's own rule authoring and monitoring. Azure Compute alone cannot identify which accounts are privileged or block a privileged user who connects from an unmanaged device.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
+          "rel": "reference",
+          "title": "Azure Private Endpoint overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "b5a53ef8-303d-4605-9375-255ca3e3faab",
+      "status": "partial",
+      "statement": "Azure Compute does not define per-application administrative identities. The closest native constructs are the Virtual Machine Administrator Login and Virtual Machine User Login roles, which gate Entra ID sign-in to a VM over SSH or RDP, and per-VM local administrator accounts. Neither is an application-specific privileged account: the login roles are scoped to a VM or resource group, not to a server application, and local accounts are excluded by the control. Where an application runs on a VM, distinct privileged accounts for it must be created inside the guest operating system or in the application itself, which is outside what the compute platform provides. Microsoft does document using separate accounts and just-in-time access via PIM for VM sign-in roles, which helps operationally but does not create application-scoped accounts. Treat this as a customer-built process layered on the platform.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/active-directory/devices/howto-vm-sign-in-azure-ad-windows",
+          "rel": "reference",
+          "title": "Sign in to a Windows VM in Azure using Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/compute",
+          "rel": "reference",
+          "title": "Compute built-in roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "50d37b25-58f2-4c56-92f9-57d3f19ccb48",
+      "status": "partial",
+      "statement": "Cipher suite selection is exposed through predefined TLS policies on Azure front-end services rather than as a free-form list. Application Gateway and Front Door offer policy sets that include AES-GCM suites (for example ECDHE with AES-256-GCM) and allow a custom policy where the customer orders the permitted suites; TLS 1.3 policies use AES-GCM exclusively. Azure Storage and other platform endpoints negotiate suites from a Microsoft-managed set that includes AES-GCM but does not let the customer restrict the list. For traffic terminating inside the guest, cipher selection is governed by the operating system's TLS configuration, which the customer manages. So AES-GCM can be required at the edge, but the service cannot guarantee it end to end, and some endpoints offer no customer control over the suite list.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-ssl-policy-overview",
+          "rel": "reference",
+          "title": "Application Gateway TLS policy and cipher suites"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/end-to-end-tls",
+          "rel": "reference",
+          "title": "End-to-end TLS with Front Door"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "4994520b-1903-4d81-b984-f7b561ceca4b",
+      "status": "partial",
+      "statement": "Azure Bastion provides browser or native-client RDP and SSH to virtual machines over a private address inside the virtual network, so management sessions do not require public IPs on the VMs or inbound management ports open to the internet. Bastion can be deployed in a dedicated AzureBastionSubnet, with the Standard SKU supporting IP-based connections, custom ports, host scaling and private-only deployment so the Bastion resource itself has no public entry point. Just-in-time VM access in Microsoft Defender for Cloud can further restrict management ports to approved source addresses for limited windows. Network security groups on the workload subnets should deny inbound 3389/22 from the internet and permit only the Bastion subnet. The gap: segregation of administrative infrastructure from the wider network is a design outcome the customer must implement — separate management subscriptions, VNets, subnets, privileged access workstations and Entra ID privileged identity management are separate services and processes, and Azure Compute does not enforce separation of duties or restrict which identities may use Bastion beyond RBAC you configure.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
+          "rel": "reference",
+          "title": "Just-in-time VM access"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "0756f0f4-5f4f-4c5a-9585-2d6606f4784c",
+      "status": "partial",
+      "statement": "Azure Compute does not install or manage a host-based software firewall on virtual machines; the guest operating system firewall (Windows Defender Firewall or a Linux firewall) is the customer's to configure, and Azure does not enforce an approved application list on it. What Azure does provide is network-level filtering in front of the workload: network security groups attached to the NIC or subnet, Azure Firewall for centralised allow-listing of fully qualified domain names and application protocols, and Azure Firewall Premium for TLS inspection and IDPS. For platform services such as App Service, access restrictions and private endpoints limit inbound reachability. Azure Policy can audit or deploy guest configuration for firewall state on VMs, and Defender for Cloud supplies recommendations, but these are assessment mechanisms rather than an enforced host firewall. The gap is material: the control names a software firewall on the server restricting connections to an approved application set, and that remains a customer-implemented control inside the guest, with Azure only able to audit it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/machine-configuration/overview",
+          "rel": "reference",
+          "title": "Azure Machine Configuration overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Network security groups overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "c9b8f164-ea9c-4331-9cad-8475b656cabf",
+      "status": "partial",
+      "statement": "Azure Compute itself (VMs, VM Scale Sets, App Service, AKS, Container Apps, Functions) has no built-in DoS mitigation; protection comes from adjacent services and from contractual discussion. Azure DDoS Protection (Network or IP Protection tiers) is documented for public IPs attached to VMs and load balancers, with adaptive tuning, attack telemetry, alerts and rapid-response support in the Network tier. Azure Front Door and Application Gateway WAF absorb and rate-limit HTTP floods. Autoscale maximum instance counts and App Service/AKS quotas cap the blast radius and the cost of scale-out, and Azure Policy can enforce those caps. Cost exposure is documented through DDoS Protection pricing and the Network tier's cost-protection guarantee, but the remaining items — notification thresholds, agreed thresholds for disabling services, pre-approved runbook actions, and upstream scrubbing arrangements — are commercial and operational agreements the customer must negotiate with Microsoft and record, not service features. Fronting backend services with API Management rate limits, Front Door rate limiting and autoscale ceilings prevents Compute workloads from overwhelming dependent services.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-sample-flexible-throttling",
+          "rel": "reference",
+          "title": "API Management rate limiting and throttling"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
+          "rel": "reference",
+          "title": "Azure autoscale overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison",
+          "rel": "reference",
+          "title": "DDoS Protection SKU comparison"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/frontdoor/waf-front-door-rate-limit",
+          "rel": "reference",
+          "title": "Front Door WAF rate limiting"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "1a092f1f-1bad-47d2-8f25-7a5b6cb16020",
+      "status": "partial",
+      "statement": "Azure Compute gives the building blocks for segregation but does not enforce it. Internet-facing workloads can be placed in dedicated virtual networks and subnets, separate resource groups and subscriptions, and behind their own Front Door profile, Application Gateway WAF or public IP with DDoS Protection, keeping them apart from internal or lower-exposure services. Network security groups, Azure Firewall and private endpoints restrict lateral reach, and Azure Policy can enforce placement rules. However, nothing in the platform automatically identifies which services are more likely to be attacked or separates them; the customer must design the topology, choose distinct public entry points and DDoS-protected IPs, and apply subscription-level quotas so a saturated front-end does not consume shared capacity. Shared platform limits (regional vCPU quotas, App Service scale units) remain a residual coupling that segregation at the network layer does not remove.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-network-segmentation",
+          "rel": "reference",
+          "title": "Network segmentation guidance"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Network security groups overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "c516a55a-18f0-45f5-bc5f-32fd0c0a60b7",
+      "status": "partial",
+      "statement": "Privileged compute permissions can be constrained in several documented ways: assign privileged roles at resource group or resource scope rather than subscription; prefer task-specific roles such as Virtual Machine Operator over broad Contributor or Owner; use custom roles to remove actions like disk export or VM extension installation; and use Privileged Identity Management to make eligible (not permanent) assignments with approval, MFA, justification, ticket reference, maximum activation duration and access reviews. PIM also supports PIM for Groups and PIM-enabled Azure resources. The residual gap is that the platform enforces whatever role definitions and scopes the customer configures, and some compute-adjacent privileges (for example VM extension handlers, run-command, and disk export/SAS) effectively grant code execution or data access on the guest, so they must be deliberately excluded from custom roles. Determining what is genuinely required for each duty remains a customer governance activity.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-steps",
+          "rel": "reference",
+          "title": "Steps to assign an Azure role"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Understand scope for Azure RBAC"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure PIM"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "c38b8417-598e-42ce-86fe-447079ba9e47",
+      "status": "partial",
+      "statement": "Privileged operations against Azure Compute resources are recorded by Azure Activity Log at the control plane (who did what to which VM, disk or scale set, including role assignments and PIM activations surfaced through Entra audit logs), and by VM insights, Defender for Cloud and, optionally, guest-level logging for in-VM privileged activity. These are per-subscription and per-resource logs. Centralisation requires the organisation to configure diagnostic settings to route them to a Log Analytics workspace, a storage account or an event hub, and to aggregate across subscriptions, for example with a tenant-level policy or Azure Monitor data collection rules. Microsoft does not centralise them on the customer's behalf. PIM activation events and Entra directory audit events live in Entra ID, not the Activity Log, so a complete privileged-access picture needs both sources. Data-plane privileged actions inside a VM (for example sudo) are only visible if the guest OS is configured to forward its own logs.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-use-audit-log",
+          "rel": "reference",
+          "title": "View audit history for PIM"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "86893090-ccff-479b-87be-e1074b8c7414",
+      "status": "partial",
+      "statement": "Azure Backup policies let you set backup frequency (hourly, daily, weekly) and retention at daily, weekly, monthly and yearly granularity, so retention can be aligned to the business criticality of each workload. Policies can be assigned per VM or at scale through Azure Policy, and Backup Center reports on protected versus unprotected resources and on policy compliance. Recovery Services and Backup vaults support cross-region restore and geo-redundant storage for continuity. The gap: the service provides the knobs but does not itself determine business criticality or enforce a mapping from criticality to retention; that classification and policy design is a customer governance activity. VMs not associated with a policy, and disks or ephemeral OS disks outside backup scope, are not covered. So retention and scheduling capability is native and documented, while the requirement to retain in accordance with business requirements is met only through customer-defined policy assignment.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-manage-vms",
+          "rel": "reference",
+          "title": "Manage Azure VM backups and policies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-overview",
+          "rel": "reference",
+          "title": "Backup Center overview"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "5b4a4ec2-0a3c-448f-a7b5-fc9114e88cc5",
+      "status": "partial",
+      "statement": "Azure Compute itself provides no contractual text; the terms come from the Microsoft Products and Services Agreement, the Microsoft Online Services Terms and the data protection addendum, together with the Microsoft Trust Center and Service Trust Portal compliance offerings. What the platform does provide is the technical means those arrangements can point to: managed disks, snapshots and images can be exported or copied to another region or subscription, disks can be detached and reattached, and Azure Backup and Azure Site Recovery support backup and migration. Portability is constrained, however - a managed disk is not a portable file format, export requires generating a time-limited shared access signature URL and copying the VHD to a storage account, and some disk types and encryption configurations limit export. Decommissioning is supported by deleting resources and, for encrypted disks, by purging the customer-managed key. Whether the contract documents backup, migration and decommissioning without data loss is a matter for the organisation's agreement and its own review of the Trust Center documents; the service's capabilities only make that possible.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/disk-encryption-overview",
+          "rel": "reference",
+          "title": "Azure disk encryption overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/scripts/virtual-machines-windows-cli-sample-copy-managed-disks-to-same-or-different-subscription",
+          "rel": "reference",
+          "title": "Copy managed disks to another subscription"
+        },
+        {
+          "href": "https://www.microsoft.com/en-au/trust-center",
+          "rel": "reference",
+          "title": "Microsoft Trust Center"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "40dbdf13-0027-470b-9568-e5b38d2ddc32",
+      "status": "partial",
+      "statement": "Azure Compute supports dynamic scaling through Virtual Machine Scale Sets autoscale rules (metric-based, schedule-based, and target-tracking style profiles) and App Service autoscale, with documented behaviour for scale-out and scale-in cooldowns and instance limits. Azure Monitor metrics and activity logs record scaling events, and autoscale history can be reviewed to verify that scaling responded to real demand rather than to a fixed schedule. What the platform does not do is establish that a provider's scaling behaviour has been discussed and verified as part of the organisation's capacity and availability planning: that is a governance and testing activity. Verification is achievable by load testing against the deployed autoscale profile, reviewing scale event history, and confirming maximum instance counts are sufficient for genuine spikes. The service supplies the mechanism; the discussion and verification obligation remains with the customer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
+          "rel": "reference",
+          "title": "Autoscale overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-autoscale-overview",
+          "rel": "reference",
+          "title": "Autoscale in VM scale sets"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "2c931326-cdcf-4fe4-904e-2d59c7d419f9",
+      "status": "partial",
+      "statement": "Azure Compute offers availability zones (three or more physically separate zone sets per enabled region) and zone-redundant deployments for Virtual Machine Scale Sets with Flexible orchestration, plus zone-spanning load balancers and zone-redundant public IPs. Automatic transition between zones is not a property of the compute service itself: a zone failure is survived only if the workload is deployed across zones with health-probed load balancing or scale set rebalancing, and single-instance VMs pinned to a zone do not move. Regional pairs provide asynchronous, provider-managed replication of platform data and prioritised recovery sequencing, not automatic workload failover. Testing is by fault injection: simulated zone-down exercises, scale set zone-balancing checks, and validating that traffic drains to surviving zones. The architecture and the failover test are customer responsibilities, so the control is only partly met by the service's capabilities.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
+          "rel": "reference",
+          "title": "Availability zones overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/cross-region-replication-azure",
+          "rel": "reference",
+          "title": "Cross-region replication in Azure"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-orchestration-modes",
+          "rel": "reference",
+          "title": "VMSS orchestration modes"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "b163324c-0ec4-48ab-940c-052a65c89003",
+      "status": "partial",
+      "statement": "Azure Monitor provides near-real-time platform metrics for compute resources (CPU, memory where the guest agent is installed, disk and network), metric alerts with short evaluation periods, activity log alerts, and availability testing through Application Insights standard tests or Azure Monitor availability tests. VM insights and Log Analytics add guest-level capacity trending. These give continuous monitoring of capacity and availability signals, but the service does not define what constitutes adequate capacity for a given workload, nor does it guarantee alert routing, on-call response, or retention sufficient for the organisation's monitoring obligations. Those are configuration and process decisions. Testing is by deliberately triggering alert rules (for example, driving CPU above threshold in a non-production scale set) and confirming notification delivery and dashboard accuracy. The monitoring capability is native and continuous; the completeness of coverage and response arrangements is customer-owned.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/vm/vminsights-overview",
+          "rel": "reference",
+          "title": "VM insights overview"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "8b62773c-15fc-4f4d-a6bb-3e1ba923a04c",
+      "status": "partial",
+      "statement": "Azure Compute does not produce a single data-transfer log. What you can assemble is a set of platform logs that together record imports and exports: Azure Firewall structured logs (including the TLS-inspected flows and the FQDN or URL requested), NSG flow logs and virtual network flow logs with traffic analytics, storage account diagnostic logs for blob, file and queue access including the caller identity and operation, and Azure Activity Log for control-plane changes such as disk or snapshot export. These are enabled per resource, sent to a Log Analytics workspace or storage account, and retained according to your workspace settings. The gap is that none of this is a purpose-built data-transfer record: file-level transfers over allowed protocols, data copied to a VM over an approved management channel, or traffic that bypasses the firewall will not appear as an import or export. Correlating the logs into an auditable transfer record is customer work.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/logs-and-metrics",
+          "rel": "reference",
+          "title": "Azure Firewall logs and metrics"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
+          "rel": "reference",
+          "title": "Virtual network flow logs overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/monitor-blob-storage",
+          "rel": "reference",
+          "title": "Monitor Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "1161d11e-619e-4764-af41-c6b4e2af63d3",
+      "status": "partial",
+      "statement": "For suspected malicious activity, the fastest documented levers on Azure Compute are: revoke the identity's Azure AD sessions and refresh tokens so existing management-plane tokens fail; remove or restrict RBAC assignments; apply a Conditional Access block policy; and, for the resource itself, use Azure Policy deny or deployment blocks, or lock the resource with a read-only management lock. Azure Resource Manager also supports resource locks and the ability to disable a subscription, which stops control-plane operations across all resources in it. Limits: disabling a subscription is a blunt, whole-subscription action and does not stop a VM that is already running from continuing to run or from being reached over the network; RBAC and policy changes do not terminate an active VM session or in-guest access; and a compromised service principal or managed identity can continue to act until its credentials or assignments are removed. Network-level containment (NSG rules, Azure Firewall, disabling public IPs) is a separate service. The platform provides the mechanisms but does not detect malicious activity or enforce the timing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/active-directory/enterprise-users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Azure AD"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Lock resources to prevent changes"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "0bf01c13-5039-403a-8e64-e4b3e47b0edc",
+      "status": "partial",
+      "statement": "Azure Compute (virtual machines, VM scale sets, disks, and the control-plane APIs that manage them) has no emergency-access feature of its own. What the platform documents is a set of building blocks: Entra ID break-glass accounts excluded from Conditional Access, Privileged Identity Management emergency (eligible, time-bound, approval-free) activation for roles such as Owner, Contributor and Virtual Machine Contributor, and customer lockout, which lets an organisation deny Microsoft support engineers standing just-in-time access to its subscriptions. Microsoft publishes guidance on creating and testing these accounts, but the documented method, the test schedule and the re-test on infrastructure change are customer artefacts. Nothing in Azure Compute records that a break-glass test occurred or enforces a cadence, so the control is only met if the organisation writes the procedure, runs it against its own subscriptions and keeps evidence. Note also that break-glass accounts bypass the very controls that protect normal access, so the procedure must include monitoring and credential rotation.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/customer-lockout-overview",
+          "rel": "reference",
+          "title": "Customer lockout for Azure"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts for Azure RBAC"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "bd8ab7dd-875a-4395-a04c-7bac3c381ad3",
+      "status": "implemented",
+      "statement": "Microsoft Entra Privileged Identity Management provides just-in-time activation for Azure RBAC roles, including those governing Azure Compute. An administrator makes a user eligible for a role at a chosen scope (management group, subscription, resource group or resource) with a start and end date, then configures activation requirements: Microsoft Entra MFA, justification, ticket information, approval by nominated approvers, and a maximum activation duration after which the assignment expires automatically. Notifications and audit history record each activation, and access reviews can recertify eligibility. PIM can also be applied to PIM-enabled resources for finer-grained control. This is a documented native mechanism that satisfies the just-in-time requirement once configured; whether a given tenant has it enabled and correctly scoped is a deployment question outside this assessment.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure PIM settings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-configure-role-settings",
+          "rel": "reference",
+          "title": "Configure Azure resource role settings in PIM"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "99079aa5-b45a-436d-8770-e75f2a5f66e8",
+      "status": "not-supported",
+      "statement": "Azure Compute has no mechanism that prevents a privileged account from being used to sign in to an unprivileged operating environment. The platform authenticates a principal and authorises the requested compute action; it does not classify the target VM as privileged or unprivileged, and it does not restrict which human account may be used to log on to which VM. Conditional Access policies in Entra ID can constrain sign-in by user, group, device state or authentication strength, and PIM can require activation and approval for the VM login roles, but these are identity-plane controls that must be designed and maintained by the customer, and they still do not express the privileged-versus-unprivileged environment distinction the control requires. Within Azure Compute itself there is no native enforcement, and no compensating control in the service closes the gap.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/active-directory/devices/howto-vm-sign-in-azure-ad-linux",
+          "rel": "reference",
+          "title": "Sign in to a Linux VM in Azure using Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Conditional Access overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "66220d55-4111-4cae-b61a-59d3582a88bb",
+      "status": "partial",
+      "statement": "Azure Backup separates backup administration from general privileged roles. The Backup Contributor and Backup Operator roles can trigger backups and restores but cannot delete recovery points or alter vault protection settings; deleting backup data requires Backup Operator plus the specific delete operation, and with an immutable locked vault even that is blocked. Azure RBAC, Privileged Identity Management just-in-time activation, and resource locks on the vault restrict who can change protection. The gap: subscription Owners and User Access Administrators can change role assignments and remove locks, so separation depends on keeping those roles out of the backup administration path and on the immutable-vault lock being applied. Azure does not provide a role that is intrinsically immune to an Owner; the enforcement comes from the locked immutability setting plus RBAC discipline, not from role design alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-immutable-vaults",
+          "rel": "reference",
+          "title": "Immutable vaults for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
+          "rel": "reference",
+          "title": "Azure RBAC roles for backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "75afaddc-edd0-4e94-8d96-a27b0640ed49",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that survive a failed sanitisation attempt and must therefore be destroyed before disposal. In Azure Compute the customer never holds or disposes of the media: managed disks, snapshots and images are logical constructs, and the physical devices beneath them are owned, sanitised and disposed of by Microsoft. There is no customer-accessible object that could be 'destroyed prior to disposal', so the requirement has no subject matter here. The nearest customer-side action - permanently purging a deleted Key Vault key or Managed HSM key so that encrypted disk data becomes unrecoverable - is cryptographic erasure of data, not destruction of media, and should be assessed under the sanitisation control rather than this one. Physical media destruction is addressed in Microsoft's own datacentre controls and audit reports, which the customer relies on contractually rather than performs.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/compliance/offerings/offering-ism-ism",
+          "rel": "reference",
+          "title": "Azure and the Australian ISM"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "fafa2b72-dd44-4565-a946-a46ee2aa270e",
+      "status": "partial",
+      "statement": "Azure Compute provides the building blocks to encrypt data in transit but does not encrypt all traffic by default. Virtual network traffic between VMs is unencrypted unless the customer enables IPsec via VPN Gateway or Virtual WAN, uses MACsec on ExpressRoute, or applies guest-level encryption such as SMB encryption or TLS in the application. Private Endpoints keep traffic to PaaS services on the Microsoft backbone and off the public internet, and Network Security Groups and Azure Firewall can restrict which flows are permitted, but neither encrypts the payload. Platform services that front compute (Application Gateway, Front Door, Load Balancer with TLS) do encrypt client traffic. The customer must therefore design and enforce encryption for east-west and management traffic; the service alone does not satisfy the requirement.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview",
+          "rel": "reference",
+          "title": "Azure Private Endpoint overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-gateway-settings",
+          "rel": "reference",
+          "title": "VPN Gateway settings including IPsec/IKE policy"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "d099c22d-76f6-4257-9236-f95937103881",
+      "status": "partial",
+      "statement": "For users who only need to see compute resources, the Reader role and narrower read-only roles (for example Virtual Machine User Login for console access without management rights) can be assigned at resource group or resource scope, and custom read-only roles can be built from the wildcard read action with explicit exclusions. Access reviews in Microsoft Entra ID Governance can be scheduled to recertify these assignments, and Azure Policy can audit assignments of broad roles. The service does not itself determine which unprivileged access is appropriate; that judgement and the periodic review cadence are customer responsibilities. Note also that some read-level compute permissions, such as reading a VM's instance view or serial console output, can expose sensitive information and should be treated as privileged rather than unprivileged.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
+          "rel": "reference",
+          "title": "Access reviews overview"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "1cc6c111-6fde-4200-8696-4baa34dddd60",
+      "status": "partial",
+      "statement": "Azure Compute exposes several remote management paths, and the organisation can constrain them but must do so deliberately. Just-in-time VM access in Microsoft Defender for Servers opens management ports only for an approved source address and time window, and closes them afterwards. Azure Bastion removes public RDP and SSH exposure entirely by brokering sessions through the portal or CLI. Network security groups, Azure Firewall and Azure Policy can restrict management traffic to approved source ranges, and Privileged Identity Management can time-bound the roles needed to reach a VM. However, Microsoft's own access to the underlying platform is not governed by these controls: Microsoft support and engineering access to customer VMs is mediated by customer approval workflows and just-in-time elevation on Microsoft's side, not by the organisation's NSG rules or approved time windows. The organisation cannot set source addresses or windows for that provider-side access; it can only require approval and audit it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
+          "rel": "reference",
+          "title": "Just-in-time VM access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "5d2d9861-a926-433a-be41-7f3aa92e695b",
+      "status": "partial",
+      "statement": "Two distinct provider-access paths exist and they are logged differently. Microsoft support engineers using just-in-time access under customer lockout generate a service-generated request record and an entry in the customer's Activity Log, and the organisation can approve or deny the request and review the resulting history; the record is held in Microsoft's service and surfaced to the customer, so it is not fully independent of the provider. Separately, Microsoft's own administrative access to the underlying platform fabric is logged in Microsoft's internal systems and is not exposed to the customer, so the organisation cannot independently log or analyse it. Customer-side access by a partner or managed service provider using delegated credentials is fully visible in the customer's own Activity Log and Entra sign-in logs, and can be exported to a customer-controlled workspace or immutable storage. Timely analysis depends on the organisation building alerts (for example Sentinel or Azure Monitor alert rules) over those exported logs; Azure Compute supplies no anomaly detection for provider access out of the box.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/managed-applications/customer-lockout-overview",
+          "rel": "reference",
+          "title": "Understand customer lockout for Azure"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "5255cced-2a39-4df6-bf3e-a2c2893a502f",
+      "status": "partial",
+      "statement": "Azure Compute itself (virtual machines, VM scale sets, disks, availability sets) does not create application registrations or service principals in the customer tenant, and it does not request OAuth consents on the customer's behalf. The consent surface that matters is the one the customer builds around it: managed identities are created as service principals in the tenant, and any workload that calls Azure Resource Manager or Microsoft Graph from a VM does so through an app registration or managed identity whose permissions the customer grants. Microsoft Entra ID provides the review tooling - enterprise application and app registration inventories, permission and consent listings, sign-in and usage logs, access reviews for service principals and workload identities, and the ability to revoke consent or remove role assignments. None of that is automatic or scheduled by Azure Compute; the six-monthly review, the judgement about excessive permissions and the revocation are customer processes. Azure Policy can flag identities with broad role assignments but does not perform consent review.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
+          "rel": "reference",
+          "title": "Access reviews in Microsoft Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "rel": "reference",
+          "title": "Manage application permissions and consent"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+          "rel": "reference",
+          "title": "Managed identities for Azure resources overview"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "496299bb-4046-4c99-b024-da8cbf778044",
+      "status": "partial",
+      "statement": "Azure Compute does not issue or manage credentials for workloads running on virtual machines; anything installed on the VM uses whatever identity the application is configured with, and the service cannot detect credential reuse across environments. What the platform does offer is managed identities for Azure resources, which give each VM or scale set its own identity in Microsoft Entra ID with no secret stored on the machine, and each identity is scoped to a single resource and cannot be copied to another environment. Workload identity federation extends this to external workloads without static secrets. The limits: managed identities only authenticate to services that support Entra ID tokens, so a legacy application using SQL logins, local accounts or API keys gets no benefit; a single identity can still be granted roles in more than one subscription, so separation depends on how role assignments are made; and system-assigned identities are destroyed with the resource, which is helpful for lifecycle but means identity design must be deliberate. Unique per-environment credentials for the application layer remain a customer responsibility.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+          "rel": "reference",
+          "title": "Managed identities for Azure resources"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation",
+          "rel": "reference",
+          "title": "Workload identity federation"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "1409fe13-a12b-422e-b89b-a6bde1645888",
+      "status": "partial",
+      "statement": "Azure Compute supports removing static credentials from workloads but does not enforce it. Managed identities let a VM or scale set obtain Entra ID tokens from the local instance metadata endpoint with no secret stored on the host, and the documented guidance is to prefer them over service principal secrets or certificates embedded in the guest. Where a service principal is still used, Entra ID supports credential expiry, credential inventory and deletion, and workload identity federation replaces secrets with a trust relationship. On the compute side, VM extensions and custom script can place secrets in the guest, and Azure Key Vault with the Key Vault VM extension or references is the documented way to avoid that. Azure Compute does not detect or revoke static credentials by itself; identifying unused secrets, rotating them and confirming removal is a customer process, and any secret written into a VM disk, image or extension setting persists until the customer removes it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/extensions/key-vault-windows",
+          "rel": "reference",
+          "title": "Key Vault virtual machine extension"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/managed-identities-faq",
+          "rel": "reference",
+          "title": "Managed identity FAQ - credential handling"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation",
+          "rel": "reference",
+          "title": "Workload identity federation"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "69e6f655-8c8a-4495-89a1-111a56605be1",
+      "status": "partial",
+      "statement": "Azure Compute itself holds no user sessions or refresh tokens; authentication to the control plane is performed by Microsoft Entra ID, so revocation is an Entra ID capability that the customer must invoke. Documented options: revoke refresh tokens for a user (invalidating existing refresh tokens and requiring re-authentication), which is also triggered automatically when an administrator resets a password or when a user changes or resets their own password; Conditional Access with sign-in frequency and the 'revoke session' control; and Continuous Access Evaluation, which reacts to critical events such as password change, account disable and high-risk user detection. Limits: access tokens already issued remain valid until expiry (typically up to about an hour) unless CAE is in use, so revocation is not instantaneous for every token; revoking refresh tokens does not affect in-guest sessions on a VM, RDP or SSH sessions, or keys and secrets held by service principals and managed identities, which must be rotated separately; and device compliance and risk signals depend on Intune and Entra ID Protection being configured. The service supports the mechanism but does not itself revoke anything.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
+          "rel": "reference",
+          "title": "Continuous Access Evaluation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/revoke-user-sessions",
+          "rel": "reference",
+          "title": "Revoke user sessions and refresh tokens"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "0b8cbebf-87c7-4768-94d2-adb37e0526d5",
+      "status": "partial",
+      "statement": "Azure Backup supports immutability for Recovery Services and Backup vaults, enabled per vault and optionally locked so it cannot be turned off before retention expires. Immutable vaults block shortening retention, stopping protection with delete-data, and any operation that would remove recovery points; the locked state is the technically enforced form. For blob-stored recovery points, version-level immutability policies on the storage account provide the enforcement layer. The gap: immutability is a per-vault setting that must be turned on and then locked, and it is not on by default; a vault left unlocked offers no enforcement. Also, immutability protects backup data only, not the compute resource itself, and Azure Backup does not cover every Azure Compute workload (for example, it does not back up the OS/data disks of every VM configuration without an agent or extension). So the mechanism exists and is documented, but satisfying the control depends on configuration choices the customer makes per vault.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault concept"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-immutable-vaults",
+          "rel": "reference",
+          "title": "Immutable vaults for Azure Backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "4ad3fe7f-05d1-4095-b9fc-0ba28167652e",
+      "status": "partial",
+      "statement": "Azure Compute (VMs, VM Scale Sets, disks, and the platform fabric) emits control-plane activity to the Azure Activity Log and, once a diagnostic setting is configured, to a Log Analytics workspace, Storage account, or Event Hubs. Guest OS and application logs require the Azure Monitor Agent with a data collection rule, and Defender for Servers adds Defender for Cloud's agent-based signals. Microsoft Sentinel can ingest all of these and apply analytics and retention. Protection against modification or deletion is only partly native: workspace data can be made immutable via a locked retention policy, and resource locks or Azure Policy deny effects can block deletion of the workspace and diagnostic settings, but a customer with sufficient RBAC can still alter configuration unless you also restrict roles and use deny assignments. Retention beyond the workspace default depends on the retention and archive settings you choose. Central collection, immutability and retention are therefore achievable but are assembled from several services and customer configuration, not delivered by Compute alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/agents/data-collection-rule-overview",
+          "rel": "reference",
+          "title": "Data collection rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-retention-archive",
+          "rel": "reference",
+          "title": "Log retention and archive"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/manage-lock",
+          "rel": "reference",
+          "title": "Lock a Log Analytics workspace (immutability)"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "f0537452-3f4a-417d-9163-02ef254e0f3e",
+      "status": "partial",
+      "statement": "Azure Compute (VMs, VM Scale Sets, disks, and the host fabric) exposes several detection sources, but none of them analyse anything on their own. Microsoft Defender for Servers (Defender for Cloud) supplies agent-based and agentless detection of suspicious processes, fileless attacks, crypto-mining, anomalous logins and post-breach behaviour on VMs, and Defender for Resource Manager flags suspicious control-plane operations. Microsoft Sentinel provides the analytics, correlation and incident workflow, but only once you connect those sources and author or enable rules. Entra ID Protection contributes risk detections for the identities used to reach compute resources, and Activity Log alert rules give you static, condition-based notification of control-plane events such as VM deletion, extension installation or NSG changes. The gap is that timely analysis is a customer-built pipeline: Sentinel rules, triage rota and response runbooks are yours to design and operate, and coverage of guest OS and application behaviour depends on agents being deployed and data connectors configured.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
+          "rel": "reference",
+          "title": "Activity log alerts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-servers-overview",
+          "rel": "reference",
+          "title": "Defender for Servers overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
+          "rel": "reference",
+          "title": "Microsoft Sentinel overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "5537592a-5167-4652-9b88-a2b4a2062eb9",
+      "status": "partial",
+      "statement": "Azure Compute does not establish baselines for you. What it offers is the raw material and some pre-built behavioural models. Defender for Servers learns normal process, network and login behaviour per machine and raises alerts on deviation, and adaptive application controls can learn and then enforce an allow-list of executables. Defender for Cloud's regulatory and security baselines assess VM configuration against a known-good state, which is a configuration baseline rather than a behavioural one. For identity and credential access, Entra ID Protection builds risk baselines from sign-in behaviour, and Sentinel can hold long-term log data for you to derive your own thresholds. Remote access patterns (RDP/SSH source addresses, times, accounts) are visible only if you collect guest logs or flow logs. The gap is that maintaining baselines over time, including change control and periodic review, is a customer process; nothing in the platform maintains a documented baseline of privileged or remote access activity for you.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/adaptive-application-controls",
+          "rel": "reference",
+          "title": "Adaptive application controls"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "rel": "reference",
+          "title": "Entra ID Protection risk detections"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "21b43dd2-ae22-4523-9fdb-36792cfe239b",
+      "status": "partial",
+      "statement": "Microsoft publishes threat intelligence that feeds Defender for Cloud and Sentinel, and Sentinel ships a content hub with analytics rule templates, including ones mapped to MITRE ATT&CK techniques, plus threat intelligence connectors (TAXII, Microsoft Defender Threat Intelligence) that you can use to enrich detections. Defender for Cloud continuously updates its detection logic server-side, so VM detections improve without action from you. However, the platform does not evaluate your detection effectiveness for you: measuring whether rules fire, tuning false positives, running purple-team or adversary-simulation exercises against your compute estate, and incorporating sector-specific intelligence are customer activities. Microsoft's intelligence is global and generic rather than tailored to an Australian organisation's sector, so sector-specific feeds and rule tuning must be sourced and maintained by you. Nothing in Azure Compute reports on the effectiveness of your own detection coverage.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-threat-intelligence-tip",
+          "rel": "reference",
+          "title": "Connect threat intelligence to Sentinel"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/sentinel-solutions-catalog",
+          "rel": "reference",
+          "title": "Sentinel solutions and content hub"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "7e16b419-0f0e-4be2-815d-3d546d34e63e",
+      "status": "partial",
+      "statement": "Azure Compute covers the at-rest half well: managed disks, temporary disks and disk snapshots are encrypted by default with platform-managed keys, and customer-managed keys in Azure Key Vault or Managed HSM can be layered on for disks, snapshots and disk encryption sets, with double encryption available for OS and data disks. Encryption in transit is supported but not enforced by the compute service itself: the platform offers TLS on load balancers, application gateways and storage endpoints, and guest-level options such as BitLocker with Network Unlock and SMB encryption, but whether ASD-approved algorithms are actually in use depends on configuration the customer controls. The service does not itself attest that the chosen algorithms meet ASD approval; that assessment sits with the customer's cryptographic configuration and any ASD evaluation of the underlying modules.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/disk-encryption",
+          "rel": "reference",
+          "title": "Customer-managed keys for managed disks"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/disk-encryption-overview",
+          "rel": "reference",
+          "title": "Azure managed disk encryption overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "534bc794-2064-4782-9d74-287f357c4888",
+      "status": "partial",
+      "statement": "Azure Compute (virtual machines, VM scale sets, and the platform fabric around them) gives you the building blocks to control and inspect traffic crossing a security-domain boundary, but the boundary itself is something you define and enforce. Network security groups filter flows by address, port and protocol at the subnet and NIC level; Azure Firewall, with FQDN and application rules plus TLS inspection, can inspect egress to the internet and to peered or hub networks; private endpoints keep PaaS traffic on the Microsoft backbone and off the public internet; and Azure Policy plus deny-by-default NSG rules can enforce that no workload is deployed without a filtering path. What the platform does not do is decide which domains exist, which flows are permitted, or verify that inspection is actually happening on every path. That requires a hub-and-spoke or virtual WAN design, forced tunnelling of egress through the firewall, and ongoing verification. Treat this as partial: the mechanisms exist and are documented, but the control is only met by customer design and configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tutorial-firewall-deploy-portal",
+          "rel": "reference",
+          "title": "Deploy and configure Azure Firewall"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Azure network security groups overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview",
+          "rel": "reference",
+          "title": "Azure Private Link and private endpoints"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "ee5748a8-d402-4237-87ec-ff5894e597b3",
+      "status": "partial",
+      "statement": "Azure Backup provides scheduled, policy-driven backup for Azure VMs (whole-VM, disk-level, and application-consistent via the VSS writer for Windows and pre/post scripts for Linux), plus Azure Site Recovery for replication. Restore validation is supported through test failover in Site Recovery, restore-to-alternate-location, file-level recovery, and the ability to run restores into an isolated virtual network. Azure Backup reports backup and restore job status, and Backup Center gives cross-vault visibility. The gap: Azure does not automatically prove restorability. There is no native scheduled restore-test that verifies a recovered VM boots and serves its workload; that validation is a customer process built on the restore and test-failover primitives. Backup coverage also depends on each VM being associated with a policy, and VMs without the backup extension are unprotected. So the service supplies the backup and restore mechanics and the evidence trail, but the 'proven' element requires customer-run validation.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction",
+          "rel": "reference",
+          "title": "Azure VM backup overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-center-overview",
+          "rel": "reference",
+          "title": "Backup Center overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-test-failover-to-azure",
+          "rel": "reference",
+          "title": "Test failover in Azure Site Recovery"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "4faf43ad-12a0-4e52-8515-9adb6ed1d173",
+      "status": "partial",
+      "statement": "Azure RBAC is the authorisation layer for Azure Compute resources. Built-in roles (Virtual Machine Contributor, Virtual Machine Operator, Reader, and the narrower Disk/Compute Gallery roles) can be assigned at management group, subscription, resource group or individual resource scope, and custom role definitions can be authored with explicit Actions, NotActions, DataActions and AssignableScopes to trim permissions further. Azure Policy can deny or audit role assignments that fall outside an approved set. What the platform cannot do is decide what a person's duties require: the least-privilege outcome depends on the customer defining role sets, scoping assignments to the narrowest workable scope, and periodically reviewing them with access reviews. Azure RBAC also does not govern in-guest operating system permissions, so the systems-and-OS portion of the requirement needs separate controls inside the VM.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/compute",
+          "rel": "reference",
+          "title": "Azure built-in roles for compute"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "rel": "reference",
+          "title": "Azure RBAC overview"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "72e335ce-4a03-44c3-bf5f-b89dfbbf17f4",
+      "status": "partial",
+      "statement": "Azure Compute (VMs, VM Scale Sets, App Service, AKS, Container Apps, Functions) gives the building blocks for zoning but does not itself define zones or enforce a deny-by-default posture. Segmentation is achieved by placing workloads in separate virtual networks and subnets, then applying network security groups with default-deny inbound rules and explicit allow rules scoped to source, destination and port; application security groups let rules follow workload roles rather than IP ranges. Azure Firewall, with policy-based rules and threat intelligence filtering, provides controlled and logged egress and inter-zone traffic, and VNet peering or hub-and-spoke topologies keep paths explicit. Private endpoints and Private Link remove public exposure of PaaS front ends, and disabling public network access on those services closes the internet path entirely. Monitoring of permitted flows requires NSG flow logs to a storage account plus Traffic Analytics or Azure Monitor, and Firewall logs. The gap: zone design, rule authoring, log retention and review are customer responsibilities; the platform supplies no automatic business-criticality classification or continuous compliance assurance.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/network-watcher-nsg-flow-logging-overview",
+          "rel": "reference",
+          "title": "NSG flow logs overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
+          "rel": "reference",
+          "title": "Azure Private Endpoint overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Azure network security groups overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Compute (VMs, VM Scale Sets, App Service, AKS, Container Apps, Functions) is assessed against several Australian regimes. Key ones: ACSC ISM (host hardening, patching, E8 patching/application control, event logging, data-at-rest encryption, admin privilege restriction, backup); Privacy Act 1988 APP 11 (security of personal information held on VM disks/snapshots); APRA CPS 234 (information asset controls, patch SLAs, incident notification) for financial entities; ASD Essential Eight Maturity Model (patching, application control, admin privileges, MFA on management planes); and PSPF/ISM for government. Azure supports most via Update Manager, Defender for Cloud, Azure Policy, disk encryption, Just-in-Time access and Azure Backup, but the organisation must configure and evidence them — the service alone does not satisfy any control.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/benchmarks/",
+          "rel": "reference",
+          "title": "Microsoft Azure Security Benchmark"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/samples/australian-ism-protected",
+          "rel": "reference",
+          "title": "Azure Policy regulatory built-in initiative for ACSC ISM"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/update-manager/overview",
+          "rel": "reference",
+          "title": "Azure Update Manager"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
+          "rel": "reference",
+          "title": "Defender for Cloud JIT VM access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/disk-encryption-overview",
+          "rel": "reference",
+          "title": "Azure disk encryption overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-overview",
+          "rel": "reference",
+          "title": "Azure Backup overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/platform-logs-overview",
+          "rel": "reference",
+          "title": "Azure platform and activity logs"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Compute is the umbrella for Microsoft's IaaS and serverless compute: Virtual Machines, VM Scale Sets, Azure Kubernetes Service, App Service, Container Apps/Instances, Azure Functions, Batch, and dedicated hosts. Key features include availability zones and sets, managed disks with encryption, trusted launch and confidential VMs, autoscaling, hybrid management via Arc, and image/update management. It is typically paired with Virtual Network, NSGs, Azure Firewall, Bastion, Key Vault, Entra ID, Defender for Cloud, Monitor, Backup and Policy. Hardening relies on network segmentation and just-in-time access, identity-based sign-in with MFA and PIM, disk and in-guest encryption, patching, endpoint protection, and guest baselining; the ISM's system-hardening, patching, event-logging and application-control obligations remain largely customer responsibilities inside the guest, and Microsoft does not evidence them for you.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/overview",
+          "rel": "reference",
+          "title": "Azure Virtual Machines overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/security-policy",
+          "rel": "reference",
+          "title": "Azure virtual machines security baseline / regulatory compliance"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/shared-responsibility",
+          "rel": "reference",
+          "title": "Shared responsibility model"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/just-in-time-access-overview",
+          "rel": "reference",
+          "title": "Defender for Cloud just-in-time VM access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/trusted-launch",
+          "rel": "reference",
+          "title": "Trusted launch for Azure VMs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-network-segmentation",
+          "rel": "reference",
+          "title": "Network segmentation and isolation"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Compute is covered by service-level agreements for Virtual Machines, VM Scale Sets, and Availability Zones/Sets, which commit to a monthly uptime percentage for connectivity of deployed VMs. These SLAs are availability commitments only: they do not specify recovery time or recovery point objectives, and they do not constitute a disaster recovery guarantee. RTO and RPO are properties you design through zone-redundant or multi-region architectures, paired with Azure Backup, Site Recovery, and geo-redundant storage. Microsoft's commitments are financial service credits, not operational recovery obligations, so ISM availability and DR controls must be evidenced by your own architecture and tested recovery plans.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://azure.microsoft.com/support/legal/sla/virtual-machines/",
+          "rel": "reference",
+          "title": "SLA for Virtual Machines"
+        },
+        {
+          "href": "https://learn.microsoft.com/azure/reliability/overview-reliability-guidance",
+          "rel": "reference",
+          "title": "Azure reliability guidance"
+        },
+        {
+          "href": "https://learn.microsoft.com/azure/backup/backup-architecture",
+          "rel": "reference",
+          "title": "Azure Backup architecture"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Azure Compute cost controls fall into four groups. Stopping (deallocating) VMs releases compute billing but keeps disks and public IPs chargeable; a plain OS shutdown does not stop billing, so deallocation must be enforced. Scaling uses VM Scale Sets autoscale rules, scheduled start/stop, and App Service autoscale. Commitment options (reserved instances, savings plans, spot VMs) cut rates but spot can be evicted and suits only interruptible workloads. Governance uses budgets, cost alerts, Azure Policy, tags and Azure Advisor. Security implications: deallocation removes the running attack surface but leaves disks, NICs and IPs exposed; automation identities and runbooks need least privilege; aggressive scale-in can drop logging agents and break session continuity; spot eviction can interrupt audit pipelines. None of this proves a live deployment meets an ISM control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing",
+          "rel": "reference",
+          "title": "VM states and billing"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-overview",
+          "rel": "reference",
+          "title": "Autoscale overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "rel": "reference",
+          "title": "Create and manage budgets"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms",
+          "rel": "reference",
+          "title": "Azure Spot Virtual Machines"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/governance/policy/overview",
+          "rel": "reference",
+          "title": "Azure Policy overview"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Compute performance tuning spans VM sizing and families (compute-, memory-, storage-optimised, GPU/HPC), accelerated networking, premium/ultra managed disks with host caching and disk striping, proximity placement groups, availability zones, VMSS autoscale, and boot/diagnostic storage choices. Each has security implications: accelerated networking and public IPs widen exposure, ultra disks and host caching affect data-at-rest handling, autoscale and placement groups change patching and logging coverage, and serial console/boot diagnostics can leak data. None of these options by themselves satisfy ISM controls; they must be paired with policy, monitoring and hardening.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes",
+          "rel": "reference",
+          "title": "Azure VM sizes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/accelerated-networking-overview",
+          "rel": "reference",
+          "title": "Accelerated networking"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types",
+          "rel": "reference",
+          "title": "Azure managed disk types"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/overview",
+          "rel": "reference",
+          "title": "Virtual Machine Scale Sets"
+        }
+      ]
+    }
+  }
+}

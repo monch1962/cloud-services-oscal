@@ -1,0 +1,1232 @@
+{
+  "service": {
+    "slug": "servicebus",
+    "title": "Azure Service Bus",
+    "uuid": "99418c23-ee47-4586-b247-01e824121c92"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T23:13:06Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "18f05a57-6bd1-4352-8cf3-a2ff71238c12",
+      "status": "not-supported",
+      "statement": "Service Bus is not a gateway and does not terminate or decrypt TLS on behalf of clients. It presents its own TLS endpoint (AMQP over TLS 1.2 or later, or HTTPS) and encrypts in transit, but the broker never exposes plaintext to a customer-controlled inspection point, and there is no setting to make it do so. Azure Firewall TLS inspection applies to traffic the firewall routes, and Service Bus traffic to a private endpoint is not routed through a firewall unless the customer deliberately inserts one; even then the firewall would see a TLS session to the Service Bus hostname, and decrypting it would break the certificate chain unless the client trusts the firewall's issuing CA. The practical pattern is to inspect at the application or an egress proxy before the message is sent, not at the broker. No native Service Bus capability satisfies this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection-configuration",
+          "rel": "reference",
+          "title": "Azure Firewall TLS inspection"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-amqp-overview",
+          "rel": "reference",
+          "title": "Service Bus AMQP and TLS transport"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "2c2760d5-3077-4264-8361-b45147ade7de",
+      "status": "partial",
+      "statement": "Azure Service Bus is a managed messaging service: Microsoft operates the underlying storage and media, so the organisation cannot run its own sanitisation procedures over the disks holding message data. What the service does expose is a set of deletion and erasure mechanisms the organisation can build procedures around. Soft delete retains deleted queues, topics and subscriptions for a configurable window (minimum 7 days) so accidental or premature deletion can be reversed; purge protection blocks permanent removal of entities until that window expires, preventing a rushed or malicious hard delete. Customer-managed keys in Key Vault or Managed HSM allow cryptographic erasure: disabling or deleting the key renders retained message data unreadable. Namespace and entity deletion events, plus Key Vault key operations, can be routed to a Log Analytics workspace via diagnostic settings for a record of destruction. These support documented procedures but do not themselves constitute a sanitisation process, and Microsoft's own media sanitisation is attested through compliance offerings rather than visible to the customer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-dead-letter-queues",
+          "rel": "reference",
+          "title": "Service Bus dead-letter queues"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-diagnostic-logs",
+          "rel": "reference",
+          "title": "Azure Service Bus diagnostic logs"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "1111c420-6961-4312-b53c-ef92cdb70755",
+      "status": "partial",
+      "statement": "Service Bus has no environment concept of its own: a namespace is the isolation boundary, and segregation of dev/test/staging/prod is achieved entirely through the Azure constructs you place around it. Separate subscriptions give the strongest boundary, with distinct billing, policy, RBAC and quota scope; management groups only group subscriptions for policy and access, so they add governance rather than data separation; resource groups separate lifecycle and RBAC but share the subscription's limits and any subscription-scoped role assignments. Virtual network integration (private endpoints, service endpoints, network rules) restricts which networks can reach a namespace, but a namespace with public access enabled is reachable from anywhere, and VNet rules do not stop a principal with data-plane RBAC from crossing environments. Managed identities scope credentials per environment but do not partition messages. Nothing in the service prevents a production namespace being created in a development subscription, so the segregation depends on your landing-zone design, policy and deployment pipeline controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-and-service-bus-queues-compared",
+          "rel": "reference",
+          "title": "Service Bus namespace overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "1cb72c90-795e-4f3d-b143-30f95ca2e002",
+      "status": "partial",
+      "statement": "Service Bus has no per-user access model to suspend. Access is granted through Microsoft Entra ID role assignments (Azure Service Bus Data Owner/Sender/Receiver, and the management-plane Contributor/Owner roles) or through shared access signatures and keys. Removing a person's legitimate access is done by deleting their Entra role assignment, which takes effect on the next token acquisition; existing SAS-authorized connections and already-issued Entra tokens are not cut off by the role removal alone. Shared access keys and SAS tokens are not tied to a person, so they cannot be suspended per user — they must be rotated or revoked wholesale, which affects every client using them. Disabling public network access or using private endpoints and network rules can cut off a whole network path quickly and is reversible, but it is a blunt instrument that does not distinguish users. The same-day requirement therefore depends on the customer's joiner/mover/leaver process and on combining role removal with key rotation and network restriction.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference",
+          "title": "Service Bus authentication and authorization"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Service Bus IP filtering and network rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference",
+          "title": "Service Bus shared access signatures"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "9fc25cf3-81c7-4b90-9c93-3efa96a40292",
+      "status": "partial",
+      "statement": "Azure Service Bus has no accounts of its own; access is through Microsoft Entra ID identities, so the separation of privileged duties is achieved by giving each administrator a distinct Entra ID account and assigning it only the Service Bus data-plane roles it needs. The provider defines Azure Service Bus Data Owner, Data Sender and Data Receiver, which grant only messaging operations on a namespace, plus the generic Owner, Contributor and Reader roles, which act on the management plane and can include shared access key management. Nothing in Service Bus enforces that a privileged identity is used solely for privileged work; that depends on the customer's identity governance, conditional access and privileged identity management configuration. Assigning Owner or Contributor at subscription scope also confers control over every other resource in the subscription, which is broader than any Service Bus duty requires.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Azure Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-active-directory",
+          "rel": "reference",
+          "title": "Authenticate with Microsoft Entra ID to access Service Bus entities"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "14218077-e527-426a-b252-998a3e0aa56a",
+      "status": "not-supported",
+      "statement": "Service Bus is a managed messaging service and does not provide, host or integrate a network intrusion detection or prevention system. There is no inspection of message payloads or protocol traffic for signatures, and no alerting on traffic that breaches a firewall ruleset. The network controls Service Bus does offer — private endpoints, service endpoints, IP firewall rules and the network ruleset — are allow/deny filters only; they log connection accept/reject events through diagnostic settings but perform no content inspection and generate no intrusion alerts. To meet this control an organisation must deploy a separate NIDS/NIPS (for example a network virtual appliance or Azure Firewall Premium with IDPS) in the traffic path, which for Service Bus is only possible for traffic that traverses the customer's own network, such as via private endpoint from a peered VNet. Traffic to the public endpoint cannot be placed behind a customer-controlled inspection point.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Private endpoints for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Service Bus IP firewall rules"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "f397745a-43ce-45c6-9552-c37a9a1dfda3",
+      "status": "partial",
+      "statement": "Service Bus namespaces accept a configurable minimum TLS version, and the documented options include TLS 1.2 as the minimum; the service does not document a TLS 1.3 minimum setting. Setting the minimum to the highest value the platform offers is the closest the service comes to the control, but if the ISM's current position is that only TLS 1.3 is acceptable, Service Bus cannot satisfy it today. The setting is per namespace and must be applied and monitored by the customer; the service does not enforce it by default on existing namespaces created before the option existed.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/transport-layer-security-configure-minimum-version",
+          "rel": "reference",
+          "title": "Enforce a minimum TLS version for Service Bus"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "5adac639-665d-4336-8524-cc58d99edd9b",
+      "status": "not-applicable",
+      "statement": "This control concerns privileged user accounts and their ability to reach the internet, email and web services. Service Bus is a messaging back end with no user-facing internet, email or web browsing capability, and it holds no privileged interactive user accounts of its own; access is by Entra ID identities or SAS keys used by applications. There is therefore no subject matter in Service Bus for this control to act on. The restriction on privileged accounts is enforced in the identity and endpoint layers instead: Entra ID Conditional Access policies that block or limit internet and web access for privileged identities, and egress filtering on the networks from which administrators work. Those measures sit outside Service Bus and are not provided by it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference",
+          "title": "Service Bus authentication and authorization"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "30d985cf-a30c-46bf-a3e2-f168d85ca028",
+      "status": "partial",
+      "statement": "Service Bus is a managed messaging service, not a server application with local accounts, so the closest fit is the provider's data-plane roles: Azure Service Bus Data Owner, Data Sender and Data Receiver can be scoped to an individual namespace or queue or topic, letting a distinct Entra ID identity be dedicated to administering one messaging application. The management-plane roles (Owner, Contributor, Reader) are not application-specific and, at subscription scope, apply to all namespaces and unrelated resources. Service Bus does not itself create or enforce per-application accounts; uniqueness and dedication must be established in Entra ID and through narrowly scoped role assignments. Shared access policies with SAS keys are an alternative but are not tied to individual user identities, so they work against the intent of unique per-application privileged accounts.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-active-directory",
+          "rel": "reference",
+          "title": "Authenticate with Microsoft Entra ID to access Service Bus entities"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference",
+          "title": "Service Bus shared access signatures"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "3cd3280f-5afe-45f3-85a7-3c493852258a",
+      "status": "not-supported",
+      "statement": "Service Bus does not expose any setting for TLS cipher suites. Cipher negotiation is handled by the Azure front-end infrastructure and is not configurable per namespace, so a customer cannot require AES-GCM for connections to Service Bus. The platform generally prefers modern AEAD suites, but there is no documented per-service control, no way to pin a suite list, and no per-connection reporting that would let an assessor confirm AES-GCM was used. This is a genuine gap rather than something achievable with configuration; the only mitigation is to keep the minimum TLS version as high as the service allows and to rely on the platform's suite preferences, which is an assumption rather than a control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/transport-layer-security-configure-minimum-version",
+          "rel": "reference",
+          "title": "Service Bus TLS configuration"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "8350890d-2b3f-4685-b757-29f8a54cb102",
+      "status": "partial",
+      "statement": "Service Bus itself has no administrative plane separate from the data plane that could be segregated; administration is performed through the Azure control plane (portal, ARM APIs, CLI) and through Entra ID role assignments such as Azure Service Bus Data Owner. Segregation of that administrative path is achieved with other Azure services rather than by Service Bus: disabling public network access on the namespace and on any storage or Key Vault dependencies, restricting the Azure management plane with Entra ID Conditional Access and PIM, and reaching management hosts only through Azure Bastion from a dedicated management subnet. Azure Bastion provides browser or native-client RDP/SSH over TLS to jump hosts without exposing them to the internet, and NSGs on the AzureBastionSubnet and on management subnets restrict lateral movement. Service Bus contributes no native mechanism of its own for segregating administrative infrastructure, so the control depends on the surrounding platform configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "What is Azure Bastion?"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Service Bus"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "340170fb-b7ea-4ebb-bb75-05e9c5f36b91",
+      "status": "partial",
+      "statement": "Service Bus is a platform messaging service, not a workstation or server, so no host-based software firewall is installed on it. The equivalent restriction of inbound connections is provided at the service edge: the namespace firewall accepts connections only from approved virtual network subnets and IP address ranges, and with public network access disabled only private endpoint traffic is accepted. Outbound connections from the service are not filtered by a customer-controlled software firewall. For the workstations and servers that host your producers and consumers, the software firewall requirement is met by the operating system firewall (Windows Defender Firewall or the Linux host firewall) with an organisation-approved rule set, and by network security groups applied to the subnets those hosts sit in. Those are separate controls from Service Bus and must be configured and evidenced independently.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Azure Service Bus IP firewall rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview",
+          "rel": "reference",
+          "title": "Azure network security groups overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "6219872b-1947-445d-83e8-d2a4e191db13",
+      "status": "partial",
+      "statement": "Azure Service Bus is a managed messaging broker, not an internet-facing web tier, and Microsoft does not publish per-service DoS capacity figures, cost-of-attack estimates, or pre-agreed shutdown thresholds for it. What the platform does document: Service Bus namespaces are protected by the Azure infrastructure-level DDoS protection that Microsoft operates by default, and Azure DDoS Protection (Network Protection or IP Protection) can be enabled on the virtual network or public IPs that front private-endpoint or VNet-integrated access. Throttling is available natively through messaging units (scaling limits on Premium), per-namespace and per-entity quota limits, and request-unit throttling that returns server-busy errors rather than failing silently; API Management policies in front of a producer API can cap call rates before they reach the namespace. Availability alerting is customer-configured via Azure Monitor metrics and alerts, not provider-notified. The commercial, threshold and upstream-blocking discussions in this control are contractual and must be settled with Microsoft account teams and recorded in the organisation's own DoS plan; the service cannot evidence them.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Service Bus private endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-throttling",
+          "rel": "reference",
+          "title": "Service Bus throttling"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "653d37e1-57cb-42aa-8965-ac8b12098a29",
+      "status": "partial",
+      "statement": "Service Bus supports segregation of critical messaging from more exposed workloads through separate namespaces per trust or criticality tier, each with its own identity, network rules and throughput allocation, so a flood against a public-facing producer namespace does not consume the capacity of a critical one. Network isolation is achievable by disabling public network access and using private endpoints, or by restricting to selected virtual networks and IP ranges, which keeps the broker off the internet attack surface entirely. Premium namespaces give dedicated processing and messaging-unit isolation rather than shared capacity. The service does not itself enforce a segregation model: namespace boundaries, network rules and the placement of producers and consumers are design decisions the customer must make and maintain, and shared subscriptions or a single namespace for all workloads would defeat the control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-outages-disasters",
+          "rel": "reference",
+          "title": "Service Bus availability and isolation considerations"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-premium-messaging",
+          "rel": "reference",
+          "title": "Service Bus Premium tier"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "1b62240e-e871-41ad-b552-99bfc1e4456e",
+      "status": "partial",
+      "statement": "Privileged access to a Service Bus namespace is expressed through management-plane roles such as Service Bus Contributor, which can create and delete entities and alter namespace configuration, and through data-plane roles such as Data Owner, which can manage entity state and subscriptions. These can be assigned at narrow scopes and combined with deny assignments and custom role definitions to remove actions that are not needed. Privileged Identity Management can make these assignments eligible rather than permanent, requiring activation with justification, approval, MFA and a bounded duration, and can require approval for the highest-impact roles. The gap is that the service itself does not enforce separation of duties or prevent a Contributor from also granting data access; that depends on the customer's role design, PIM configuration and the discipline of not leaving standing Owner or Contributor assignments at subscription scope. Nothing in Service Bus limits what a privileged principal can do once activated.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#azure-service-bus",
+          "rel": "reference",
+          "title": "Azure built-in roles for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
+          "rel": "reference",
+          "title": "Azure deny assignments"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "1488ad4a-f020-4722-8737-9a2b7842bf1c",
+      "status": "partial",
+      "statement": "Privileged operations on Service Bus namespaces, queues, topics, subscriptions and authorization rules are recorded in the Azure Activity Log as control-plane events, and Entra ID sign-in and audit logs capture role assignments, PIM activations and emergency account use. These can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings, and Entra logs via tenant diagnostic settings, giving centralised collection. However, Service Bus does not emit data-plane operations (sending, receiving, peeking, settling messages) to the Activity Log, and SAS-based access is not attributed to an individual identity, so privileged data-plane activity is only visible if the customer enables data-plane logging or mandates Entra ID authorisation. Central logging is therefore achievable but depends on customer configuration of diagnostic settings and on disabling local/SAS authentication.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus",
+          "rel": "reference",
+          "title": "Monitor Azure Service Bus"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "19c40090-2120-4558-850e-7653d9f9c356",
+      "status": "partial",
+      "statement": "Service Bus supports the mechanics of a retention scheme but not a backup schedule. Namespace configuration can be captured on every change through ARM template export, Bicep in source control with deployment pipelines, or Azure Resource Graph queries, and those artefacts can be retained for as long as business criticality requires in an immutable store. Message retention is a separate matter: queues and subscriptions hold messages only for their message time-to-live, and there is no archive, so any message-level retention beyond TTL must be exported by the customer. Geo-disaster recovery gives a paired secondary namespace for regional failure but is not a retention mechanism. The service therefore lets you define and enforce configuration retention and gives you the hooks for message export, but the decision on what is backed up, how often and for how long rests entirely with the customer's business continuity assessment.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-expiration",
+          "rel": "reference",
+          "title": "Service Bus message expiration and TTL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr",
+          "rel": "reference",
+          "title": "Service Bus geo-disaster recovery"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "37ef6fe2-cf52-460b-892e-23df6874f104",
+      "status": "partial",
+      "statement": "Service Bus does not store data in a portable, exportable form by default: messages are transient and are removed once received and settled, and there is no native bulk export or backup facility for queue or topic contents. Portability therefore depends on customer-built patterns, such as forwarding messages to a durable store, using scheduled or peek-lock receivers to copy payloads, or exporting entity definitions (queues, topics, subscriptions, rules, filters) as ARM or Bicep templates for service migration and decommissioning. Customer-managed keys add a dependency on the organisation's own Key Vault, which must be preserved for as long as retained data exists. Microsoft's Product Terms and the Microsoft Data Protection Addendum cover data retention and deletion on exit, but they do not by themselves document a portable backup and migration capability, so the contractual position needs to be supplemented by the organisation's own documented export and migration design.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messages-payloads",
+          "rel": "reference",
+          "title": "Service Bus messages, payloads and serialization"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "414a12c6-0fae-4d4f-ab60-223199b081a4",
+      "status": "partial",
+      "statement": "Service Bus Premium supports dynamic scaling of throughput capacity through auto-inflate (autoscaling of messaging units between a minimum and maximum) and, for the newer Premium tier, scaling of processing units; Standard and Basic are throughput-metered and scale implicitly with load but expose no capacity controls. Auto-inflate reacts to resource utilisation thresholds rather than to a demand forecast, and it scales up only — it does not shrink automatically, so capacity planning still needs a manual review of the maximum. The provider's own capacity headroom and regional quota behaviour are documented but not something the customer can verify directly; what can be verified is the customer's configured maximum, the observed throttling metrics and the time taken to scale. Testing: run a load test that exceeds the current unit count, watch the ServerBusyError/throttled-requests metrics and the messaging-unit count in Azure Monitor, and confirm the namespace absorbs the spike within the agreed time; repeat at the configured maximum to establish the real ceiling.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-scaling",
+          "rel": "reference",
+          "title": "Service Bus auto-inflate"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas",
+          "rel": "reference",
+          "title": "Service Bus quotas and limits"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "76518ec7-d597-4cee-9c8d-f38402323f6b",
+      "status": "partial",
+      "statement": "Service Bus offers a Premium-tier option to spread a namespace's messaging store and metadata across availability zones within a region, so a zone failure does not take the namespace down and clients reconnect to the surviving replicas without operator action. This is a namespace-level setting chosen at creation, and it is only available on Premium (and on the newer Premium messaging units/geo-DR combinations), not on Standard or Basic. Cross-region continuity is a separate mechanism: geo-disaster recovery pairing (a metadata alias that can be failed over to a secondary namespace) or the newer geo-replication feature, which replicates entities asynchronously and allows a controlled promotion. Neither is an automatic zone transition, and geo-failover is customer-initiated, so the automatic-transition requirement is only partly met by the service itself. Testing: deploy the namespace zone-redundant, then use Azure Chaos Studio or a simulated zone outage in a non-production subscription to confirm senders and receivers recover, and run a planned geo-failover drill to measure alias cutover time and message loss.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication",
+          "rel": "reference",
+          "title": "Service Bus geo-replication"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-outages-disasters",
+          "rel": "reference",
+          "title": "Service Bus availability zones and geo-disaster recovery"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "fc50eec3-7859-4e8b-9877-959d3bb96994",
+      "status": "partial",
+      "statement": "Service Bus emits platform metrics to Azure Monitor without extra configuration — including incoming/outgoing/scheduled messages, active connections, throttled requests, server-sent errors, size and, on Premium, CPU and memory usage per namespace — and these can drive metric alerts, activity-log alerts and action groups. Diagnostic settings can additionally route resource logs and metrics to Log Analytics, Event Hubs or storage for retention and querying. What the service does not do is decide what 'capacity and availability' means for the workload: thresholds, alert routing, dashboards and on-call response are customer-built, and the metrics are near-real-time rather than continuous streaming. Testing: deliberately trip a threshold in a test namespace (for example by forcing throttling or stopping a receiver to grow queue depth), confirm the alert fires and the action group notifies, and periodically review alert coverage against the metrics list.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric",
+          "rel": "reference",
+          "title": "Azure Monitor metric alerts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-metrics-azure-monitor",
+          "rel": "reference",
+          "title": "Service Bus monitoring data reference"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "09af4d20-6dd2-4c16-aa34-daae37363c49",
+      "status": "partial",
+      "statement": "Diagnostic settings on a namespace can stream operational logs to a Log Analytics workspace, a storage account or an event hub. The relevant categories are operational and application logs, which record management operations and message-processing events such as send, receive, complete and dead-letter, with caller identity and entity names. Azure Activity Log covers control-plane changes to the namespace. These logs record that transfers occurred and by whom, but not the content or volume of what was transferred; message bodies are not logged. To record actual imports and exports you need application-side logging of payload metadata, or metrics such as incoming and outgoing message counts and sizes exported to the same workspace. Retention and immutability depend on the destination you choose, so a storage account with an immutable policy is needed for tamper-resistant retention. Partial: transfer events are logged natively, transfer content is not.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus",
+          "rel": "reference",
+          "title": "Monitor Azure Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-diagnostic-logs",
+          "rel": "reference",
+          "title": "Service Bus diagnostic logs"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "891c8bc5-17cf-4bb3-a1d9-fc52e6ee4764",
+      "status": "partial",
+      "statement": "For malicious activity, the fastest levers are: removing the Entra role assignment (stops new token issuance for that identity), rotating the shared access keys or revoking individual SAS policies on the namespace or entity (invalidates all SAS tokens derived from them, including ones with long expiry), and disabling public network access or tightening IP firewall and virtual network rules to cut off the attacker's path. Deleting a SAS policy or regenerating a key is immediate and reversible by reissuing a key, but it disrupts every legitimate client sharing that credential, so per-client SAS policies rather than the root namespace keys limit blast radius. Limits: there is no way to revoke an individual SAS token without rotating the key or deleting the policy it came from; there is no per-identity session revocation inside Service Bus; and Azure Policy deny assignments or policy effects are evaluated at resource create/update time, so they do not block data-plane message operations on an existing namespace. Detection itself must come from Microsoft Defender for Cloud or Entra ID Protection signals, not from Service Bus.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/network-security",
+          "rel": "reference",
+          "title": "Service Bus network security — disable public network access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Service Bus network rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference",
+          "title": "Service Bus SAS — regenerate keys and revoke policies"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "7865d617-7937-4a42-a101-add9690ab1d0",
+      "status": "partial",
+      "statement": "Service Bus itself has no break-glass account concept; emergency access is a property of the identity and control planes that front it. Entra ID emergency accounts (cloud-only, permanently assigned, excluded from conditional access) can be granted Azure RBAC roles such as Service Bus Data Owner or Owner at the namespace or resource group scope, and PIM can be configured so that emergency activation bypasses approval and MFA-dependent flows. Microsoft documents the emergency-access pattern and recommends testing it, but the documentation, the test schedule and the re-test on infrastructure change are customer processes. Service Bus contributes only the ability to scope and audit those roles; it cannot document or test emergency access itself. Note also that data-plane SAS keys and local authentication are a separate emergency path that must be disabled or separately governed, otherwise they bypass the identity-based break-glass design entirely.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-active-directory",
+          "rel": "reference",
+          "title": "Authenticate and authorize with Microsoft Entra ID for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "383141d4-31c5-45bf-a238-0bf1dd610dab",
+      "status": "partial",
+      "statement": "Just-in-time administration for Service Bus is delivered by Microsoft Entra Privileged Identity Management, not by the messaging service itself. An Azure RBAC role assignment on a namespace, resource group or subscription can be made eligible, so the principal must activate it for a limited window with justification, and optionally with approver sign-off, MFA and ticket reference. Activation and expiry are recorded in PIM and Entra audit logs. This covers management-plane and data-plane role assignments made through Entra ID. It does not cover access granted by SAS policies or shared access keys, which are standing credentials with no activation step; those must be avoided or disabled for JIT to be meaningful. It also does not cover the internal behaviour of a long-running application identity that holds a permanent role. The control is therefore met only for human administrative access, and only where the customer configures eligibility and removes standing assignments.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference",
+          "title": "Service Bus shared access signatures"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Privileged Identity Management"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
+          "rel": "reference",
+          "title": "Activate eligible Azure resource roles in PIM"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "dca2b93b-ce76-449a-9d4b-78e27eec24d5",
+      "status": "not-applicable",
+      "statement": "This control concerns privileged accounts being prevented from logging on to unprivileged operating environments. Azure Service Bus is a fully managed platform service: customers do not operate servers, virtual machines or operating systems for it, and there is no customer-accessible logon surface to an unprivileged environment. Access to Service Bus is via Entra ID tokens or SAS keys over HTTPS/AMQP, not an interactive operating system logon. The equivalent concern for this service is preventing privileged Entra ID identities from being used for routine data-plane access, which is handled through separate role assignments and conditional access rather than through operating environment restrictions.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Azure Service Bus"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "1ab3310c-3239-461f-a524-9171f33cf16f",
+      "status": "partial",
+      "statement": "Service Bus has no backup objects of its own, so the separation of backup administrators from other privileged users has to be built in the destination. Where exports go to Blob Storage, the immutable-storage and backup-operator roles can be scoped to a dedicated group, and Azure Backup supports resource guard with multi-user authorisation so that destructive vault operations need approval from a second party outside the day-to-day administrators. Azure RBAC and Privileged Identity Management can keep namespace Owner and Contributor rights away from the backup operator group. The limitation is that none of this is enforced by Service Bus: a namespace Contributor can still delete the namespace, and if the same person holds the storage or vault role they can act on the exports. The control is only met to the extent the customer's role design and resource guard configuration keep those duties apart.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
+          "rel": "reference",
+          "title": "Azure Backup resource guard overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-active-directory",
+          "rel": "reference",
+          "title": "Service Bus authentication with Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "a45723c9-4af9-4304-b90e-5a6e7f3e6454",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Service Bus customers never hold or dispose of the media on which messages are stored; Microsoft owns and retires that infrastructure under its own data destruction commitments, evidenced through audit reports rather than through any Service Bus feature. There is no Service Bus configuration that destroys media, and none is needed from the customer side. The customer-side equivalent is ensuring data is unrecoverable before an entity is finally removed, which is addressed through purge protection and customer-managed key revocation rather than media destruction. If the organisation's own endpoints or export media are in scope, that obligation sits with the organisation's endpoint and backup processes, not with this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Service Bus"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "c427f5c2-7332-4928-a96f-a2bdd280be26",
+      "status": "partial",
+      "statement": "Service Bus supports encryption in transit over TLS for AMQP, and the namespace can be configured to reject non-TLS connections. Network-level protection is available through private endpoints, which place the namespace on a private IP inside a virtual network, and through service endpoint and IP firewall rules that restrict which networks may reach it. Private endpoint traffic stays on the Microsoft backbone and does not traverse the public internet. The limitation is that the service does not itself guarantee the cryptographic strength of every path: the minimum TLS version is the only lever, cipher suites are not selectable, and the customer must separately verify that any client-side or on-premises segment of the path is also encrypted with approved algorithms.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Private endpoints for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Service Bus IP firewall rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-service-endpoints",
+          "rel": "reference",
+          "title": "Virtual network service endpoints for Service Bus"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "285081ac-4b56-4828-b6ef-9e1e99d77374",
+      "status": "implemented",
+      "statement": "For unprivileged users, Service Bus supports least-privilege data access through the Data Sender and Data Receiver roles, which grant only send or only receive operations on the entities in scope, and through custom roles that name individual dataActions against specific queues or topics. Assignments can be made at entity level so an application identity can send to one queue and nothing else. Managed identities are the recommended principal for workloads, avoiding embedded credentials that would grant broader access than intended. Disabling local SAS authentication on the namespace removes the shared-key path that would otherwise let a holder of the connection string act outside their role assignment. The service does not itself decide what is minimal; the customer must choose the role and scope, and review assignments as duties change.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate an application with Microsoft Entra ID to access Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/disable-local-authentication",
+          "rel": "reference",
+          "title": "Disable local authentication"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-active-directory",
+          "rel": "reference",
+          "title": "Service Bus data-plane role assignments"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "36db3ec3-fa41-4166-a958-70c9f0f9e111",
+      "status": "not-applicable",
+      "statement": "This control concerns a service provider reaching into an organisation's systems through remote management channels, approved source addresses and approved time windows. Azure Service Bus is a messaging broker consumed by your own applications over AMQP, JMS or HTTPS; it is not a remote administration path into your environment, and Microsoft does not use it to manage your systems. There is no provider-side remote management session, no source-address allowlist for administrative access and no time-window restriction to assess here. The nearest related capability, network rules and private endpoints on the namespace, governs which networks may reach the broker and is a network-exposure control rather than a provider access control. The control's subject matter does not exist for this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Private endpoints for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Service Bus IP filtering and network rules"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "4f893b04-b257-4f88-8885-447724d499d5",
+      "status": "partial",
+      "statement": "Microsoft's own access to Service Bus customer resources is not exposed to the customer as a per-access log. Customer Lockout (now part of the Customer Lockbox capability) lets an organisation require explicit approval before Microsoft support engineers obtain just-in-time access to customer data, and every such request and approval is recorded in the Activity Log and surfaced in the Customer Lockbox audit trail, which the customer can export to their own Log Analytics workspace or storage. That gives an independent, customer-held record of provider access requests. The gap is that Service Bus does not support Customer Lockbox for all data-access scenarios, and routine platform operations performed by Microsoft are not individually logged to the customer. Timely analysis of the exported records is a customer responsibility.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "0284de44-4635-44a4-a018-04359248b839",
+      "status": "partial",
+      "statement": "Azure Service Bus itself does not create application registrations, service principals or OAuth consents in your tenant. The data-plane and management-plane clients you build against it are ordinary Entra ID applications that you register and consent to yourself, so the inventory of consents to review is your own application estate plus any third-party apps granted Azure Service Bus scopes. What the platform does provide is the evidence trail: Entra ID sign-in and audit logs record consent grants and application credential changes, and Microsoft Entra ID Governance access reviews can be scheduled to recur on a six-monthly cadence over applications and their assignments. Service Bus contributes nothing beyond that; it cannot detect unused applications or judge whether a granted permission is excessive, and it does not revoke consents. The review process, the decision on excess, and the revocation action remain customer responsibilities, so the control is only partly supported by the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference",
+          "title": "Service Bus authentication and authorization"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
+          "rel": "reference",
+          "title": "Access reviews in Microsoft Entra ID Governance"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "rel": "reference",
+          "title": "Review and manage application permissions"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "5b12a426-2eb2-4d35-a3ed-d145e4959181",
+      "status": "partial",
+      "statement": "Service Bus supports several credential models that can be made unique per application and per environment. Microsoft Entra ID with managed identities gives each workload its own identity, with no secret in the application, and RBAC data-plane roles scoped to a namespace, queue or topic; separate identities per environment are straightforward. Shared access signatures can be scoped to a single entity with specific send/listen/manage rights, but SAS keys belong to the namespace or entity rather than to an application, so multiple applications sharing a namespace share the key unless you issue per-entity policies. The service does not enforce uniqueness: it will happily accept one SAS key or one identity used across all four environments, and root/named keys are long-lived unless rotated. Preventing cross-environment reuse therefore relies on your identity design, policy and key rotation process rather than on a service control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-managed-service-identity",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "9d689e9c-1ea4-426d-ab82-4b2e5fb7677c",
+      "status": "partial",
+      "statement": "Service Bus supports two credential models and the choice determines whether static secrets exist at all. Shared access signature policies are long-lived symmetric keys held on the namespace, queue, topic or entity; they are the static credential the control is concerned with, and they are revoked only by regenerating the key or deleting the policy, which invalidates every client using it. Microsoft Entra ID authentication with managed identities or workload identity federation removes the stored secret entirely, and the service documents this as the preferred approach. Service Bus also offers SAS token expiry and per-rule key rotation, but it does not expire or auto-revoke SAS keys on a schedule, does not report which keys are unused, and does not enforce a maximum key lifetime. Detecting stale credentials and performing the revocation is a customer process, so the service supports the control but does not satisfy it on its own.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference",
+          "title": "Service Bus authentication and authorization"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-managed-service-identity",
+          "rel": "reference",
+          "title": "Managed identities for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference",
+          "title": "Shared access signatures in Service Bus"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "b3ed3f4d-f8e2-4c51-9e28-aa596febe4e2",
+      "status": "partial",
+      "statement": "Service Bus itself holds no user sessions, refresh tokens or device state, so it cannot revoke them. What it does support is invalidation of the credentials it issues or accepts: regenerating the primary or secondary shared access key, or deleting a shared access policy, immediately invalidates every SAS token signed with it — this is the Service Bus equivalent of revoking an authentication artefact and is the correct response when a key is compromised. Entra ID-based access is revoked by removing the role assignment, and the underlying token and refresh-token revocation is performed by Microsoft Entra ID (revoke sign-in sessions, or continuous access evaluation), not by Service Bus. Limits: SAS tokens already issued remain valid until expiry unless the signing key is rotated, so short token lifetimes and per-client policies matter; rotating a key breaks all clients using it; and Service Bus has no visibility into device compliance or risk signals, so those triggers must be actioned in Entra ID and flow through to Service Bus only via role removal or CAE.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-sas",
+          "rel": "reference",
+          "title": "Service Bus SAS key regeneration and policy revocation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation",
+          "rel": "reference",
+          "title": "Continuous access evaluation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "d381138b-7396-4f9e-afe7-450c8236fb0f",
+      "status": "partial",
+      "statement": "Azure Service Bus has no native backup artefact of its own, so immutability has to be applied to whatever store you export to. The documented route is to export namespace metadata (queues, topics, subscriptions, rules, filters) as ARM/Bicep templates and message content via the SDK, then land those in Azure Blob Storage with version-level immutability policies or a legal hold, or in a Recovery Services vault with immutability enabled. Blob immutability policies can be locked so they cannot be shortened or removed, which gives the technically enforced, time-bounded protection the control asks for. The gap is that Service Bus itself provides no immutability mechanism and no managed backup target; the enforcement depends entirely on the customer choosing and configuring an immutable destination, and on the export pipeline actually running. Nothing in the namespace prevents an operator from deleting the export job or the storage account before the policy is locked.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-resource-manager-overview",
+          "rel": "reference",
+          "title": "Service Bus ARM/Bicep resource reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "41b365b0-1c27-4f1a-bda8-95ea78bbfd1b",
+      "status": "partial",
+      "statement": "Service Bus emits a rich set of platform logs through diagnostic settings: operational logs (namespace and entity management operations, including create/update/delete of queues, topics and subscriptions, and authorisation rule changes), runtime audit logs (data-plane access such as send, receive, peek and management of messages), and VNet/IP filter connection events. These can be routed to a Log Analytics workspace, a storage account, or an event hub, and from there into Microsoft Sentinel. Azure Activity Log captures control-plane changes to the namespace resource itself. Protection against alteration is achieved by choosing an immutable or write-once storage destination, or by restricting workspace access with RBAC and resource locks; Service Bus does not enforce immutability itself. Retention is a property of the chosen destination, not of Service Bus, and diagnostic settings must be explicitly configured per namespace — nothing is collected by default. Customer-built processes are needed to confirm completeness and to protect the sink.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus",
+          "rel": "reference",
+          "title": "Monitor Azure Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-diagnostic-logs",
+          "rel": "reference",
+          "title": "Service Bus diagnostic logs"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "957db9e9-894d-41c6-8957-134e0a84f245",
+      "status": "partial",
+      "statement": "Service Bus emits a rich set of platform logs and metrics that can feed anomaly analysis, but it performs no analysis itself. Diagnostic settings can stream operational logs (connection, authentication and authorisation events, entity and namespace management, runtime errors) and metrics to Log Analytics, Storage or Event Hubs. From there, Microsoft Sentinel analytics rules, Defender for Cloud alerts (including the Defender for Resource Manager and Defender for Cloud Apps layers that see control-plane and data-plane activity), and Azure Monitor activity log alert rules on namespace and entity configuration changes can detect and notify on unexpected events. Entra ID Protection contributes risk detections for the identities used to obtain tokens. The gap is that nothing is analysed unless the customer builds and tunes the rules, sets alert routing and staffs a triage process; Service Bus provides no built-in anomaly detection or reporting of its own.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/activity-log-alerts",
+          "rel": "reference",
+          "title": "Activity log alerts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus",
+          "rel": "reference",
+          "title": "Monitor Azure Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-diagnostic-logs",
+          "rel": "reference",
+          "title": "Service Bus diagnostic logs"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "7d61e439-311b-4654-a053-7e606226d7f3",
+      "status": "partial",
+      "statement": "Service Bus gives the raw material for identity and access baselining but no baseline of its own. Authentication and authorisation logs record which identity (Entra ID object, SAS key name, managed identity) accessed which namespace or entity and with what result, and Entra ID sign-in and audit logs cover token acquisition and role assignment changes. These can be retained in Log Analytics and used to build normal-usage profiles, for example expected callers per queue, typical send/receive volumes, usual source networks and times, and to alert on deviation. Entra ID Protection risk detections add identity-level baselining for the accounts that authenticate to the namespace. Remote access activity is not a Service Bus concept, so that portion of the control sits with the management plane and the customer's own access paths. The customer must define, store and maintain the baselines; the service does not learn or report normal patterns.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-diagnostic-logs",
+          "rel": "reference",
+          "title": "Service Bus diagnostic logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/concept-identity-protection-risks",
+          "rel": "reference",
+          "title": "Entra ID Protection risk detections"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "36245447-bcc8-4d51-8e42-9eaf379fcca1",
+      "status": "partial",
+      "statement": "Service Bus itself offers no detection-effectiveness evaluation and no threat intelligence ingestion. What the platform does provide is the telemetry and the integration points needed to run that cycle: diagnostic logs and metrics in Log Analytics, Event Hubs export for third-party SIEM or SOAR, and Sentinel's ability to apply threat intelligence indicators and scheduled or near-real-time analytics rules against Service Bus and Entra ID data. Microsoft also publishes Service Bus security baselines and Defender for Cloud recommendations that can be used as a periodic review checklist. Testing detection coverage, measuring false positive and false negative rates, incorporating sector threat intelligence and refining rules are customer activities; the service supplies no coverage reporting, no detection tuning guidance specific to messaging workloads, and no assurance that a given rule set remains effective as usage changes.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
+          "rel": "reference",
+          "title": "Import threat intelligence into Microsoft Sentinel"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/monitor-service-bus-reference",
+          "rel": "reference",
+          "title": "Service Bus monitoring data reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/security-baseline",
+          "rel": "reference",
+          "title": "Azure security baseline for Service Bus"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "86b88d0c-247c-4887-9dfb-7be65242484a",
+      "status": "partial",
+      "statement": "Service Bus encrypts data at rest by default with AES-256, and the platform offers a choice between Microsoft-managed keys and customer-managed keys held in Azure Key Vault or Managed HSM, with double encryption available in some tiers. In transit, the service supports TLS and AMQP over TLS, and the namespace can be restricted to accept only TLS traffic. The gap is that the service does not let you select the at-rest algorithm or key length, and it does not expose a way to prove the cipher suite used for a given connection; ASD-approved cryptography is therefore supported but not fully configurable or attestable from the service itself. Whether the chosen options meet the organisation's approved-algorithm list must be assessed against the ISM's evaluated products and cryptographic guidance, not assumed from the service defaults.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-and-service-bus-queues-compared",
+          "rel": "reference",
+          "title": "Service Bus overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-encrypt-at-rest-using-cmk",
+          "rel": "reference",
+          "title": "Encrypt Service Bus at rest with customer-managed keys"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "7a2cd1e9-3cb7-474d-a5f5-c8ea14f54f94",
+      "status": "partial",
+      "statement": "Service Bus can restrict which networks reach a namespace: the public endpoint can be disabled so only private endpoint connections from a chosen virtual network are accepted, and IP firewall rules or service tags can limit the remaining public surface. Namespace-level and per-entity authorisation (shared access policies, or Microsoft Entra ID with Azure RBAC roles such as Data Sender and Data Receiver) constrain who may move messages across the boundary, and managed identities with federated credentials remove stored keys. What the service does not do is inspect or verify the content of messages crossing domains. There is no payload filtering, schema validation or content inspection on the broker path; a message body is opaque bytes. Inspection must be supplied by the sender or receiver application, or by a network appliance in the path. Treat this as partial: network and identity boundaries are native, content verification is not.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference",
+          "title": "Service Bus authentication and authorization"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Service Bus IP firewall rules"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-private-endpoint-overview",
+          "rel": "reference",
+          "title": "Azure Service Bus private endpoints"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "e0fc5c86-9a02-4a1d-9025-f7ef57ba31d3",
+      "status": "partial",
+      "statement": "Service Bus does not offer a first-party backup and restore feature, and Azure Backup has no workload for Service Bus namespaces. What the platform does support is recovery of configuration through infrastructure as code: namespaces, queues, topics, subscriptions, rules, filters, SAS policies and network settings are all ARM/Bicep/Terraform resources, so a version-controlled template plus a redeploy is the documented way to rebuild a namespace. Message content is not covered by that and must be exported separately if it matters. Geo-disaster recovery pairing provides metadata replication to a secondary namespace but is not a backup and does not carry messages. Restoration validation is therefore a customer process: scheduled redeploys into a test namespace, comparison against the template, and recorded results. The service supplies the building blocks; it does not supply backup scheduling, retention or restore testing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr",
+          "rel": "reference",
+          "title": "Service Bus geo-disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-resource-manager-overview",
+          "rel": "reference",
+          "title": "Service Bus ARM/Bicep resource reference"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "c561dd5c-006a-41d6-a039-61748ed7a26b",
+      "status": "implemented",
+      "statement": "Azure Service Bus authorisation is built on Microsoft Entra ID identities and Azure RBAC, so access to the namespace, its queues, topics and subscriptions can be granted per principal rather than through shared keys. Built-in roles are already scoped to duties: Service Bus Data Owner, Data Sender and Data Receiver cover messaging operations, while Service Bus Contributor and the Reader role cover management-plane visibility. Assignments can be made at management group, subscription, resource group, namespace or individual entity scope, so a team can be given send-only rights to one queue. Custom role definitions can be authored with explicit dataActions such as send or receive on specific entity paths when the built-in roles are too broad. Local SAS key authentication can be disabled on the namespace so that key-based access cannot bypass role assignments. Whether the resulting assignments are genuinely minimal depends on the customer's role design and periodic access review, which the service does not perform on its own.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#azure-service-bus",
+          "rel": "reference",
+          "title": "Azure built-in roles for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/disable-local-authentication",
+          "rel": "reference",
+          "title": "Disable local (SAS key) authentication on a namespace"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-active-directory",
+          "rel": "reference",
+          "title": "Authenticate and authorize with Microsoft Entra ID for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-managed-service-identity",
+          "rel": "reference",
+          "title": "Managed identities for Service Bus"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "ff718f81-6c80-43a3-8ecf-23872a37d579",
+      "status": "partial",
+      "statement": "Service Bus supports zone-based segmentation of the messaging namespace. A namespace can be created with public network access disabled, so the only reachable path is through an Azure Private Endpoint placed in a chosen subnet of a virtual network; the private DNS zone privatelink.servicebus.windows.net resolves the namespace to that private address. Subnet-level network security groups and Azure Firewall then govern which zones may reach the endpoint on TCP 5671/443, and outbound rules govern where the namespace's own traffic may go. What the service does not do is define zones, decide trust levels or monitor the paths for you: the zone model, the NSG and firewall rule sets, and the logging and review of permitted flows are customer responsibilities. Note also that the Premium tier is required for private endpoints and for the IP and virtual network firewall rules that restrict which client addresses may connect.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Allow access to Azure Service Bus namespaces via private endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-ip-filtering",
+          "rel": "reference",
+          "title": "Configure IP firewall rules for Azure Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-virtual-network-rules",
+          "rel": "reference",
+          "title": "Allow access to Azure Service Bus namespace from specific virtual networks"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Service Bus is a managed messaging service, so the controls that bite are mostly about who can read or send messages, how message content is protected in transit and at rest, and how long data persists. In an Australian context the main sources are the ACSC ISM (cryptography, access control, event logging, data transfer, gateway/encryption for messaging), the Privacy Act 1988 / APPs and the Notifiable Data Breaches scheme where message payloads carry personal information, the Security of Critical Infrastructure Act 2018 where the service supports a critical infrastructure asset, and sector rules such as APRA CPS 234 and Privacy Act Part IIIA for credit reporting. Service Bus itself supports TLS in transit, encryption at rest with Microsoft-managed or customer-managed keys, Entra ID and SAS authorisation, private endpoints and network rules, and diagnostic logging to Azure Monitor. It does not itself enforce data residency beyond the region you deploy to, nor provide message-level field encryption or long-term immutable audit retention, so those remain your responsibility.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-security-overview",
+          "rel": "reference",
+          "title": "Service Bus security overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-and-service-bus-queues-compared-contrasted",
+          "rel": "reference",
+          "title": "Service Bus messaging overview"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/network-security",
+          "rel": "reference",
+          "title": "Service Bus network security"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Service Bus is a fully managed enterprise message broker for decoupling applications and services. It offers queues (point-to-point) and topics with subscriptions (publish/subscribe), plus sessions for ordered processing, transactions, dead-lettering, scheduled and deferred messages, duplicate detection, auto-forwarding, and message browsing/peek-lock. Tiers range from Basic and Standard to Premium, which provides dedicated, isolated compute and memory, larger messages, and virtual network integration. It is commonly paired with Azure Functions, Logic Apps, App Service, AKS, Event Grid, API Management, Key Vault, Application Insights and Azure Monitor. Security relies on Microsoft Entra ID with managed identities and Azure RBAC data-plane roles, SAS policies with least privilege and rotation, local auth disablement, private endpoints and network service tags or firewall rules, IP filtering, TLS in transit, encryption at rest with optional customer-managed keys, and geo-disaster recovery or Premium geo-replication. Note that Service Bus does not itself provide payload-level authorisation or content inspection; those must be designed into producers and consumers.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview",
+          "rel": "reference",
+          "title": "Azure Service Bus messaging overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-authentication-and-authorization",
+          "rel": "reference",
+          "title": "Service Bus authentication and authorization"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Private endpoints for Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-premium-messaging",
+          "rel": "reference",
+          "title": "Service Bus Premium tier"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-and-service-bus-queues-compared-contrasted",
+          "rel": "reference",
+          "title": "Queues compared"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Service Bus is covered by the Microsoft Service Level Agreement for Microsoft Online Services, which commits to a monthly availability percentage for the messaging namespace (Premium tier carries a higher commitment than Standard/Basic). That SLA is an availability guarantee with service credits — it is not a disaster recovery, RTO or RPO commitment. Microsoft does not publish RTO/RPO figures for Service Bus; recovery objectives are set by your own architecture. Service Bus supports geo-disaster recovery pairing (namespace failover, typically minutes, with a possible loss of messages not yet replicated) and Premium availability zones for in-region resilience. You must define and test RTO/RPO yourself; the SLA alone cannot evidence ISM availability or DR control satisfaction.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft SLA for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr",
+          "rel": "reference",
+          "title": "Azure Service Bus geo-disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-service-bus",
+          "rel": "reference",
+          "title": "Reliability in Azure Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-outages-disasters",
+          "rel": "reference",
+          "title": "Service Bus outages and disasters"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Service Bus cost control centres on tier choice and capacity, not on deallocating compute. Premium is billed per messaging unit (MU) per hour, so scaling MUs down or deleting the namespace removes cost; Standard and Basic are consumption-based with no idle compute to shut down, so only deleting entities or namespaces stops charges. Options: right-size or autoscale Premium MUs, use geo-DR only where needed (secondary billed), set entity quotas and TTLs, use message sessions/auto-delete-on-idle for entities, and apply Azure Policy, budgets and tags. Security implications: deleting namespaces destroys audit history and keys; scaling down reduces throughput and can drop messages on TTL expiry; disabling geo-DR removes failover resilience; removing private endpoints or firewall rules to save cost weakens network isolation. No live deployment is asserted.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-pricing-billing",
+          "rel": "reference",
+          "title": "Service Bus pricing and billing"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/automate-update-messaging-units",
+          "rel": "reference",
+          "title": "Automatically update messaging units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding",
+          "rel": "reference",
+          "title": "Auto-forwarding and entity chaining"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-dr",
+          "rel": "reference",
+          "title": "Geo-disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas",
+          "rel": "reference",
+          "title": "Service Bus quotas"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Private endpoint and network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+          "rel": "reference",
+          "title": "Azure budgets"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Service Bus throughput is tuned mainly through tier and messaging-unit choices, partitioning, batching, prefetch, and connection/session handling. Premium tier with messaging units (and auto-scaling) gives dedicated, predictable capacity; Standard supports partitioning for scale-out but not messaging units. Client-side options include batching sends, prefetch counts, AMQP connection reuse, concurrent receivers, and sessions for ordered high-volume processing. Security implications: Premium's isolated capacity and private endpoints reduce exposure; partitioning spreads data across entities, so per-entity encryption keys and RBAC scoping need review; larger prefetch and batching increase in-memory data and can weaken per-message audit granularity. These are documented capabilities, not evidence a deployment meets ISM controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-performance-improvements",
+          "rel": "reference",
+          "title": "Best practices for performance improvements using Service Bus"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-premium-messaging",
+          "rel": "reference",
+          "title": "Service Bus Premium and Standard messaging tiers"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-partitioning",
+          "rel": "reference",
+          "title": "Partitioned queues and topics"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-amqp-request-response",
+          "rel": "reference",
+          "title": "AMQP request-response operations"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/private-link-service",
+          "rel": "reference",
+          "title": "Allow access to Service Bus via private endpoints"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-auto-forwarding",
+          "rel": "reference",
+          "title": "Chaining entities with auto-forwarding"
+        }
+      ]
+    }
+  }
+}

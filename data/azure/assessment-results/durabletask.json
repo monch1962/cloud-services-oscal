@@ -1,0 +1,1162 @@
+{
+  "service": {
+    "slug": "durabletask",
+    "title": "Azure Durable Task",
+    "uuid": "83326554-9b35-4caf-a5e7-96427a7e20db"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T21:50:09Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "7e372e33-5794-4e67-9f94-645f7c422801",
+      "status": "partial",
+      "statement": "Durable Task has no gateway of its own and does not terminate or proxy TLS on the customer's behalf, so it cannot itself decrypt and inspect traffic. Where the scheduler is reached over a private endpoint, traffic is TLS-encrypted end to end and is not decrypted at any Durable Task component. Inspection must be imposed by the customer's network path: Azure Firewall Premium with TLS inspection enabled (policy in Premium tier, TLS inspection on, an intermediate CA certificate stored in Key Vault, and application rules for the scheduler FQDN) can decrypt and inspect flows from worker subnets to the scheduler endpoint, provided the workers trust the firewall's CA and the traffic is routed through the firewall via user-defined routes. The gap is that this is a customer-built path, not a Durable Task capability, and inspection is only possible for traffic that is actually routed through the firewall — traffic over a private endpoint within the same VNet bypasses it unless explicitly forced through a firewall subnet or NVA.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-scheduler/durable-task-scheduler-networking",
+          "rel": "reference",
+          "title": "Durable Task Scheduler networking"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium features including TLS inspection"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "6d8ba862-ec67-4ec2-80ce-c16598124b12",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane and orchestration layer: it does not own the storage media. Orchestration state, history and payloads live in a customer-supplied backend (Azure Storage, Azure SQL, MSSQL, Netherite/Event Hubs, MySQL), and the Durable Task Scheduler stores state in a Microsoft-managed store. Sanitisation of the underlying media is therefore performed by those backing services, not by Durable Task itself. What Durable Task does offer is a documented purge operation on orchestration instances, which removes instance state and history from the backend, and the ability to delete the task hub or scheduler outright. Neither is a media sanitisation procedure, and Durable Task generates no sanitisation records. A customer procedure must combine backend-level sanitisation (storage account deletion, SQL database deletion, key destruction) with Durable Task instance purging, and must be written and maintained by the customer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-instance-management",
+          "rel": "reference",
+          "title": "Manage orchestration instances (purge)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-overview",
+          "rel": "reference",
+          "title": "Durable Task overview"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "6b1f09c8-9a35-449a-9036-192647cb7af2",
+      "status": "partial",
+      "statement": "Azure Durable Task is a framework and runtime surface, not a self-contained environment boundary. It runs on Azure Functions, App Service, Container Apps or self-hosted compute, and its state lives in a storage account, a task hub name and, for the MSSQL backend, a database. Nothing in Durable Task itself creates or enforces a development/test/staging/production split. Segregation is achieved by the surrounding Azure constructs: separate subscriptions or management groups for the strongest boundary (separate policy, RBAC and quota scope), resource groups for lifecycle and access scoping, virtual networks with private endpoints for network isolation, and separate managed identities per environment. The limits are real: resource groups are an organisational and RBAC container only, not a security boundary, and a principal with rights at subscription scope can reach every resource group in it. Task hub names are a logical partition inside one storage account, so two environments sharing an account share the same data plane, keys and access path. Network isolation only helps if the storage and SQL endpoints are also restricted to those networks.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-storage-providers",
+          "rel": "reference",
+          "title": "Durable Functions storage providers"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-task-hubs",
+          "rel": "reference",
+          "title": "Task hubs in Durable Functions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-management-groups",
+          "rel": "reference",
+          "title": "Management groups in a landing zone"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "a3bfcc56-7eaa-4398-a942-9f2b3c8b1a42",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane/data-plane service (durable orchestrations, entities, task hubs) whose access is governed by Microsoft Entra ID identities and, for the scheduler/worker endpoints, by access keys and SAS tokens. Removing a user's legitimate access is done by removing their Entra role assignments (for example the Durable Task data owner/contributor roles) or by deleting or rotating the task hub access keys and SAS tokens, which can be done the same day. However, the service itself provides no per-user access review, expiry or lifecycle mechanism: nothing in Durable Task automatically suspends an identity when its business need ends. That outcome depends on the customer's Entra ID governance processes (access reviews, PIM, entitlement management) and on operational discipline around key rotation. Key rotation also affects every client using the key, not one user, so it is a blunt instrument for individual offboarding.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-azure-storage-provider",
+          "rel": "reference",
+          "title": "Durable Functions storage provider (task hubs and access keys)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/access-reviews-overview",
+          "rel": "reference",
+          "title": "Microsoft Entra access reviews"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "1ab079a2-3fec-40a0-8ddc-4392aebe1936",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane service (the Durable Task Scheduler resource, its task hubs and the scheduler's own data-plane endpoints) with no separate privileged account model of its own. Dedicated privileged accounts are an Entra ID and Azure RBAC concern: an organisation can create separate privileged identities and grant them Owner or Contributor on the Durable Task Scheduler resource, while ordinary users hold Reader or a narrower data-plane role. What the service itself contributes is that all administrative actions are recorded in the Azure Activity Log and can be routed to a Log Analytics workspace or storage account for review, so use of the dedicated account is auditable. The service does not enforce that a privileged identity is used only for privileged duties, and it cannot prevent a privileged account from also being used for unprivileged work elsewhere in the tenant. That separation must be enforced through Entra ID policy, PIM and Conditional Access, not by Durable Task.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "602d1f76-7541-4f84-ba4d-7216c03d2d57",
+      "status": "not-applicable",
+      "statement": "Azure Durable Task is an application orchestration service, not a network gateway or firewall. It does not provide, front or terminate a gateway boundary, and it has no firewall ruleset of its own for a network intrusion detection or prevention system to sit behind. Network-level inspection of traffic entering the organisation's perimeter is performed by separate Azure services such as Azure Firewall, network virtual appliances or Azure Network Security Groups with NSG flow logs, and by Microsoft Defender for Cloud's network protections. Any NIDS/NIPS requirement must be assessed against those perimeter components, not against Durable Task.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "a5620734-f765-4654-b6c2-39488bb2e822",
+      "status": "partial",
+      "statement": "The Durable Task Scheduler endpoints accept TLS 1.2 and above and Microsoft documents TLS 1.3 support for its front-end services, but the service does not expose a per-resource setting that forces clients to the newest TLS version only. Minimum TLS version enforcement is a property of the front door in front of the workload: Azure Storage accounts (minimumTlsVersion), Azure SQL, Service Bus and Application Gateway or Front Door all let you pin the minimum to TLS 1.2, and none of them currently let you require TLS 1.3 exclusively. The Durable Task client SDKs negotiate with the host, so the effective floor is whatever the backend and any ingress you place in front of it enforce. To meet a latest-version-only requirement you would need to constrain clients at the ingress layer and accept that TLS 1.3-only cannot be mandated today.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/transport-layer-security-configure-minimum-version",
+          "rel": "reference",
+          "title": "Enforce a minimum TLS version for a storage account"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "be416a77-6abc-45b4-bbcb-b2ce3e0fe60d",
+      "status": "partial",
+      "statement": "Durable Task does not authenticate or route privileged users, so it cannot itself stop a privileged account from reaching the internet. What it can do is remove the need for such accounts to traverse the internet to reach it: private endpoints and disabled public network access mean orchestration and management traffic to the scheduler and its storage stays on private addressing, and Azure Bastion provides browser-based RDP/SSH to management VMs without exposing them publicly. Enforcement of the no-internet rule for privileged identities rests on Azure Firewall or an egress proxy with default-deny rules, NSGs on the management subnet, and Entra ID conditional access restricting those accounts to compliant, private-network-connected devices. Those are separate Azure services; the Durable Task service contributes only the private-reachability half of the requirement.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "7d47f426-45d3-4960-a616-18490d174799",
+      "status": "partial",
+      "statement": "Durable Task does not define service-specific administrative roles of its own; administration is expressed through generic Azure RBAC roles (Owner, Contributor, Reader) plus data-plane roles on the scheduler resource, and through the scheduler's own access-control configuration for task hubs. Unique per-application privileged accounts can therefore be supported by creating a distinct Entra ID identity per Durable Task application or environment and assigning it Contributor scoped to that scheduler resource rather than at subscription scope. The service does not create, name or segregate those accounts for you, and it has no notion of an application-level administrator account. Where several applications share one scheduler resource, RBAC scope alone will not separate their administrators unless separate resources are deployed. The account-per-application discipline is a customer identity-governance process that Durable Task can accommodate but not enforce.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/scheduler/durable-task-scheduler-identity",
+          "rel": "reference",
+          "title": "Durable Task Scheduler identity and access"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "rel": "reference",
+          "title": "Azure RBAC overview"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "e64ead00-3814-4ca1-860d-326998ab4f15",
+      "status": "not-supported",
+      "statement": "Neither the Durable Task Scheduler nor the storage, SQL or Service Bus backends expose a cipher suite configuration. Cipher suite selection for TLS is made by the Azure front-end infrastructure and by the client operating system and .NET runtime, and Microsoft does not publish a per-service allow-list that a customer can edit to require AES-GCM. On the client side, .NET on modern Windows and Linux will prefer AES-GCM suites where the peer offers them, but that is a runtime default rather than a control you can assert or evidence from the Durable Task service. There is no mechanism in this service to guarantee that only AES-GCM cipher suites are negotiated, and no compensating setting within Durable Task closes that gap.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "fc2ae732-201f-4c39-9d7b-d2c8218b6aeb",
+      "status": "partial",
+      "statement": "Durable Task has no administrative plane of its own to segregate; administration happens through the Azure portal, CLI, ARM/Bicep, and the orchestration client APIs, all of which are Azure control-plane or data-plane calls. Segregation is delivered by Azure rather than by the service: private endpoints for the scheduler and storage so management traffic stays on the private network, public network access disabled, Azure Bastion or a jump host in a dedicated management subnet for any VM-based administration, and privileged access through Entra ID with PIM and conditional access. Note that the Durable Task Scheduler's management operations and the Functions host's control endpoints must remain reachable by the operator tooling you choose, and that some portal experiences still require public control-plane access to Azure Resource Manager, which cannot be removed. The service itself provides no separate administrative network interface to isolate.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
+          "rel": "reference",
+          "title": "Azure Private Endpoint overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "747e7189-23a6-4332-8925-8faecb5a836e",
+      "status": "not-applicable",
+      "statement": "This control concerns host-based firewalling on workstations and servers. Azure Durable Task is a managed orchestration capability with no operating system, no host firewall and no agent the customer can configure. Where durable orchestrations are hosted on Azure Functions, App Service, Container Apps or AKS, the underlying hosts are Microsoft-managed and the customer cannot install or configure a software firewall on them; on AKS the node OS firewall is likewise platform-managed. If the customer runs the Durable Task sidecar or self-hosts on IaaS virtual machines, host firewalling becomes the customer's responsibility on those VMs and is out of scope for the service itself. Network filtering for the service is expressed through NSGs, Azure Firewall and private endpoints, which are separate controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "1eb3db4d-0738-4ae2-9e8d-f5b88ac5deda",
+      "status": "partial",
+      "statement": "Azure Durable Task is a developer framework and managed backend (Durable Task Scheduler, or the Durable Functions storage/Netherite providers) rather than an internet-facing endpoint, so most of this control is a conversation with Microsoft and with the customer's own architecture. Microsoft publishes DDoS Response Team support, Azure DDoS Protection (Network/IP and IP Protection tiers) with adaptive tuning, attack telemetry and alerts, and cost protection credits for scaling during an attack; these are documented options the customer must enable and contract for. Capacity, notification thresholds, service-shutdown thresholds, pre-approved runbook actions and upstream scrubbing arrangements are not features of Durable Task itself and must be agreed in the support plan and captured in the customer's incident response plan. Throttling of downstream dependencies is achievable via API Management rate-limit and quota policies, Durable Functions host concurrency and per-function limits, and scheduler-side concurrency, but that is customer configuration, not a Durable Task control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/api-management/api-management-sample-flexible-throttling",
+          "rel": "reference",
+          "title": "API Management rate-limit and quota policies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison",
+          "rel": "reference",
+          "title": "DDoS Protection SKU comparison"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "2b38843f-d958-4649-995d-496e6575e463",
+      "status": "partial",
+      "statement": "Durable Task has no built-in segregation construct; separation is achieved through the customer's deployment topology. Durable Task Scheduler instances and task hubs, and Durable Functions apps with their own storage accounts, can be placed in separate subscriptions, resource groups, virtual networks and private endpoints, so a workload exposed to the internet can be isolated from critical orchestrations. Network isolation is supported through private endpoints and VNet integration for the scheduler and backing storage, and Front Door or Application Gateway with WAF can front any public entry point. However, the service does not enforce or verify segregation, and a shared scheduler or shared storage account collapses the boundary. The control is therefore only met by deliberate customer design and should be evidenced through architecture review rather than service configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/architecture/framework/security/design-network-segmentation",
+          "rel": "reference",
+          "title": "Azure network segmentation guidance"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-task-scheduler/durable-task-scheduler",
+          "rel": "reference",
+          "title": "Durable Task Scheduler overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "5a0814fa-ddc4-4ea9-93ab-8415a1d696ba",
+      "status": "partial",
+      "statement": "Privileged access to Durable Task components is governed by Azure RBAC. Owner, Contributor and User Access Administrator assignments at subscription, resource group or resource scope can be constrained by using custom role definitions that expose only the specific actions needed (for example, managing function app settings or task hub configuration) rather than wildcard actions, and by assigning them at the lowest viable scope. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and time-bound activation. The gap is that the service provides no privileged-access boundary of its own: anyone holding Contributor on the resource group can alter the function app's identity, storage connection and code, so the control is only as strong as the customer's role and scope design and PIM configuration. There is no service-native separation of duties for Durable Task administration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "e3fd59db-0a4f-4796-a6c3-b25d99850836",
+      "status": "partial",
+      "statement": "Durable Task does not emit its own privileged-access audit stream. Privileged actions on the service are logged by the platform: Entra ID sign-in and audit logs capture role activations, assignments and directory changes; Azure Activity Log captures subscription-level management operations such as creating or deleting task hubs, storage accounts and scheduler resources; and resource diagnostic settings can route those logs to a Log Analytics workspace, storage account or event hub. Whether the resulting records are centralised, retained and protected depends on the customer configuring diagnostic settings and a central workspace. Orchestration-level data-plane activity (starting, terminating or purging instances) is visible through the Durable Task client APIs and storage, but is not a privileged-access audit log in its own right.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/monitoring-health/concept-audit-logs",
+          "rel": "reference",
+          "title": "Entra ID audit logs"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "ca016d39-2aae-4137-8ce2-b30fb446ff74",
+      "status": "partial",
+      "statement": "Durable Task itself applies no retention policy to orchestration history or payloads; retention is governed by the purge settings the customer configures on the task hub and by the lifecycle rules on the backing storage account. Customers can align retention with business criticality by setting history retention periods, exporting state to storage with lifecycle management tiers and deletion rules, and protecting exported data with Azure Backup policies whose schedule and retention are chosen per criticality. Configuration of the task hub and its dependent resources can be captured in infrastructure as code so the deployment can be recreated. The gap is that Durable Task offers no documented recovery point objective or retention guarantee of its own, and no native mechanism ties retention to a business continuity requirement; that mapping is a customer design decision applied to the backing services.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-task-hubs",
+          "rel": "reference",
+          "title": "Durable Functions task hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview",
+          "rel": "reference",
+          "title": "Blob lifecycle management"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "e7c7181e-b00e-478e-b051-719162655859",
+      "status": "partial",
+      "statement": "Durable Task's portability story is genuinely good but is not a contractual guarantee. Orchestration state is held in a customer-chosen backend, and the Durable Task Framework and SDKs are open source, so state can be exported, migrated between backends, or retained after the service is decommissioned. The Durable Task Scheduler, however, keeps state in a Microsoft-managed store with no documented bulk export path, so migration off it depends on replaying or draining orchestrations rather than extracting a portable archive. Microsoft's Product Terms and the Microsoft Data Protection Addendum cover data return and deletion on service exit, but they do not commit to a portable backup format for Durable Task specifically. Any contractual statement about portable backups and lossless decommissioning must be negotiated by the customer; the service's architecture supports it, the contract does not state it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-overview",
+          "rel": "reference",
+          "title": "Durable Task overview and backend options"
+        },
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Microsoft-Products-and-Services-Data-Protection-Addendum-DPA",
+          "rel": "reference",
+          "title": "Microsoft Products and Services Data Protection Addendum"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "23be79fb-cba9-4cfb-98fd-5f3bc388aa0b",
+      "status": "partial",
+      "statement": "Dynamic scaling is provided by the hosting compute rather than by Durable Task itself. Durable Functions on the Elastic Premium plan uses runtime-driven scale-out, including a configurable maximum instance count and per-function concurrency, and the Durable Task Scheduler has documented throughput and capacity limits per tier. Autoscale rules can be layered on App Service or Container Apps hosting. The framework does not independently scale orchestration state storage; storage account throughput and scheduler tier limits become the binding constraint under genuine spikes. Provider-side scaling behaviour should be discussed with Microsoft and verified by load testing that reproduces realistic burst patterns, including fan-out/fan-in workloads, and by reviewing scale-out telemetry against configured maximums. Capacity planning must account for the fact that scale-out is bounded by plan limits and backend quotas, not elastic without limit.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-premium-plan",
+          "rel": "reference",
+          "title": "Azure Functions Premium plan"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale",
+          "rel": "reference",
+          "title": "Azure Functions scale and hosting"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "4b0902ce-1491-443d-962c-880d540318f7",
+      "status": "partial",
+      "statement": "Azure Durable Task is a developer framework and hosted backend for stateful orchestrations (Durable Functions on Azure Functions, and the Durable Task Scheduler service), not an infrastructure primitive with its own zone topology. Zone resilience comes from the hosting layer: the Functions plan (Elastic Premium or Dedicated) can be configured with zone redundancy, and the Durable Task Scheduler offers a zone-redundant tier in supported regions. The framework itself does not perform cross-zone failover of orchestration state; that is delegated to the storage or scheduler backend and the compute plan. Where a plan or tier is not zone-redundant, or the region lacks availability zone support, no automatic zone transition exists. Geo-pairing is a regional recovery property of the platform, not an automatic zone transition. Verification is by configuration review of the plan and backend SKU, plus fault-injection testing (for example zone-down drills) to confirm orchestrations resume.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-zone-redundancy",
+          "rel": "reference",
+          "title": "Azure Functions zone redundancy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-scheduler/durable-task-scheduler",
+          "rel": "reference",
+          "title": "Durable Task Scheduler overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview",
+          "rel": "reference",
+          "title": "Availability zone service support"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "75fb3357-067e-42ba-bb1e-5e85c2206acc",
+      "status": "partial",
+      "statement": "Durable Task emits telemetry but does not itself provide continuous capacity and availability monitoring. Orchestration and activity execution metrics, instance status, and distributed tracing flow to Application Insights, and the hosting plan and Durable Task Scheduler expose platform metrics in Azure Monitor. Alert rules on those metrics, plus availability tests against the function app endpoint, can give near-real-time detection of capacity pressure and unavailability. However, the monitoring is only as continuous as the customer's configured diagnostic settings, alert rules and action groups; nothing is enabled by default, and the framework has no built-in capacity dashboard or self-monitoring guarantee. Coverage of backend storage or scheduler saturation depends on those resources' own metrics being collected. Verification is by reviewing diagnostic settings, alert rule coverage and action group routing, and by testing alert firing through synthetic load or induced failure.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-diagnostics",
+          "rel": "reference",
+          "title": "Durable Functions diagnostics"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/availability-overview",
+          "rel": "reference",
+          "title": "Application Insights availability tests"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "0b3517a7-a121-4fde-9afd-631bacc40301",
+      "status": "partial",
+      "statement": "Durable Task Scheduler emits diagnostic logs and metrics through Azure Monitor diagnostic settings, which can be sent to a Log Analytics workspace, a storage account or an event hub. These record orchestration and task hub activity — orchestration creation and completion, task execution, and scheduler API operations — and can be correlated with Entra ID sign-in and audit logs for control-plane access. What they do not provide is a record of data volume or content moved in or out of the service: orchestration inputs and outputs are payloads inside the workflow, and there is no native data-import/export ledger. Network-level records of data movement must come from the surrounding controls — NSG flow logs, Azure Firewall logs, and storage or SQL diagnostic logs for the backing store — and DLP is not applicable to Durable Task payloads because the service does not inspect or classify orchestration data. Meeting this control therefore requires customer-built aggregation and retention across those sources.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-scheduler/durable-task-scheduler-monitoring",
+          "rel": "reference",
+          "title": "Monitor Durable Task Scheduler with Azure Monitor"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "eea4c54e-9ccd-480a-8b08-e61ce752d574",
+      "status": "partial",
+      "statement": "When malicious activity is detected, access can be cut quickly by disabling public network access on the Durable Task resource (or restricting it to private endpoints), by deleting or regenerating the task hub access keys and SAS tokens, and by revoking the offending identity's Entra role assignments or sessions. Disabling public network access is the fastest broad kill switch and is reversible, but it blocks all clients, not just the attacker, and does not stop activity already in flight inside running orchestrations. Key regeneration invalidates existing clients immediately but requires coordinated redistribution. Azure Policy can deny new deployments or configuration changes but cannot revoke existing data-plane access, and policy evaluation is not instantaneous. There is no Durable Task-native mechanism to suspend a single user's access or to detect malicious activity; detection must come from Microsoft Defender for Cloud, Entra ID Protection or customer monitoring, and the response is assembled from the controls above.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/disable-function",
+          "rel": "reference",
+          "title": "How to disable functions in Azure Functions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-azure-storage-provider",
+          "rel": "reference",
+          "title": "Durable Functions storage provider"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "fb511e23-27de-4ff5-a764-aa003bd4c4f0",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane and runtime service for orchestrations (Durable Functions, Durable Task Framework/Scheduler) rather than a system with its own emergency-access mechanism. Break-glass access to the service is achieved through the surrounding Azure platform: Entra ID emergency accounts excluded from Conditional Access, PIM emergency activation with a permanently eligible or always-active assignment, and Azure Lighthouse or PIM for Azure resources for provider access. Microsoft documents these patterns, but the documented method, its testing cadence and the trigger points tied to infrastructure change are customer artefacts. Durable Task itself offers no break-glass feature, no test harness for emergency access, and no record of when the method was last exercised. The organisation must write the procedure, schedule the test, and re-test after changes to the identity, subscription or orchestration infrastructure.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure PIM"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "5507c4cf-6d2e-4cc5-bba0-6ab71bbd8907",
+      "status": "partial",
+      "statement": "Just-in-time administration for Durable Task is delivered by Microsoft Entra Privileged Identity Management, not by the service. PIM can make Azure RBAC roles such as Owner, Contributor, User Access Administrator or a custom Durable Task administration role eligible rather than active, requiring justification, approval, MFA and a bounded activation window, with notifications and access reviews. Because Durable Task has no separate administrative plane, PIM activation of the underlying Azure role is the mechanism that grants administrative capability over the function app, storage and scheduler resources. The limitation is that PIM governs role activation only; it does not gate individual operations inside the service, and any standing assignment or any principal with permanent Contributor access bypasses just-in-time control entirely. Achieving the control requires customer configuration of PIM policies and elimination of standing privileged assignments.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Understand scope for Azure RBAC"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "6b9d34da-0dfc-4eab-b290-ccbbe122093f",
+      "status": "not-applicable",
+      "statement": "This control concerns preventing privileged accounts from being used to sign in to unprivileged operating environments, such as workstations or lower-classification servers. Azure Durable Task is a managed Azure service: customers do not build, patch or log on to the operating systems that host the scheduler or its backing storage, and there are no customer-visible operating environments associated with the service to which a privileged account could be directed. The only customer-facing surfaces are the Azure portal, ARM control plane, the scheduler's data-plane endpoints and client SDKs, none of which is an operating environment in the sense the control addresses. The equivalent concern for this service is that a privileged Entra ID identity should not be usable from unmanaged or low-trust devices, which is handled by Conditional Access device and sign-in controls in Entra ID, not by Durable Task.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "7d095e95-d2c3-4149-bad8-5434cb7e0d8f",
+      "status": "partial",
+      "statement": "Durable Task has no backup administrator role and no separation between backup operators and other privileged users, because it has no backup function of its own. The separation must be built on the backing services: Azure Backup supports resource guard, which blocks destructive operations such as stopping protection or deleting recovery points even for users holding Backup Contributor or higher, and immutable vault policies prevent any principal from shortening retention or removing data. On the storage account, immutability policies and the storage account's own role assignments determine who can delete blobs. Durable Task's own contributor roles (for example, the role that manages task hubs and orchestration instances) do not touch backups, but a user with Owner on the resource group can delete the task hub and its storage unless a CanNotDelete lock or resource guard is in place. Nothing in Durable Task enforces this; it is inherited from the surrounding platform configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Lock your Azure resources"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-resource-guard-overview",
+          "rel": "reference",
+          "title": "Azure Backup resource guard"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "18b36da8-a8c7-41e2-a94a-06901b3974ff",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be sanitised being destroyed before disposal. Durable Task is a software orchestration service; it has no media of its own to dispose of, and customers never take custody of physical media through it. Destruction of failed media in Microsoft datacentres is a provider datacentre operation, documented in Microsoft's data destruction and asset disposal material, not a Durable Task capability. The nearest customer-facing equivalent is cryptographic erasure of the backing store, which is a property of the storage or database service, not of Durable Task. There is nothing in Durable Task to assess against this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/assurance/assurance-data-destruction",
+          "rel": "reference",
+          "title": "Microsoft data destruction"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "1c85d901-bead-4669-96ef-4c5008e06222",
+      "status": "partial",
+      "statement": "All control-plane and data-plane traffic to the Durable Task Scheduler and to the Azure Storage, SQL and Service Bus backends is carried over TLS, and the scheduler supports private endpoints so that traffic stays on the Microsoft backbone or your virtual network rather than the public internet. Network security groups and Azure Private Link restrict which sources can reach the endpoints. What the service does not do is encrypt the orchestration payloads themselves: messages, activity inputs and outputs and history records are stored and forwarded as the application supplied them, protected only by the transport and the backend's at-rest encryption. If the ISM requirement is read as covering data in transit between orchestrator and activity workers, that is satisfied by TLS; if it is read as covering data at rest in the task hub, that depends on the chosen backend. End-to-end application-level encryption of payloads is left to the customer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "fadab0d1-6f7f-4252-a1a6-ab07a7156fec",
+      "status": "partial",
+      "statement": "Unprivileged access to Durable Task is limited through Azure RBAC data-plane roles where they exist. For Durable Functions, the storage account backing the task hub supports roles such as Storage Blob Data Reader and Storage Queue Data Contributor scoped to individual containers or queues, and the function app supports read-only roles for monitoring and diagnostics. For Durable Task Scheduler, access to task hub operations is controlled by role assignments on the scheduler resource. The service does not define a granular end-user authorisation model for orchestrations themselves: any caller able to invoke the orchestration client endpoint or reach the task hub can start, query and raise events on orchestrations, so restricting that requires network controls, function-level authorisation keys or an API gateway in front. Least privilege for unprivileged users is therefore partly achievable through RBAC scoping and partly dependent on customer-built controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-http-api",
+          "rel": "reference",
+          "title": "Durable Functions HTTP APIs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-storage-blob",
+          "rel": "reference",
+          "title": "Azure Blob storage bindings for Azure Functions"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "6e7c0d92-ed22-4117-bb01-939d1a9691d5",
+      "status": "partial",
+      "statement": "The service is consumed through the customer's own Azure subscription and tenant; Microsoft does not hold a standing remote-management path into the orchestration data or the scheduler that the customer must approve per session. Administrative access to the scheduler, task hubs and any backing storage is governed by Azure RBAC and Entra ID, and the customer controls who holds those roles. Network-level restriction is available: the scheduler endpoint and the storage account can be limited to private endpoints or approved address ranges, and Durable Functions can be placed in a virtual network with outbound restrictions. What the service does not provide is an approval workflow for provider access, time-windowed access grants, or a record of provider remote sessions; those must come from Azure Privileged Identity Management, customer lockbox and the organisation's own change process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/scheduler/durable-task-scheduler-authentication",
+          "rel": "reference",
+          "title": "Durable Task Scheduler authentication and authorization"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "a46fc6ee-8831-4cc9-86ee-abcc2096c173",
+      "status": "not-supported",
+      "statement": "Durable Task provides no mechanism for independently logging service-provider access. Microsoft's own support and engineering access to the underlying platform is governed by customer lockout for Azure, which requires explicit customer approval for data-access requests and generates an audit record, but that record is produced and held by Microsoft and surfaced to the customer through Service Health and the lockout request history. It is not an organisation-controlled, tamper-evident log that the provider cannot alter. To approximate the requirement the organisation would need to export Activity Log and Entra audit data to its own immutable store (for example a storage account with immutability policies and a separate subscription) and run its own anomaly detection; that is a customer-built compensating arrangement, not a capability of Durable Task, and it still does not capture provider-side actions that never surface in the tenant.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "e25502c7-d97e-4cef-afe0-4a78b3e4f954",
+      "status": "partial",
+      "statement": "Azure Durable Task is a framework and hosted backend (Durable Task Scheduler, Durable Functions) rather than an application that registers itself in the tenant. It creates no service principals, managed identities or app registrations of its own, and requests no Microsoft Graph or other API permissions, so there is no consent grant generated by the service to review. What does exist is customer-created: the identity the function app or client uses to reach the scheduler endpoint, and any app registration used for local development or CI. Those consents are visible in Entra ID and can be reviewed with the standard consent and permission reporting, but the review cadence, the judgement about unused applications and the revocation of excessive permissions are organisational processes. The service provides no built-in consent review or expiry reporting.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-identity-based-connections",
+          "rel": "reference",
+          "title": "Identity-based connections for Durable Functions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/scheduler/durable-task-scheduler-authentication",
+          "rel": "reference",
+          "title": "Durable Task Scheduler authentication and authorization"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "334aaa64-caed-4084-9084-2d7dc8ac1327",
+      "status": "partial",
+      "statement": "Durable Task has no credential model of its own; it inherits the identity of the host it runs on and the credentials it uses to reach its backend. The documented option is a system-assigned or user-assigned managed identity on the function app or container app, granted a data-plane role such as Storage Blob Data Contributor on the task hub's storage account, with the storage connection expressed as an identity-based setting rather than an account key. That removes shared secrets and lets each environment hold a distinct identity. The limits: the identity is per host, so every function or app in one environment that shares that host shares the identity, and separate identities per environment require separate hosts. The MSSQL backend still relies on a connection string or SQL credential, which must be kept per environment in separate configuration or Key Vault. The local development emulator and the default development storage account use a well-known shared key, so local runs are not isolated by identity. Task hub names and partition keys are not credentials and provide no access control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-identity-based-connections",
+          "rel": "reference",
+          "title": "Identity-based connections for Durable Functions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-storage-providers",
+          "rel": "reference",
+          "title": "Durable Functions storage providers"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-identity-based-connections-tutorial",
+          "rel": "reference",
+          "title": "Tutorial: identity-based connections"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "30594466-f2f9-43b1-b9a8-0e7bbfef5083",
+      "status": "partial",
+      "statement": "The service supports credential-free access: Durable Functions and Durable Task Scheduler clients can authenticate with a managed identity or with the developer's Entra ID identity, and the scheduler exposes role-based access control over its endpoint, so no shared key or connection string is required. Where a connection string or storage account key is used instead, the service does not expire, rotate or revoke it on its own; revocation is a manual action against the resource. The service therefore gives you the mechanism to avoid static credentials and to remove them, but the decision that a credential is no longer required, and the act of revoking it, remain with the customer. Note also that the local development emulator and some tooling default to key-based access, which can leave static secrets in configuration if not deliberately replaced.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-identity-based-connections",
+          "rel": "reference",
+          "title": "Identity-based connections for Durable Functions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/scheduler/durable-task-scheduler-authentication",
+          "rel": "reference",
+          "title": "Durable Task Scheduler authentication and authorization"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "b964b5c0-818d-4fe7-9273-b9d6a43e3135",
+      "status": "not-supported",
+      "statement": "Azure Durable Task does not issue or manage its own user sessions, refresh tokens or authentication artefacts. Callers authenticate to the control plane with Microsoft Entra ID tokens and to the task hub with shared access keys or SAS tokens; the service has no session store to revoke. Revoking Entra sign-in sessions and refresh tokens is a Microsoft Entra ID capability (revoke sign-in sessions, conditional access, continuous access evaluation), not a Durable Task one, and it does not invalidate an already-issued Durable Task access key. Access keys and SAS tokens have no per-token revocation: the only way to invalidate them is to regenerate the key or delete the SAS, which affects all holders. There is also no device-compliance or risk-signal integration inside Durable Task. Meeting this control therefore depends entirely on Entra ID and on customer key-rotation processes; the service itself cannot revoke authentication artefacts on credential reset, compromise or risk detection.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-azure-storage-provider",
+          "rel": "reference",
+          "title": "Durable Functions storage provider"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "fcf3f44d-73bb-4013-bed2-6b672822af54",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane service: durable orchestration state lives in a customer-owned storage account (and, for the Scheduler backend, in a customer-owned database), so immutability of backups is a property of those backing stores rather than of Durable Task itself. Durable Task exposes no native backup artefact and no immutability setting. What can be enforced is on the storage account holding orchestration history and payloads: time-based retention and legal hold policies on immutable blob containers, which block overwrite and deletion for the retention window, and Azure Backup vault-level immutability for snapshots taken through Backup. Neither is configured by Durable Task; both must be designed and applied by the customer, and immutability only covers data that is actually copied into an immutable container or vault. Orchestration state that is never exported is not protected by any immutability mechanism.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "8ff2dd70-536f-4eb4-901b-68f590e7b942",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane service (the Durable Task Scheduler resource and its task hubs) plus, in the self-hosted variants, customer-run compute. Microsoft exposes control-plane activity through the Azure Activity Log, which can be routed by diagnostic settings to a Log Analytics workspace, storage account or event hub, and resource-level diagnostic settings can capture scheduler and task hub logs where the service emits them. Protection against alteration or deletion is not inherent: it depends on the customer choosing immutable or locked storage, workspace retention and access controls, and on the customer's own application code emitting orchestration and activity telemetry. Orchestration history, payloads and application-level events are the customer's responsibility, so central collection, tamper protection and retention are only partly supported by the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "21cf6456-6639-4f54-a009-bf819d81e7ee",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane service for orchestrations, activities and entities; it does not emit its own security telemetry stream. Detection depends on the surrounding platform: the Azure Activity log records control-plane operations on the scheduler and task hubs, and resource log categories (where configured to a Log Analytics workspace, storage account or event hub) carry orchestration lifecycle and execution events. Microsoft Defender for Cloud can raise alerts on suspicious activity in the underlying storage, identity and network resources that Durable Task relies on, and Microsoft Sentinel can ingest the activity and resource logs and run analytics rules against them. None of these is Durable Task-specific: there are no built-in detections for, for example, mass orchestration termination, unexpected activity fan-out or anomalous payload patterns. Timely analysis therefore rests on the customer building the log routing, analytics rules and triage process, and on Defender for Cloud plans being enabled for the supporting subscriptions.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
+          "rel": "reference",
+          "title": "Microsoft Sentinel overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "516e6152-ce71-4821-bff6-d5ad18243053",
+      "status": "partial",
+      "statement": "Durable Task itself holds no identity or credential baseline; the identities that matter are the Entra ID service principals, managed identities and user accounts that create, query, purge or manage task hubs and orchestrations. Baselines can be built from the Azure Activity log (who performed which management operation, from where, and when) and from Entra ID sign-in and audit logs for the principals involved, using Sentinel watchlists, analytics rule thresholds or Azure Monitor log queries to characterise normal patterns. Entra ID Protection contributes risk detections for the human and workload identities in scope. There is no native baseline of orchestration-level behaviour such as typical activity invocation volumes, instance creation rates or payload shapes; establishing that requires the customer to define and maintain their own queries over resource logs. The baseline is therefore a customer-built artefact over platform telemetry, not a service feature.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/watchlists",
+          "rel": "reference",
+          "title": "Sentinel watchlists"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/overview-identity-protection",
+          "rel": "reference",
+          "title": "Entra ID Protection overview"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "cb02d5e6-3fe9-46b0-9968-81cc732c93c0",
+      "status": "partial",
+      "statement": "Microsoft provides the mechanisms for continuous refinement but not the refinement itself for this service. Sentinel analytics rules can be tuned, versioned and tested against historical data, and Sentinel's threat intelligence connectors and matching analytics bring current strategic and sector intelligence into the workspace. Defender for Cloud continuously updates its cloud-native detections and exposes them through the same pipeline. However, because Durable Task has no service-specific detection content, evaluating detection effectiveness for orchestration abuse means the customer writing their own rules, running them against known-good and simulated-bad activity, and reviewing coverage on a schedule. There is no vendor-supplied detection coverage report or purple-team exercise specific to Durable Task, so the evaluation loop is entirely a customer governance activity supported by generic platform tooling.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "rel": "reference",
+          "title": "Defender for Cloud posture management"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/import-threat-intelligence",
+          "rel": "reference",
+          "title": "Import threat intelligence into Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "a72c37e9-403a-4835-8fd4-0d9102fdf5a2",
+      "status": "partial",
+      "statement": "Azure Durable Task is a set of SDKs, a task hub abstraction and the Durable Task Scheduler, not a standalone data store, so most of the cryptography is inherited from the components it is deployed onto. The Durable Task Scheduler service encrypts data at rest with platform-managed keys and supports customer-managed keys in Azure Key Vault for the scheduler resource; the Azure Storage, SQL or Service Bus backends used by the self-hosted and legacy configurations each carry their own at-rest encryption and CMK options. In transit, all service endpoints require TLS, and the scheduler supports private networking. The gap is that ASD-approved algorithm selection is not something the service exposes as a configurable control: you cannot choose the at-rest cipher, and the SDK's own payloads are only protected if the application encrypts them before handing them to the orchestrator. Integrity of orchestration history is provided by the backend store, not by Durable Task itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-azure-storage-provider",
+          "rel": "reference",
+          "title": "Durable Functions storage provider"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "11e7b85f-b833-4a60-a180-20aed7217300",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane and SDK-level orchestration capability, not a data-plane network endpoint you can place behind a private endpoint. The Durable Task Scheduler resource exposes a scheduler endpoint and, where configured, a task hub endpoint; these can be restricted to private access via Private Link (private endpoint plus private DNS zone) and the public network access setting disabled, so orchestration traffic between the orchestrator, workers and the scheduler stays inside the customer VNet. Network security groups and Azure Firewall can then govern and inspect egress from worker subnets. The gap: the Durable Task Framework itself (the in-process orchestration engine used with Azure Storage, SQL or MSSQL backends) has no network boundary of its own — inspection depends entirely on the backing store's private endpoint and the host's egress controls, and orchestration payloads are opaque to network inspection once inside the private path. Cross-domain inspection therefore requires customer-built segmentation and egress policy, not a Durable Task feature.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-scheduler/durable-task-scheduler",
+          "rel": "reference",
+          "title": "Azure Durable Task Scheduler overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/durable-task-scheduler/durable-task-scheduler-networking",
+          "rel": "reference",
+          "title": "Durable Task Scheduler networking and private endpoints"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "b9ae4bd6-8753-4812-8d94-23ffe6b3079f",
+      "status": "partial",
+      "statement": "Durable Task does not back itself up. Its recoverability rests on the durability of the backing storage account (locally or geo-redundant replication) and, for the MSSQL/Scheduler backend, on the customer's database backup regime. There is no service-level restore point, no point-in-time restore of orchestration history, and no restore API for orchestrations. Customers can export orchestration state and payloads to blob storage and protect them with Azure Backup, and can rebuild the task hub from infrastructure as code, but restoration validation is entirely a customer process: Durable Task provides no restore-test tooling and no documented restore procedure to prove. Geo-redundant storage gives regional resilience, not a tested restore capability, and replication is not a backup because deletions propagate.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-task-hubs",
+          "rel": "reference",
+          "title": "Durable Functions task hubs and backing storage"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy",
+          "rel": "reference",
+          "title": "Azure Storage redundancy"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "83356bf5-9eb0-40ab-96c0-e592bfbdd18f",
+      "status": "partial",
+      "statement": "Azure Durable Task is not a standalone resource type with its own data plane; it is a set of components (Durable Functions host, task hubs, storage accounts, and for Durable Task Scheduler the scheduler and task hub resources) that inherit Azure RBAC from the subscription, resource group and individual resource scopes. Least privilege is achievable by assigning built-in roles such as Storage Blob Data Contributor scoped to the specific storage account or container holding task hub state, and by scoping any custom role to the narrowest resource group or resource. However, the service itself does not enforce a minimum-access model: the effective permission set is whatever the customer's role assignments and custom role definitions allow, and the Durable Functions host commonly runs under a managed identity whose storage permissions must be deliberately narrowed. Meeting the control therefore depends on customer role design, scope selection and periodic access review rather than on a service-side mechanism.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/overview",
+          "rel": "reference",
+          "title": "Azure RBAC overview"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "66ead61e-a779-45bf-a4e2-863d102cdbcc",
+      "status": "partial",
+      "statement": "Azure Durable Task is a control-plane and runtime service rather than a network-attached resource: durable orchestrations run inside the compute you supply (Functions, App Service, Container Apps, AKS, VMs), and the Durable Task Scheduler component is reached over an endpoint. There is no virtual network of its own to zone, and no per-instance NSG or firewall rule set on the service itself. Segmentation is therefore achieved by the hosting compute and by the scheduler's network exposure: private endpoints with Private Link for the scheduler and any backing storage, public network access disabled on those resources, subnets delegated or dedicated to the compute with NSGs restricting east-west and north-south flows, and Azure Firewall or a firewall appliance for egress inspection and FQDN allow-listing. Zone boundaries, trust tiers and monitoring of permitted paths are design decisions the customer must make and evidence; the service supplies the building blocks only.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-networking-options",
+          "rel": "reference",
+          "title": "Durable Functions networking options"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview",
+          "rel": "reference",
+          "title": "Azure Private Endpoint overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Durable Task (Durable Functions / Durable Task Framework and the managed Durable Task Scheduler) is an application-level orchestration service, so most ISM obligations land on the consuming organisation rather than the service. Relevant ISM areas: cryptographic protection of data in transit and at rest (the service relies on the storage and identity backends you attach, so encryption and key management are inherited from those, not from Durable Task itself); authentication and authorisation of orchestration clients and workers (Entra ID, managed identities, RBAC on the scheduler); event and audit logging (orchestration history is stored in the backing store, and control-plane activity goes to Azure Activity Log — you must forward these to your own log platform); and secure development/change control for orchestration code. Durable Task cannot itself enforce data residency, classification-based access, or log retention; those depend on the region, storage account and Log Analytics configuration you choose. No live deployment is asserted here.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Azure Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-overview",
+          "rel": "reference",
+          "title": "Durable Functions overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/scheduler/durable-task-scheduler",
+          "rel": "reference",
+          "title": "Durable Task Scheduler"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Durable Task is a durable, stateful workflow/orchestration engine (the Durable Functions runtime, plus the standalone Durable Task Scheduler and SDKs). It persists orchestration history in a backing store, replays it deterministically, and supports orchestrator, activity, sub-orchestration, entity and timer patterns with retries and long-running waits. It is usually paired with Azure Functions, Storage or the Durable Task Scheduler, Service Bus/Event Hubs, Key Vault, Application Insights and Entra ID. Security rests on managed identities, RBAC-scoped task hubs, private endpoints and network restrictions, TLS, encrypted state, and treating orchestration inputs as untrusted. Note that ISM compliance depends on your configuration, not the service alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-overview",
+          "rel": "reference",
+          "title": "Durable Functions overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-security",
+          "rel": "reference",
+          "title": "Durable Functions security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/scheduler/durable-task-scheduler-overview",
+          "rel": "reference",
+          "title": "Durable Task Scheduler overview"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Durable Task is a programming framework (Durable Functions, Durable Task SDKs) that runs on customer-owned compute and storage — Functions plans, Container Apps, AKS, Azure Storage, SQL, Service Bus, Event Hubs. Microsoft publishes no service-level agreement for Durable Task itself; the SLAs that apply are those of the underlying hosting and state-store services, and they cover availability of those components only. They do not express RTO or RPO for your orchestrations. Durability of orchestration state depends on the chosen backend's replication and backup configuration, and recovery time depends on your own redeployment and replay design. Treat DR objectives as your responsibility, evidenced by your own testing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-disaster-recovery-geo-distribution",
+          "rel": "reference",
+          "title": "Durable Functions disaster recovery and geo-distribution"
+        },
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance",
+          "rel": "reference",
+          "title": "Azure reliability guidance"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Azure Durable Task is a compute/state layer, not a standalone billable SKU: cost is driven by the hosting plan (Functions Consumption/Flex/Premium/App Service, or Container Apps), the storage account holding orchestration state, and any Durable Task Scheduler resource. Cost levers are therefore indirect. Consumption/Flex plans scale to zero automatically and bill per execution and GB-s, so idle orchestrations cost little; Premium/App Service plans bill for always-on instances and can be scaled in or stopped, but stopping the app also stops timers and orchestration progress. Storage costs fall with lifecycle tiering and shorter retention of history/queues. Durable Task Scheduler offers capacity units that can be reduced. Security implications: stopping or scaling down removes capacity for timer-triggered and long-running orchestrations, can leave state inconsistent, and changes network exposure and identity paths; deallocation is not a control-satisfying measure and must be paired with data retention and audit requirements.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale",
+          "rel": "reference",
+          "title": "Azure Functions hosting plans and scaling"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-overview",
+          "rel": "reference",
+          "title": "Durable Functions overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/durable-task/",
+          "rel": "reference",
+          "title": "Durable Task documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview",
+          "rel": "reference",
+          "title": "Blob lifecycle management"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Durable Task (Durable Functions / Durable Task Framework) scales mainly through the hosting plan and the backend store. Options: Premium or Dedicated App Service plans with always-ready instances and pre-warmed workers; the Durable Task Scheduler backend (dedicated, managed, higher throughput than Azure Storage); partitioning and extended sessions to reduce storage round-trips; batching and concurrency settings (maxConcurrentActivityFunctions, maxConcurrentOrchestratorFunctions, maxOrchestrationActions, control-queue/worker-queue partitioning); history size and payload limits; and avoiding chatty orchestration patterns. Security implications: scaling out widens the identity and network surface, so managed identities, private endpoints, least-privilege RBAC on the task hub, and network restrictions on storage/scheduler endpoints matter. Larger payloads and externalised blobs increase data-at-rest exposure. None of this proves a live deployment meets an ISM control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-perf-and-scale",
+          "rel": "reference",
+          "title": "Durable Functions performance and scale"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-task-hubs",
+          "rel": "reference",
+          "title": "Task hubs in Durable Functions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-dedicated-storage-providers",
+          "rel": "reference",
+          "title": "Durable Functions storage providers (incl. Durable Task Scheduler)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-premium-plan",
+          "rel": "reference",
+          "title": "Azure Functions Premium plan"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-functions/durable/durable-functions-billing",
+          "rel": "reference",
+          "title": "Durable Functions billing and concurrency behaviour"
+        }
+      ]
+    }
+  }
+}

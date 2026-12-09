@@ -1,0 +1,1250 @@
+{
+  "service": {
+    "slug": "mysql",
+    "title": "Azure Database for MySQL",
+    "uuid": "f4caf78a-cd16-4db6-94da-1852a62a5158"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T22:32:49Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "bf046945-3667-4548-b4ff-7f08b0fd419f",
+      "status": "not-supported",
+      "statement": "Azure Database for MySQL does not provide a gateway that terminates and inspects TLS on behalf of clients, and Azure Firewall TLS inspection does not cover MySQL protocol traffic. Azure Firewall Premium can decrypt and inspect outbound TLS for supported protocols (HTTP/HTTPS and some others) by presenting a customer CA certificate to the client, but the MySQL wire protocol on port 3306 is not a supported inspection target, and the database's own TLS termination is inside the managed service and not exposed for interception. Private Endpoint traffic is not routed through a firewall by default, so even a firewall with TLS inspection enabled would not see it unless forced tunnelling is configured, and even then the payload would not be decrypted. The service does enforce TLS in transit (require_secure_transport, minimum TLS version), which protects confidentiality but is not inspection. Meeting this control requires a customer-deployed proxy or application-layer gateway in front of the database, which is outside the service's native capabilities.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium TLS inspection"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-connect-tls-ssl",
+          "rel": "reference",
+          "title": "Connect to Azure Database for MySQL with encrypted connections"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "1dc7d56e-018f-4309-a7ae-456f9361a365",
+      "status": "partial",
+      "statement": "Azure Database for MySQL gives the customer no access to, or control over, the underlying media, so media sanitisation in the physical sense is entirely a Microsoft responsibility under the shared responsibility model and is not something the service exposes. What the service does offer is logical and cryptographic disposal of customer data: dropping a database or server removes the data from the service, and where data is encrypted with a customer-managed key in Key Vault, revoking or deleting that key renders the remaining ciphertext unreadable (cryptographic erasure). Deletion activity can be captured by routing Azure activity logs and MySQL audit logs to a Log Analytics workspace, with diagnostic settings configured on the server and on the subscription. These mechanisms support a disposal procedure but do not by themselves constitute a documented, maintained sanitisation process; the organisation must write and maintain that procedure, define retention and verification, and record Microsoft's attestations for the physical layer. Soft delete and purge protection apply to Key Vault and Backup vault, not to MySQL data itself, so they protect against premature key or backup loss rather than performing sanitisation.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-audit-logs",
+          "rel": "reference",
+          "title": "Audit logs in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-data-encryption",
+          "rel": "reference",
+          "title": "Data encryption with customer-managed keys"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "84149991-bb63-4927-b737-28349b1db7bc",
+      "status": "partial",
+      "statement": "Azure Database for MySQL is a managed PaaS database, so environment segregation is achieved through the Azure constructs that host it rather than through anything inside the database engine. Separate subscriptions give the strongest boundary: distinct resource quotas, separate Azure AD tenants or directories if desired, independent policy assignments, and no shared resource group or network. Management groups group subscriptions for policy and RBAC inheritance but do not themselves contain data, so they add governance separation, not a data boundary. Resource groups separate lifecycle and access scope but share the subscription's limits and any subscription-level role assignments. Virtual network integration (private endpoints or delegated subnets with firewall rules) keeps a test server unreachable from production networks, but a server with public access enabled and broad firewall rules defeats this. Managed identities scope credential use per server. None of these prevent a privileged operator with rights across subscriptions from copying data between environments; that requires process and access review.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/transparent-data-encryption-byok-overview",
+          "rel": "reference",
+          "title": "Azure SQL TDE with customer-managed keys (pattern reference)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Azure Database for MySQL flexible server networking"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "6dcf4d77-0d61-4eac-a9f3-af3cf6ead465",
+      "status": "partial",
+      "statement": "Azure Database for MySQL has no per-user access model of its own: identities are MySQL server logins and Entra ID principals mapped to database users, and the server has no session or account suspension switch. Access can be cut off at the network layer by disabling public network access, removing firewall rules, or switching to private endpoint only, and at the identity layer by dropping the MySQL user or removing the Entra ID administrator. These are reversible but blunt: they affect every client, not one leaver, and disabling public access does not stop traffic already arriving over a private endpoint or from inside the delegated subnet. Microsoft does not document a same-day, per-identity revocation workflow for this service, so timely removal depends on the customer's own joiner-mover-leaver process driving the MySQL account and Entra ID group changes.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Azure Database for MySQL networking overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "48abb942-e465-4847-857f-31083d27f7fb",
+      "status": "partial",
+      "statement": "Azure Database for MySQL is a managed platform service, so the privileged identities that matter are Azure control-plane identities (Entra ID users, groups, service principals) and the MySQL server administrator login. Azure RBAC lets you create dedicated accounts and assign them only the roles needed for administration, and the built-in roles relevant here are Owner, Contributor, Reader, plus service-specific roles such as MySQL DB Contributor (manage servers, not access them) and the data-plane roles MySQL DB Directory Reader and MySQL DB Directory Writer, which govern Entra ID authentication directory objects rather than server data. However, nothing in the service enforces that a privileged account is used solely for privileged duties: role assignment is a customer governance decision, and the server administrator login is a single shared credential per server. Separation must be built through Entra ID account design, PIM and Conditional Access, not by the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra ID authentication with Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "0bf95ded-d09f-4e5c-a6de-c33af6ae6891",
+      "status": "not-supported",
+      "statement": "Azure Database for MySQL is a managed database platform-as-a-service. It does not include, and cannot host, a network intrusion detection or prevention system positioned inside the outermost firewall for a gateway. The service offers network-level controls — private endpoints and private DNS, VNet integration with delegated subnets, firewall rules, and public access restrictions — but these are access controls, not signature- or behaviour-based inspection of traffic crossing a boundary. Microsoft does not document any NIDS/NIPS capability for this service, and there is no gateway construct in the service to place one behind. A customer would need to deploy a separate inspection appliance or use Azure Firewall with IDPS or a network virtual appliance in a hub VNet, and route traffic through it; that is a different service and outside what Azure Database for MySQL itself supports. No compensating measure within the database service closes this gap.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium IDPS"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Networking in Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "d2985ebd-8dbb-4563-b2a9-26ecc689d144",
+      "status": "partial",
+      "statement": "Azure Database for MySQL Flexible Server exposes a minimum TLS version server parameter (tls_version) that can be set to TLS 1.2 or TLS 1.3, and the platform documents TLS 1.2 as the default minimum. Setting it to TLS 1.3 restricts connections to the newest protocol version, which is the closest the service gets to a latest-version-only posture. The limitation is that the parameter is a floor, not a pin: the server will still negotiate TLS 1.2 if the client offers only that, unless you set the floor to 1.3. There is no per-user or per-database override, and older protocol versions cannot be re-enabled once the floor is raised. Whether the floor is actually set to 1.3 in a given deployment is a configuration decision the customer must make and monitor; the service provides the mechanism but does not enforce the latest version by default.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-tls",
+          "rel": "reference",
+          "title": "Configure TLS/SSL for Azure Database for MySQL Flexible Server"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "86abd008-a26b-41f8-84ea-a5f3285c1e52",
+      "status": "not-supported",
+      "statement": "Azure Database for MySQL has no mechanism to stop a privileged user account from reaching the internet, email or web services. The service authenticates users (MySQL native accounts or Entra ID) and authorises them within the database, but it does not mediate or inspect their other network activity, and it cannot restrict what a DBA does from their own workstation. The only partial lever is indirect: if administrative access is forced through Azure Bastion to a jump host in a restricted subnet, and Azure Firewall or NSGs deny that subnet internet egress, then the practical path is closed. That is a customer network control, not a capability of the database service, and it does not cover accounts used from unmanaged devices. The control must be met through endpoint, identity and network policy outside this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/overview",
+          "rel": "reference",
+          "title": "Azure Firewall overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1255",
+      "uuid": "1b93fa5e-2b54-4a1c-944a-5a4d1d33f93e",
+      "status": "partial",
+      "statement": "Azure Database for MySQL (Single Server and Flexible Server) supports restricting what a database user can do, but the mechanisms are narrower than the control implies. Microsoft Entra authentication is available on Flexible Server only (Single Server does not support it); it lets you map Entra identities and groups to MySQL accounts, so access can follow directory group membership rather than shared local passwords. Authorisation itself is native MySQL: global and database-level privileges, roles (MySQL 8.0 on Flexible Server), and definer-rights views and stored routines can be used to expose only permitted operations. Row-level security is not a built-in engine feature; it must be built with views plus session-context predicates, or enforced in the application. Column-level restriction is likewise achieved through views or column-level GRANTs, not a dedicated policy object. Dynamic Data Masking exists only on Single Server and is not available on Flexible Server, so masking on Flexible Server must be done with views or application logic. The service provides the primitives; the duty-based design and its enforcement are customer work.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication for Azure Database for MySQL - Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL - Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/single-server/concepts-data-in-replication",
+          "rel": "reference",
+          "title": "Azure Database for MySQL Single Server documentation"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "92a5fc55-178b-4881-9421-6f7b96609f64",
+      "status": "partial",
+      "statement": "The service supports per-server administrative identities in two ways: each flexible server has its own administrator login, and Microsoft Entra ID authentication allows Entra principals to be created as MySQL users on a specific server with administrative privileges. Because servers are separate resources, you can give each server application its own set of privileged database accounts, and Azure RBAC assignments can be scoped to an individual server rather than the resource group or subscription. What the service does not do is require uniqueness: the administrator login is a single account per server that can be shared, and Entra-based users are only as unique as the identities you create. Enforcing one privileged account per server application is a customer process, supported by the platform's per-server scoping and Entra ID identity model.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra ID authentication with Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-create-users",
+          "rel": "reference",
+          "title": "Create users in Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1268",
+      "uuid": "b2e8ce82-8d39-494d-8402-5727c684b498",
+      "status": "partial",
+      "statement": "Need-to-know can be supported through least-privilege MySQL accounts, database roles (MySQL 8.0 on Flexible Server), and views that project only the columns and rows a function needs. Tokenisation is not a service feature: there is no built-in token vault or format-preserving tokenisation, so it must be implemented in the application or a separate service before data reaches MySQL. Always Encrypted is a SQL Server/SQL Database capability and does not exist in Azure Database for MySQL; the nearest equivalents are application-side field encryption with customer-managed keys, or encryption at rest with customer-managed keys in Key Vault, neither of which hides plaintext from a privileged database user. Dynamic Data Masking is offered on Single Server only and is absent on Flexible Server. Row-level filtering is not native and must be built with views. So minimum privileges, roles and views are supported; tokenisation, Always Encrypted and (on Flexible Server) masking are not.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-customer-managed-key",
+          "rel": "reference",
+          "title": "Customer-managed keys for Azure Database for MySQL - Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL - Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/single-server/concepts-data-in-replication",
+          "rel": "reference",
+          "title": "Azure Database for MySQL Single Server documentation"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1273",
+      "uuid": "d1bedab4-eb12-4a39-bd07-d1e32a4bdfd1",
+      "status": "partial",
+      "statement": "The platform gives you the building blocks to segregate environments, but it does not enforce segregation for you. Each environment can be a separate Flexible Server instance in its own resource group, its own subscription, its own virtual network or delegated subnet with private endpoint/private DNS, its own firewall rules, and its own administrator and Entra-mapped credentials; separate subscriptions also give separate Azure RBAC and policy boundaries. What is absent is any environment concept inside the service: a server has no notion of dev/test/staging/prod, no built-in promotion or isolation policy, and nothing prevents a single server being shared across environments. Segregation is therefore a deployment and governance decision that must be designed, implemented and audited by the customer, ideally with Azure Policy and landing-zone controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Connectivity and networking concepts for Azure Database for MySQL - Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL - Flexible Server"
+        }
+      ],
+      "from": [
+        "database_controls"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "3670c0e9-efaa-4a65-8279-e0e75a503c49",
+      "status": "not-supported",
+      "statement": "Azure Database for MySQL does not expose any configuration that selects or restricts the TLS cipher suites used for client connections. Cipher negotiation is performed by the platform's TLS stack and the customer cannot pin the server to AES-GCM suites, cannot disable CBC or other suites, and cannot supply a custom cipher list. The service documentation does not publish a per-server cipher suite allowlist. Because there is no mechanism in the service to require AES-GCM, this control cannot be satisfied through Azure Database for MySQL configuration. A compensating approach would be to terminate TLS in a customer-controlled component in front of the database (for example an application gateway or reverse proxy with a defined cipher policy) and connect to the database over a private network, but that shifts the requirement to another service and does not make the database's own TLS AES-GCM-only.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-tls",
+          "rel": "reference",
+          "title": "Configure TLS/SSL for Azure Database for MySQL Flexible Server"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "b6daa718-701b-4f97-9b4a-a6974b2304a0",
+      "status": "partial",
+      "statement": "The database side of administrative segregation is well supported: with public network access disabled and a private endpoint or VNet integration, no management or data path exists from the internet, and administrative access to the server is only through the private address. Azure Bastion provides browser or native-client RDP/SSH to jump hosts without exposing them to the internet, and Azure Firewall can restrict where those hosts may go. What the service cannot do is segregate the administrative plane itself: the Azure control plane (portal, CLI, ARM) remains reachable over the internet for anyone with Entra ID credentials and the right RBAC role, and that path is governed by Conditional Access, PIM and privileged access strategy rather than by the database service. Administrative infrastructure segregation is therefore a customer architecture outcome, not a service feature.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-private-link",
+          "rel": "reference",
+          "title": "Private Link for Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "ac40f1bc-24fe-4fba-bebf-f676fdc6fdbf",
+      "status": "not-applicable",
+      "statement": "This control concerns host-based firewalls on workstations and servers. Azure Database for MySQL is a managed platform service: customers get no operating system, no host firewall and no ability to install or configure one. The equivalent filtering is done at the network layer instead — NSG rules on the delegated subnet and client subnets, Azure Firewall for egress, and the server's own firewall rules for public access if it is left enabled. Those are network controls, not a software firewall on a server, so the control as written does not apply to this service. It does apply to any jump hosts or application servers the customer runs alongside it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-vnet",
+          "rel": "reference",
+          "title": "Azure Database for MySQL flexible server networking"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "154e6b3e-1884-4dce-bbe1-b6ee3d577171",
+      "status": "partial",
+      "statement": "Azure Database for MySQL is a managed database endpoint, not a fronting or API layer, so throttling of callers is not something the service itself performs. What the platform documents is: connection and compute limits per server tier (vCores, max_connections, storage IOPS caps) that bound how much load one server absorbs; Azure DDoS Protection on the virtual network path for private-access deployments; and, for public access, the option to place the server behind Azure Front Door or Application Gateway with WAF and rate limiting, or to front application APIs with API Management policies. Autoscale is not available for the database itself — scaling is a manual or scheduled tier change, so burst absorption must come from read replicas, connection pooling and caching in the application tier. The ISM discussion items (provider capacity commitments, cost exposure, notification thresholds, service shutdown thresholds, pre-agreed actions, upstream traffic blocking) are contractual and operational matters settled with Microsoft and recorded in the organisation's own DoS plan; the service's documented SLA, service health alerts and Azure DDoS Protection telemetry support that discussion but do not constitute it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Azure Database for MySQL flexible server networking"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-service-tiers-storage",
+          "rel": "reference",
+          "title": "Service tiers, compute and storage limits"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "e8bbc332-0d63-4576-9456-721c1cc41ed5",
+      "status": "partial",
+      "statement": "Segregation is achievable through deployment choices rather than being a property of the database service. A flexible server can be given private access only, injected into a dedicated delegated subnet inside its own virtual network, with no public endpoint; that network can be peered or firewalled separately from internet-facing workloads, and private endpoints plus private DNS keep the name resolution path isolated. Servers holding critical data can also be placed in a separate subscription or resource group with distinct network security groups, route tables and firewall rules, and public access can be disabled entirely so the only reachable path is from the segregated application tier. The service does not itself enforce workload separation, and a server left on public access with broad firewall rules defeats the intent; the segregation depends on the customer's network design and on keeping the database out of the same perimeter as the more heavily targeted front-end services.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-private",
+          "rel": "reference",
+          "title": "Private access (VNet integration) for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-public",
+          "rel": "reference",
+          "title": "Public access and firewall rules for Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "57196394-31af-42c3-ba67-10343cefa806",
+      "status": "partial",
+      "statement": "Privileged management of the MySQL server can be constrained with Azure RBAC: assign Contributor or the MySQL Server Contributor role at the narrowest scope (resource group or server) rather than subscription, avoid broad roles such as Owner at subscription scope, and use custom roles to exclude actions like delete or firewall modification where they are not needed. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification, and time-bound activation, and PIM for Azure resources supports role settings per assignment. The gap is the data plane: server administrator credentials and MySQL GRANT privileges are not governed by Azure RBAC or PIM, so privileged database access must be limited separately through account design, Entra-based database users, and credential handling. Also note that anyone with Contributor on the server can change firewall rules and configuration, so scope discipline matters.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/scope-overview",
+          "rel": "reference",
+          "title": "Understand scope for Azure RBAC"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Microsoft Entra Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "409aa411-b54d-4bbf-9614-46e97879f7f2",
+      "status": "partial",
+      "statement": "Privileged activity against Azure Database for MySQL is recorded in several places, and centralisation is achievable but must be configured. Entra ID sign-in and audit logs capture authentication and role changes for identities used to administer servers; PIM writes activation, approval, assignment and deactivation events to the Entra audit log. Azure Activity Log records control-plane operations such as firewall rule changes, parameter changes, server creation and deletion, and can be exported to a Log Analytics workspace or storage account via diagnostic settings. MySQL audit logs, when enabled through the server parameter, record database-level statements including administrative connections and privilege changes, and can be streamed to a workspace, event hub or storage. The gap is that none of this is centralised by default: diagnostic settings, audit log enablement, retention and the workspace design are customer configuration, and the service does not itself aggregate these sources into a single privileged-access view. Microsoft Defender for Cloud and Sentinel can consume the streams once exported.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-audit-logs",
+          "rel": "reference",
+          "title": "Audit logs in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-monitor-logs",
+          "rel": "reference",
+          "title": "Monitor logs and metrics in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-use-audit-log",
+          "rel": "reference",
+          "title": "View audit history for PIM"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "6369954e-0b86-4480-8722-57fae9209694",
+      "status": "partial",
+      "statement": "The service lets you set the automated backup retention period between 1 and 35 days, and on-demand backups persist until explicitly deleted, so retention can be aligned to business criticality within that ceiling. Geo-redundant backup storage can be selected at server creation to place copies in a paired region. The service does not itself interpret business continuity requirements: choosing the retention window, deciding whether geo-redundancy is needed, and covering retention beyond 35 days are customer decisions. For longer or tiered retention, the documented path is Azure Backup for the flexible server or scheduled exports to Azure Storage with lifecycle management. Configuration settings that matter here are the backup retention period, the geo-redundant backup option (set at creation and not changeable afterwards), and the backup vault policy if Azure Backup is used.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mysql-flexible-server",
+          "rel": "reference",
+          "title": "Azure Backup for Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for MySQL Flexible Server"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "ee221ec1-4b3e-431a-95b2-5cd05d7fe350",
+      "status": "partial",
+      "statement": "The service supports the technical side of this control but not the contractual side. Azure Database for MySQL offers documented, portable export paths: mysqldump and the Azure CLI or portal export to Azure Storage produce logical backups that can be restored elsewhere, point-in-time restore and geo-redundant backups support migration and recovery, and the service can be decommissioned after a verified export. Customer-managed keys in Key Vault must be retained or escrowed so that exported or backed-up data remains recoverable, and long-term retention of backups should be configured before decommissioning. What the service cannot do is put these arrangements into a contract. The requirement to document backup, migration and decommissioning provisions in contractual arrangements with the provider is met only by the organisation's agreement with Microsoft and its own service documentation; the platform capabilities merely make the documented arrangements achievable. Note also that automated backups are tied to the server and are removed when the server is deleted, so exports must be taken and verified beforehand.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-migrate-dump-restore",
+          "rel": "reference",
+          "title": "Migrate by dump and restore"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "0b38c608-e484-410a-98e7-2ef92405bb10",
+      "status": "partial",
+      "statement": "Azure Database for MySQL Flexible Server supports compute and storage scaling: you can change the compute tier and size (including between Burstable, General Purpose and Memory Optimized) and increase storage, and storage autogrow can expand storage automatically as data grows. Read replicas can be added to spread read load. However, the service has no native autoscale rule engine - there is no equivalent of an autoscale profile that adds or removes capacity in response to a metric spike. Scaling compute is a configuration change, and storage autogrow only grows and only for storage, not compute. Dynamic scale-out in response to genuine demand spikes therefore depends on customer-built automation (for example, Azure Automation, Logic Apps or Functions calling the management API against Azure Monitor metrics) or on a stateless application tier that scales independently. The provider's documented scaling limits and behaviour can be discussed and verified in planning, but the dynamic response itself is customer-implemented.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-service-tiers-storage",
+          "rel": "reference",
+          "title": "Service tiers and storage in Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-storage-autogrow",
+          "rel": "reference",
+          "title": "Storage autogrow"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "199e835b-db36-4d1e-8624-ef4f4aa87683",
+      "status": "partial",
+      "statement": "Azure Database for MySQL Flexible Server offers zone-redundant high availability, where a standby server is maintained in a different availability zone in the same region and failover is automatic, typically within 60-120 seconds, with the connection endpoint unchanged. This is the service's native mechanism for automatic transition between zones and it must be enabled at server creation (or via a supported HA change) and is not available on Burstable tier. The gap: the service provides automatic failover between zones within one region only. Cross-region resilience relies on read replicas, which are asynchronous and require the customer to promote a replica and repoint clients - that promotion is not automatic. So the zone-level requirement can be met natively, but any requirement extending to region-level automatic transition is not satisfied by the service alone and needs customer-run orchestration or a front-end such as Azure Traffic Manager or Front Door.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-high-availability",
+          "rel": "reference",
+          "title": "High availability in Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-read-replicas",
+          "rel": "reference",
+          "title": "Read replicas in Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "9d25fe50-2d8c-46f1-8c51-bf76e370d80b",
+      "status": "partial",
+      "statement": "Azure Monitor provides the platform metrics for Azure Database for MySQL Flexible Server that underpin continuous capacity and availability monitoring: CPU and memory percentage, storage used and percent, IOPS, active connections, replication lag for replicas, and server availability/failover-related signals. Metric alerts, activity log alerts (including on failover and on service health events) and action groups can notify or trigger automation, and Azure Service Health and Resource Health give availability status. What the service does not do is perform the monitoring itself: there is no built-in continuous capacity assessment or alerting that is on by default. The customer must configure diagnostic settings, alert rules, thresholds and action groups, and must define what 'capacity' and 'availability' mean for the workload. So the capability to monitor continuously in real time exists and is documented, but the monitoring regime is customer-built and must be verified by testing alert firing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Overview of alerts in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-monitoring",
+          "rel": "reference",
+          "title": "Monitor Azure Database for MySQL Flexible Server"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "e4fb65b7-0e6b-48a2-832e-8231c4d060c1",
+      "status": "partial",
+      "statement": "Azure Database for MySQL can record connection and query activity through diagnostic settings: audit logs (including connection, DDL, DML and admin events), slow query logs, and error logs, sent to a Log Analytics workspace, storage account or event hub. Azure Monitor and Microsoft Sentinel can then alert on unusual export patterns such as large SELECT volumes, SELECT ... INTO OUTFILE, or bulk reads by an unexpected principal. What the service does not produce is a native record of data volumes imported or exported per session or per statement; audit logs record that statements ran, not how many rows or bytes left the database. Network-level flow logs (NSG flow logs or Virtual Network flow logs) and Azure Firewall logs can show bytes to and from the private endpoint, but not what data was in them. A complete import/export record therefore needs customer-built correlation of audit logs with flow logs, or an application-side logging layer; the service alone gives partial coverage.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-audit-logs",
+          "rel": "reference",
+          "title": "Audit logs in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-monitor-logs",
+          "rel": "reference",
+          "title": "Monitor logs and metrics in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/network-watcher/vnet-flow-logs-overview",
+          "rel": "reference",
+          "title": "Virtual network flow logs overview"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "b83ca019-dd82-43be-bee9-b569c0879a57",
+      "status": "partial",
+      "statement": "For a suspected malicious user, the practical levers are network-level: set public network access to disabled, delete firewall rules, or remove the private DNS and endpoint association, plus drop the offending MySQL account or Entra ID principal. None of these terminate an established connection immediately in a documented way; existing sessions may persist until the client disconnects or the server is restarted, and Microsoft does not publish a per-session kill or revoke API for this service. Azure Policy can deny new resource changes but is a governance guardrail, not an access control on a running server, and it cannot block data-plane connections. Rapid containment therefore relies on customer automation (for example a runbook that flips the network settings and rotates credentials) rather than a native emergency-disable feature.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/connectivity-architecture",
+          "rel": "reference",
+          "title": "Azure SQL connectivity architecture (comparison only)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Azure Database for MySQL networking overview"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "f34e99c8-4280-4a73-99e3-58d991bc5bf8",
+      "status": "partial",
+      "statement": "Azure Database for MySQL supplies the mechanisms an emergency-access procedure would rely on, but the documented-and-tested requirement itself is a customer governance obligation. On the platform side, Microsoft Entra ID Global Administrator and Privileged Role Administrator accounts can be held as break-glass identities outside PIM, with cloud-only credentials, long random secrets in a physically secured store, and exclusions from conditional access policies that could otherwise lock out all administrators. PIM supports emergency activation of eligible role assignments with a short maximum duration, approval and justification, and its emergency-access account guidance covers the trade-off between permanently active and eligible break-glass roles. Customer Lockout lets a subscription owner refuse Microsoft engineer access to customer data, with the approval workflow and audit trail in the tenant. What the service cannot do is document or test the procedure: the runbook, the periodic exercise of each path, and re-testing after changes to identity configuration, networking or the data plane remain with the organisation. Note also that server-level MySQL administrator credentials are separate from Entra identities and need their own break-glass handling.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/secure-database-tutorial",
+          "rel": "reference",
+          "title": "Secure Azure SQL Database (identity and privileged access guidance)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "7afcf304-651f-445d-9af6-758c63357b98",
+      "status": "partial",
+      "statement": "Privileged Identity Management provides just-in-time activation for Azure resource roles, so a user can be eligible for Contributor or MySQL Server Contributor on a server or resource group and activate it for a bounded window with MFA, justification, and optional approval; activation and expiry are logged. This satisfies JIT for the management plane. It does not provide JIT for database logins: MySQL accounts and Entra database users are persistent, and there is no native mechanism to grant and revoke in-database privileges on activation. Organisations needing JIT at the data layer must build it, for example by scripting GRANT/REVOKE around an approved window or by brokering access through a controlled jump path. PIM also requires Entra ID P2 licensing for the relevant users.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-activate-your-roles",
+          "rel": "reference",
+          "title": "Activate Azure resource roles in PIM"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-resource-roles-configure-role-settings",
+          "rel": "reference",
+          "title": "Configure Azure resource role settings in PIM"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "777a5105-5c2f-48fa-b9c8-8538d18603ea",
+      "status": "not-applicable",
+      "statement": "This control concerns privileged accounts being prevented from logging on to unprivileged operating environments. Azure Database for MySQL is a fully managed platform service: customers do not receive operating system access, there is no customer-accessible host, and no local administrator account exists on the underlying compute. Administrative access is limited to the Azure control plane (RBAC) and the MySQL protocol endpoint, so there is no unprivileged operating environment in this service for a privileged account to log on to. The equivalent concern for this service is control-plane versus data-plane separation, which is addressed through Azure RBAC scoping and Entra ID authentication rather than through host logon restrictions.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/overview",
+          "rel": "reference",
+          "title": "What is Azure Database for MySQL - Flexible Server"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "f1215d8d-fea1-4b3c-82c8-cf497ff2cf99",
+      "status": "partial",
+      "statement": "Azure RBAC separates backup administration from general privileged roles: the Backup Contributor and Backup Operator roles, and the vault-level access model in Azure Backup, can be scoped so that server administrators and subscription owners do not hold rights over backup data. For the platform's automated backups, however, anyone holding Contributor or Owner on the server or its resource group can change the retention period, disable backups or delete the server, which removes the backup chain. Resource locks (CanNotDelete) reduce accidental deletion but do not stop a determined privileged user, who can remove the lock. There is no native mechanism that makes the MySQL automated backup set unmodifiable by a subscription Owner. To genuinely separate duties you must move backup copies into an Azure Backup vault with immutable vault and multi-user authorisation enabled, and restrict Owner-level access, which is a design and governance task rather than a service setting.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/lock-resources",
+          "rel": "reference",
+          "title": "Lock your Azure resources to protect them from changes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
+          "rel": "reference",
+          "title": "Azure RBAC roles for Azure Backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "52cbb539-5fe7-49fb-bdc8-dac853e9584b",
+      "status": "not-applicable",
+      "statement": "This control concerns physical destruction of storage media that cannot be sanitised. Azure Database for MySQL is a managed platform service; the customer never holds, handles or disposes of the disks, SSDs or host hardware on which the data resides, and Microsoft's datacentre decommissioning process covers end-of-life media destruction. There is no customer-facing media object in this service to destroy, and no configuration setting in the service bears on it. The customer's obligation is to obtain and retain Microsoft's third-party attestations and datacentre disposal commitments through the compliance offerings rather than to perform destruction. Cryptographic erasure via customer-managed key deletion is a logical control that removes readability of data, but it is not media destruction and should not be recorded as satisfying this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
+          "rel": "reference",
+          "title": "Microsoft compliance offering for Australian ISM"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "f49c1a6b-cb34-4e6f-a20f-f81310330415",
+      "status": "partial",
+      "statement": "Azure Database for MySQL Flexible Server can be deployed with public access disabled and integrated into a delegated subnet in a virtual network, or reached through a private endpoint, so database traffic stays on private IP addressing and does not traverse the public internet. Private endpoints and private DNS zones keep name resolution internal, and network security groups on the delegated subnet can restrict which sources reach the database port. TLS is enforced for client connections, so data in transit between application and database is encrypted. The gaps are that the service does not encrypt replication or backup traffic in a way the customer can inspect or configure, and there is no customer-visible control over the cipher suites used on those channels. Encryption of traffic is therefore supported for client connections and private networking is available, but full assurance that all data crossing network infrastructure uses approved cryptography depends on platform behaviour the customer cannot verify from the service configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Connectivity and networking concepts for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-private-link",
+          "rel": "reference",
+          "title": "Private Link for Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "1ec851e3-26bb-4ecc-9737-27fff5301523",
+      "status": "partial",
+      "statement": "For users who only need visibility, the Reader role at resource group or server scope gives monitoring and metadata access without change rights, and custom roles can be defined to allow only specific read actions (for example viewing metrics or logs) while excluding connection-string or configuration reads. Entra authentication with group-based database users allows unprivileged database access to be granted per-schema or per-table with MySQL GRANT statements, so read-only analysts can be limited to SELECT on named objects. The control-plane side is well supported; the data-plane side depends entirely on how database privileges are written, and Azure RBAC does not constrain them. There is no Azure-native mechanism that automatically derives MySQL grants from RBAC assignments, so the two must be kept aligned by process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/role-definitions",
+          "rel": "reference",
+          "title": "Understand Azure role definitions"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "32331f8a-8995-4427-b67d-453542c03529",
+      "status": "partial",
+      "statement": "Microsoft's own administrative access to the underlying platform is not exposed to the customer as configurable remote management tooling, source addresses or time windows; there is no customer-facing mechanism to constrain when or from where Microsoft support engineers reach the service's infrastructure, and privileged just-in-time access by Microsoft personnel is governed by Microsoft's internal processes and contractual terms rather than by customer-approved parameters. What the customer can restrict is access to their own data plane and control plane: server firewall rules and private endpoint or private link configuration limit source networks, and Azure RBAC plus Entra ID conditional access and PIM govern who in the organisation or its partners can administer the server and when. Those controls apply to the customer's administrators and to any third-party operator granted access, not to the provider. The gap is that provider-side access cannot be pinned to organisation-approved tools, addresses or windows through the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-firewall-rules",
+          "rel": "reference",
+          "title": "Firewall rules in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-private-link",
+          "rel": "reference",
+          "title": "Private Link for Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "ff69aecc-3883-4064-9af6-4f88486a38c2",
+      "status": "partial",
+      "statement": "Customer Lockbox is the mechanism that addresses provider access to customer data in Azure Database for MySQL. When a Microsoft support engineer needs data-plane access for a support case, the request is raised to the subscription owner or a designated approver, who can approve or reject it, and the request, justification and decision are recorded in the tenant's audit log and in the Customer Lockbox request history. Because the approval record lives in the customer's tenant, the provider cannot alter or remove it. Two limits matter. First, Customer Lockbox covers data access requests, not every provider interaction: platform maintenance, control-plane operations and metadata access are logged in Microsoft's own audit records rather than the customer's, so the organisation's independent record is incomplete for those. Second, the timely analysis of anomalies is entirely customer-side — the service does not detect or alert on unusual provider access patterns, so the organisation must build alerting on the Customer Lockbox and Activity Log streams, for example in Sentinel, and staff a review process. Enabling the feature requires the appropriate support plan and tenant-level opt-in.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-requests",
+          "rel": "reference",
+          "title": "Customer Lockbox request and approval workflow"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "bda822cb-76fe-4c6a-8024-354b53b4c12f",
+      "status": "partial",
+      "statement": "Azure Database for MySQL does not create application registrations, service principals or OAuth permission grants in the customer's tenant as part of provisioning a server. The control-plane identity used by the resource provider is Microsoft's own first-party service principal in Microsoft's tenant, not one the customer consents to or can review. What the customer can review is the set of role assignments and Entra ID objects they themselves create: Microsoft Entra authentication for the server relies on an administrator-assigned Entra administrator and, optionally, Entra groups, and any automation (deployment pipelines, scripts) uses customer-owned service principals or managed identities whose API permissions and consent grants sit in the customer's tenant. The service provides no inventory, consent-report or expiry view of those objects; that review must be performed through Entra ID and Azure RBAC tooling. So the service supports the control only insofar as it keeps its own footprint out of the tenant, and the periodic review and revocation work is entirely a customer process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/manage-application-permissions",
+          "rel": "reference",
+          "title": "Review and revoke application permissions in Entra ID"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "e043a1d9-acc2-4325-b0a8-47b68b560367",
+      "status": "partial",
+      "statement": "Each Azure Database for MySQL flexible server has its own administrator login and its own set of database users, and Microsoft Entra ID authentication can be enabled so identities are directory-backed rather than password-only. Credentials are therefore not shared by the platform between servers, but the service does not enforce uniqueness: nothing stops an operator creating the same login name and password on a development and a production server, and nothing detects reuse. Separate servers per environment, separate Entra ID groups or managed identities per environment, and per-server secrets in separate Key Vault instances are the documented mechanisms that make reuse avoidable. Application-level connection strings and any shared service accounts remain the customer's responsibility to keep distinct. The service also does not rotate or expire credentials on its own beyond Entra ID token lifetime.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-azure-ad",
+          "rel": "reference",
+          "title": "Microsoft Entra ID authentication with Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "c26c4f89-e34c-4fa8-a90b-35dec9cb1e8a",
+      "status": "partial",
+      "statement": "The service supports credential-free access for workloads in two documented ways: Microsoft Entra authentication on the server, where clients present an Entra ID token obtained by a managed identity or service principal instead of a database password, and connection to the server using a managed identity for the identity rather than a stored secret. Where password authentication remains enabled, the server holds static administrative and user credentials that the customer must rotate and remove; the service does not expire or auto-revoke them, and it does not detect unused logins. Server-level settings such as the Entra administrator and firewall rules are configuration, not credentials, and are not revoked automatically. Revocation of a managed identity or service principal, and of any client secret or certificate used to obtain tokens, happens in Entra ID, not in the database service. The service therefore enables the credential-free pattern but leaves the revocation lifecycle to customer process and to Entra ID.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-connect-with-managed-identity",
+          "rel": "reference",
+          "title": "Connect to Azure Database for MySQL with a managed identity"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "9a4e8249-0c94-499f-a19b-bcc06151e617",
+      "status": "not-supported",
+      "statement": "Azure Database for MySQL does not issue refresh tokens or sign-in sessions of its own, and it exposes no API to revoke authentication artefacts. When Entra ID authentication is used, the token lifecycle belongs to Microsoft Entra ID, so revocation of refresh tokens and session invalidation must be performed there (for example revoking sessions for a user or requiring reauthentication), not in the MySQL service. For native MySQL logins, resetting the password in the server does not invalidate connections already open, and there is no documented mechanism to force existing sessions to reauthenticate. The service therefore cannot itself satisfy artefact revocation; that control has to be met by the identity provider and by restarting or reconfiguring the server as a compensating step.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra ID authentication with Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "281022de-2966-453e-9689-1c6909d902ca",
+      "status": "partial",
+      "statement": "Azure Database for MySQL Flexible Server takes automated backups to storage that the customer cannot address directly, and the service offers no customer-controlled immutability or retention-lock setting on those backups. The documented immutability options sit in adjacent services: Azure Backup vaults support immutable vault configuration and retention locks, and storage accounts support immutable blob containers with time-based or legal-hold policies. Those mechanisms protect copies you export or back up into them, not the platform's own automated backup set. So immutability is achievable for a secondary copy you create and place in an immutable vault or container, but the native automated backups themselves cannot be made technically immutable by the customer. Treat this as partial: the control is met only for the copies you route into an immutable store, and the primary backup chain remains outside that guarantee.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "6c7a8f32-9c1c-4ae4-8907-17c9c2fc8735",
+      "status": "partial",
+      "statement": "Azure Database for MySQL (Flexible Server) can emit server logs (error log, slow query log) and audit logs to a diagnostic setting, which can route them to a Log Analytics workspace, a storage account, or Event Hubs. Microsoft Entra authentication and connection events, plus control-plane activity, are captured in the Azure Activity Log. Once in a workspace, retention is set by workspace and table retention settings, and immutability can be added with a locked, time-based retention policy on the storage account or a workspace with immutable storage export. What the service does not do by itself is centralise anything: collection depends on the customer creating diagnostic settings per server, and protection against modification or deletion depends on separate controls (resource locks, storage immutability, RBAC on the workspace). Audit logging is also not on by default and, on some tiers, has feature limitations. So the capability exists and is documented, but the control is only met through customer configuration across several services.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-audit-logs",
+          "rel": "reference",
+          "title": "Audit logs in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-monitoring",
+          "rel": "reference",
+          "title": "Monitor Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "703ddfe7-5d69-43f6-ba53-3599aece792a",
+      "status": "partial",
+      "statement": "Microsoft Defender for Cloud's Defender for Databases plan for Azure Database for MySQL provides threat detection built on anomalous activity: unusual access patterns, brute-force and anomalous login attempts, suspicious queries, and access from unusual locations or principals. Alerts surface in Defender for Cloud and can be exported to Microsoft Sentinel, where analytics rules and incident workflows support timely triage. Microsoft Sentinel can also ingest the MySQL audit and error logs and apply scheduled or anomaly rules, and Defender for Cloud alerts can be streamed continuously. The gap is that analysis and response are customer responsibilities: the service generates signals and Microsoft documents the detection logic, but nothing in the platform performs timely analysis or escalation on the customer's behalf. Detection also depends on the plan being enabled and on logs being routed, and Defender for Databases coverage for MySQL is limited to certain server configurations and regions.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log-alerts",
+          "rel": "reference",
+          "title": "Activity log alerts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-azure-database-for-mysql",
+          "rel": "reference",
+          "title": "Alerts for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-databases-introduction",
+          "rel": "reference",
+          "title": "Defender for Databases overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-audit-logs",
+          "rel": "reference",
+          "title": "Audit logs in Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/connect-data-sources",
+          "rel": "reference",
+          "title": "Connect data sources in Microsoft Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "bde1639d-f41e-4fdd-b9ef-cbb9c6a4d9ec",
+      "status": "partial",
+      "statement": "The service does not establish baselines of identity, credential, privileged-access or remote-access activity. It provides the raw material: audit logs record authentication attempts, failed logins, privilege grants and role changes; connection logs record client addresses and TLS status; Defender for Databases builds its own behavioural model of normal access per server and flags deviations from it, which is the closest thing to a maintained baseline. Sentinel can hold longer-term baselines via scheduled analytics rules and watchlists. However, MySQL Flexible Server's native authentication is local database users, not Entra ID, so Entra ID Protection risk detections do not apply to database logins; they only cover the Entra identities used to administer the resource. Any baseline of privileged access inside the database must be built and maintained by the customer from audit log data.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-azure-database-for-mysql",
+          "rel": "reference",
+          "title": "Alerts for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-audit-logs",
+          "rel": "reference",
+          "title": "Audit logs in Azure Database for MySQL Flexible Server"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "4937afc0-bc94-46fd-b084-954f0048e34b",
+      "status": "partial",
+      "statement": "Microsoft maintains and updates the Defender for Databases detection logic and threat intelligence behind it, and Sentinel provides scheduled and near-real-time analytics rules plus threat intelligence connectors, so detection content is refreshed by the provider rather than frozen. Microsoft also publishes alert reference documentation and simulation guidance that can be used to test whether detections fire. What the service does not do is evaluate its own detection effectiveness: there is no built-in coverage measurement, false-positive review, or assurance reporting for MySQL detections. Testing that alerts actually trigger, tuning thresholds, and incorporating sector-specific intelligence relevant to the organisation remain customer activities, typically run through Sentinel's rule management and Defender for Cloud's security posture and regulatory compliance views.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/alerts-azure-database-for-mysql",
+          "rel": "reference",
+          "title": "Alerts for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
+          "rel": "reference",
+          "title": "Threat intelligence integration in Microsoft Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "044ac23e-b832-4f77-9e9c-d76393956fa9",
+      "status": "partial",
+      "statement": "Azure Database for MySQL encrypts data at rest by default with AES-256, using service-managed keys or, optionally, customer-managed keys held in Azure Key Vault or Managed HSM (RSA 2048/3072/4096 key wrapping). In transit, TLS is enforced for client connections and the server supports a configurable minimum TLS version. The gap is that the service does not let you select the symmetric cipher suite used for TLS; cipher negotiation is handled by the platform and cannot be pinned to an ASD-approved suite from the server configuration. Encryption of the underlying storage is not customer-configurable beyond key choice, and there is no option to disable platform encryption. So the service supports approved algorithms for data at rest and for the TLS handshake, but the organisation cannot demonstrate from the service configuration alone that every negotiated suite is ASD-approved; that assurance has to come from platform documentation and testing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-data-encryption",
+          "rel": "reference",
+          "title": "Data encryption with customer-managed keys for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Connectivity and networking concepts for Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "f442b884-9e02-49b0-a756-1cac39fd2b3d",
+      "status": "partial",
+      "statement": "Azure Database for MySQL can be kept off the public internet by disabling public network access and using Private Endpoints, so traffic between the database and other security domains stays on the Azure backbone and is admitted only from approved virtual networks and subnets. Network security groups on the delegated subnet, and Azure Firewall in the hub, can restrict and log flows to the private endpoint address. What the service itself does not do is inspect or verify the content of that traffic: MySQL protocol traffic on port 3306 is opaque to NSGs and to Azure Firewall's layer 3/4 rules, and TLS inspection of MySQL sessions is not a documented Azure Firewall capability. Verification is therefore limited to connection-level controls (TLS enforcement via require_secure_transport, Entra ID or MySQL authentication, IP and private-endpoint admission), not payload inspection. Full inspection and verification of the data crossing domains needs a customer-side proxy or application-layer control outside this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/premium-features",
+          "rel": "reference",
+          "title": "Azure Firewall Premium features (TLS inspection)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Connectivity and networking concepts for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-private-link",
+          "rel": "reference",
+          "title": "Private Link for Azure Database for MySQL"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "85ef076c-0d2a-45ec-97a2-0b95b5367258",
+      "status": "partial",
+      "statement": "Flexible Server performs automated backups with a configurable retention window (1 to 35 days) and supports point-in-time restore to a new server, plus on-demand backups retained independently of the window. Restores can be exercised on demand, and the service documents the restore workflow, so restoration can be validated. What the service does not provide is any built-in scheduling, orchestration or evidence of restore testing, and no automated verification that a restored server is usable. Long-term retention beyond 35 days, cross-region copies and restore rehearsal must be built by you, typically by exporting to Azure Storage or running Azure Backup for the server, and by maintaining a documented, repeatable restore test with recorded results. So the backup mechanism exists and is sound, but the proven-restoration and regular-validation obligations are customer processes layered on top.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-mysql-flexible-server",
+          "rel": "reference",
+          "title": "Azure Backup for Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for MySQL Flexible Server"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "fcff0cc2-f982-463a-8826-7543c7bc29d8",
+      "status": "partial",
+      "statement": "Azure RBAC lets you grant least privilege over the MySQL server's management plane: built-in roles such as Reader, Contributor, and the MySQL-specific roles (for example MySQL Server Contributor and MySQL Server Reader) can be assigned at management group, subscription, resource group, or individual server scope, and custom role definitions can be authored to narrow actions to exactly what a team needs. This covers control-plane operations (configuration, firewall rules, backups, replication, deletion). It does not by itself govern data-plane access: who can read or write rows is controlled separately by MySQL logins and grants inside the server, and Microsoft Entra authentication for MySQL (with Entra group-based database users) is the mechanism that ties identity to data access. Minimum access across both planes therefore requires RBAC assignments plus in-database privilege design, and neither is enforced until configured.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-azure-ad-authentication",
+          "rel": "reference",
+          "title": "Microsoft Entra authentication for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "ed591f5b-1ac7-4069-a2f0-dc7adf51d242",
+      "status": "partial",
+      "statement": "Azure Database for MySQL can be placed in a virtual network through a delegated subnet (VNet integration, Flexible Server) or reached privately via Private Link private endpoints, and public network access can be switched off so the only inbound path is the private one. Private DNS zones resolve the server name to the private address. NSGs on the delegated subnet and on client subnets, plus Azure Firewall for egress filtering and logging, give controlled and monitored paths between zones. The gap: the service itself does not define zones, classify business criticality, or enforce inter-zone policy. Segmentation is only as good as the customer's VNet, subnet, NSG and firewall design, and NSG support on the delegated subnet is limited (service tags and port rules only, no application security groups). Treat this as a design obligation on the customer, supported but not delivered by the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-private-link",
+          "rel": "reference",
+          "title": "Private Link for Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking-vnet",
+          "rel": "reference",
+          "title": "Azure Database for MySQL flexible server VNet integration"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Database for MySQL is a managed PaaS database, so most ISM controls land on the consumer's configuration of the service rather than on Microsoft. The relevant Australian instruments are the ACSC ISM (ISM-#### controls), the Privacy Act 1988/APPs (OAIC), the SOCI Act 2018 (Cyber and Infrastructure Security Centre), and APRA CPS 234 for financial entities. Key ISM areas the service can support include database encryption at rest with customer-managed keys, TLS in transit, Entra ID authentication, auditing/diagnostic logs to a Log Analytics or storage destination, private networking via Private Link, and geo-redundant backup. Gaps: the service does not itself enforce ISM event-log retention periods, privileged access review cadence, or vulnerability management of the consumer's schema and data; those remain consumer obligations. No live deployment is asserted.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/",
+          "rel": "reference",
+          "title": "Azure Database for MySQL documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/security-overview",
+          "rel": "reference",
+          "title": "Azure database security baseline (applies to MySQL Flexible Server patterns)"
+        },
+        {
+          "href": "https://www.oaic.gov.au/privacy/australian-privacy-principles",
+          "rel": "reference",
+          "title": "OAIC Australian Privacy Principles"
+        },
+        {
+          "href": "https://www.cisc.gov.au/legislation-regulation/soci-act-2018",
+          "rel": "reference",
+          "title": "SOCI Act 2018"
+        },
+        {
+          "href": "https://www.apra.gov.au/prudential-standard-cps-234-information-security",
+          "rel": "reference",
+          "title": "APRA CPS 234"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Database for MySQL is Microsoft's managed MySQL database service, offered as Flexible Server (single or zone-redundant HA) and the older Single Server. Microsoft runs patching, backups and the host OS; you manage schemas, users and network exposure. Key features: automated backups with point-in-time restore, geo-redundant backups, read replicas, zone-redundant HA, maintenance windows, storage autogrow, Entra ID authentication, TLS enforcement, private endpoints and VNet integration, firewall rules, and Microsoft Defender for open-source databases. It is commonly paired with App Service, AKS, Functions, Key Vault, Private DNS, Log Analytics and Azure Monitor. Security relies on disabling public access, using private endpoints, least-privilege database accounts, TLS-only connections, auditing and Defender alerts. Note that ISM compliance depends on your configuration, not the service alone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/overview",
+          "rel": "reference",
+          "title": "Azure Database for MySQL Flexible Server overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-security",
+          "rel": "reference",
+          "title": "Security in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-networking",
+          "rel": "reference",
+          "title": "Networking options for Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-databases-introduction",
+          "rel": "reference",
+          "title": "Microsoft Defender for open-source relational databases"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Database for MySQL is covered by the Microsoft SLA for Azure Database for MySQL (separate terms for Single Server, now retired, and Flexible Server), which commits to a monthly availability percentage for the database service itself; it is a service credit commitment, not a guarantee of your application's availability. It says nothing about RTO or RPO. Those are design outcomes you must engineer: zone-redundant or zone-redundant HA gives automatic failover within a region (short, provider-documented failover times, but not an SLA-stated RTO), and geo-restore or read replicas across regions support DR with RPO driven by backup frequency and replication lag. Validate RTO/RPO by testing failover and restore yourself.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-sql/database/business-continuity-high-availability-disaster-recovery-hadr-overview",
+          "rel": "reference",
+          "title": "Business continuity and HADR overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-high-availability",
+          "rel": "reference",
+          "title": "Azure Database for MySQL Flexible Server high availability"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for MySQL"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Azure Database for MySQL has no stop/deallocate function like a VM; the only true zero-compute state is deleting the server (data is lost unless you export a dump or rely on backups, which expire with the server). Cost levers are: choosing Burstable tier for dev/test, scaling vCores/storage down (storage cannot shrink after increase), stopping the server's compute via the \"stop\" option only on single server... note: Flexible Server supports \"Stop\" for up to 7 days, which halts compute billing while retaining storage charges. Reserved capacity (1-3 yr) cuts compute cost; Azure Hybrid Benefit for MySQL is not offered. Security implications: stopped servers still hold data at rest, firewall rules and TLS settings persist, and long stops risk stale patched versions; deletion must be preceded by verified exports and key/secret revocation.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-compute-storage",
+          "rel": "reference",
+          "title": "Compute and storage options in Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/how-to-stop-start-server-portal",
+          "rel": "reference",
+          "title": "Stop/start an Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore",
+          "rel": "reference",
+          "title": "Backup and restore in Azure Database for MySQL Flexible Server"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/save-compute-costs-reservations",
+          "rel": "reference",
+          "title": "Azure reservations"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure Database for MySQL offers several performance levers: scaling compute/storage tiers (Burstable, General Purpose, Business Critical), the Flexible Server IOPS scaling option decoupled from storage size, read replicas for read scale-out, and server parameters such as innodb_buffer_pool_size, max_connections, and slow query logging. Security implications matter: enabling slow query logs and audit logs exposes query text, so route them to a protected Log Analytics or storage destination with restricted access; replicas and public endpoints widen the attack surface, so prefer private access and least-privilege replication accounts; and tuning parameters like max_connections can be abused for resource exhaustion. None of these options alone satisfies an ISM control; they must be combined with access control, logging, and monitoring.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-service-tiers-storage",
+          "rel": "reference",
+          "title": "Azure Database for MySQL Flexible Server service tiers and storage"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-read-replicas",
+          "rel": "reference",
+          "title": "Read replicas in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-server-parameters",
+          "rel": "reference",
+          "title": "Server parameters in Azure Database for MySQL"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-monitor-slow-query-logs",
+          "rel": "reference",
+          "title": "Slow query logs in Azure Database for MySQL"
+        }
+      ]
+    }
+  }
+}

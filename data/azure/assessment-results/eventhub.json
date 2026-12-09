@@ -1,0 +1,1123 @@
+{
+  "service": {
+    "slug": "eventhub",
+    "title": "Azure Event Hubs",
+    "uuid": "d2ee72a2-e8f8-4260-846e-d043c5fa52f0"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T21:55:42Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "4897fb4d-c7fe-421d-9239-56355e5b757c",
+      "status": "not-supported",
+      "statement": "Event Hubs does not offer a documented mechanism for decrypting and inspecting TLS traffic at a gateway. The service terminates TLS at its own front end and does not expose a customer-controlled interception point, and Azure Firewall's TLS inspection feature is documented for outbound HTTP/HTTPS traffic, not for the AMQP 1.0 or Kafka protocols Event Hubs clients use. A customer could place a TLS-terminating proxy in front of the namespace, but Event Hubs clients connect to the namespace hostname with service-authenticated TLS, so interception would break the connection or require certificate substitution that Microsoft does not document as supported. The practical control is therefore to prevent uninspected paths existing at all: disable public network access, use private endpoints, and restrict egress from client subnets with network security groups and firewall rules. That limits where traffic can go but does not decrypt it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Network security for Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/firewall/tls-inspection",
+          "rel": "reference",
+          "title": "Azure Firewall TLS inspection"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "a4735cbf-cb2f-4e2a-aed8-a4c16e755c47",
+      "status": "partial",
+      "statement": "Event Hubs gives you no media to sanitise yourself: message data lives on Microsoft-managed storage in the region you choose, and retention is time-based (one to seven days on Standard, up to 90 days on Premium/Dedicated), after which the platform overwrites it. What the service does expose is a set of disposal levers you can document in a procedure: namespace and event hub deletion, capture and checkpoint blobs you own in your own storage account, and customer-managed keys in Key Vault. Revoking or deleting the key makes retained data unreadable (cryptographic erasure), and Key Vault key deletion with purge protection gives a controlled, auditable path. Deletion of a namespace or hub is recorded in the Azure Activity Log, which you can route to a Log Analytics workspace, a storage account or an event hub via a diagnostic setting, and query with alerts. The gap: Event Hubs has no soft delete or purge protection of its own for namespaces or messages, and no immutability policy on message data, so accidental deletion is immediate and unrecoverable. Your procedure must therefore rely on Key Vault purge protection, resource locks, and your own retention of exported data.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features",
+          "rel": "reference",
+          "title": "Event Hubs features"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "5029012b-4078-4339-b564-ace1f4dee6e2",
+      "status": "partial",
+      "statement": "Event Hubs has no environment concept of its own: a namespace is just a container for hubs, and nothing in the service distinguishes a test namespace from a production one. Segregation is therefore built from Azure's general constructs. Separate subscriptions give the strongest boundary, with separate billing, resource quotas, role assignments and policy scope, and they are the only option that cleanly separates quota and cost. Management groups group subscriptions for policy and access but do not themselves hold namespaces. Resource groups scope RBAC and policy but share the subscription's quotas and are easy to cross-assign. Virtual network isolation via private endpoints and network rules keeps traffic paths apart, but a namespace can be reached from any network that is permitted, and public endpoints remain unless disabled. Managed identities separate workload identity but do not separate data. Event Hubs itself cannot enforce that a test producer never writes to a production namespace; that depends on RBAC discipline and network design.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features",
+          "rel": "reference",
+          "title": "Event Hubs features"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas",
+          "rel": "reference",
+          "title": "Event Hubs quotas and limits"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/private-link-service",
+          "rel": "reference",
+          "title": "Allow access to Event Hubs via private endpoints"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "247e6bb1-fa2b-4872-abd3-3dab91fd42ec",
+      "status": "partial",
+      "statement": "Event Hubs has no per-user access model: clients authenticate with Microsoft Entra ID identities or with SAS keys and SAS tokens, and the namespace has no notion of a user whose access can be suspended. What can be done same-day is to remove the credential or the network path. Deleting or rotating a SAS key or policy immediately invalidates every token minted from it, and disabling public network access or restricting the firewall to selected networks cuts off clients that arrive over the internet. Both are fast to reverse. The limits are real: rotating a key affects every consumer sharing it, private endpoint traffic is unaffected by the public access switch, and Entra ID principals keep their data-plane role assignments until those assignments are removed, which is a separate action in the role-assignment model rather than a property of the namespace.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-shared-access-signature",
+          "rel": "reference",
+          "title": "Authorize access with shared access signatures"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-service-endpoints",
+          "rel": "reference",
+          "title": "Network security for Event Hubs"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "81d06841-bdec-4171-869f-b5ef0adac093",
+      "status": "partial",
+      "statement": "Event Hubs has no accounts of its own; identity comes from Microsoft Entra ID, so whether a person holds a separate privileged identity is decided in Entra ID, not in the service. What Event Hubs does provide is the ability to keep privileged access narrow: the data-plane roles (Event Hubs Data Owner, Data Sender, Data Receiver) and the management-plane roles (Owner, Contributor, Reader, Event Hubs Contributor) are distinct, so an administrator can be given a dedicated Entra account holding only the data-plane role needed for a duty, while their day-to-day account holds Reader or nothing. Entra Privileged Identity Management can make those assignments eligible and time-bound. The service cannot enforce that a separate account exists or that it is used solely for privileged duties; that is an identity governance obligation on the customer, and the built-in roles are assignable to any account, including a shared one.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate an application with Microsoft Entra ID to access Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "62b027d5-3309-49d8-9312-4f7d2f870383",
+      "status": "not-applicable",
+      "statement": "Event Hubs is a managed messaging service; it does not provide, host or manage a network intrusion detection or prevention system, and there is no gateway or firewall ruleset within the service for such a device to sit behind. The control's subject matter is a network security appliance placed inside an organisation's perimeter firewall, which is a customer network design decision rather than a capability of this service. Network controls available on Event Hubs namespaces, such as IP firewall rules, virtual network service endpoint rules, private endpoints and the option to disable public network access, restrict reachability but do not inspect traffic or generate intrusion alerts. Any NIDS/NIPS requirement must be met by customer-deployed inspection in the virtual network or by a third-party appliance, not by Event Hubs.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Network security for Azure Event Hubs"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "7cb6380b-3130-45f8-afa6-64b1cbbb5e26",
+      "status": "partial",
+      "statement": "Event Hubs namespaces expose a minimum TLS version setting that can be raised to TLS 1.2, and Microsoft documents TLS 1.2 as the minimum for the service's endpoints; TLS 1.0 and 1.1 can be refused once the setting is applied. The limitation is that the namespace setting tops out at TLS 1.2 — there is no documented option to require TLS 1.3 on Event Hubs endpoints, so a control demanding the newest TLS version cannot be fully satisfied by configuration alone. Clients should also be pinned to TLS 1.2 or later, since the service will otherwise accept whatever the client negotiates above the floor. Verify the current supported maximum in the service documentation before relying on it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/transport-layer-security-configure-minimum-version",
+          "rel": "reference",
+          "title": "Enforce a minimum TLS version for an Event Hubs namespace"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "1b3e27ea-ebe3-4377-9763-28ee26a603d1",
+      "status": "not-supported",
+      "statement": "Event Hubs cannot prevent a privileged user account from reaching the internet, email or web services. It authenticates callers and authorises them against Entra ID roles or SAS policies, and it can be made reachable only over private endpoints, but it has no visibility of, or control over, what else an identity does on the network. Preventing privileged accounts from browsing or using web services is a function of egress filtering on the workstation or virtual network, conditional access and identity governance, none of which Event Hubs provides. The closest the service contributes is that disabling public network access means a privileged operator cannot reach the namespace from an arbitrary internet-connected host, which constrains one destination rather than the account's internet access generally.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorise access with Entra ID"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "a4809890-6420-47db-83cd-5b87c5e40167",
+      "status": "not-applicable",
+      "statement": "Event Hubs is a managed messaging service: there are no server applications hosted on it and no operating system or application instance for a customer to administer. Administrative surfaces are the Azure control plane (namespace, event hub, consumer group, throughput unit and capture settings) and the data plane (send and receive), both governed by Entra ID role assignments rather than by per-application accounts on a server. The closest analogue, a per-application Entra service principal or managed identity scoped to a single namespace with only Event Hubs Data Sender or Data Receiver, is an identity design choice in Entra ID and is not a privileged account for administering a server application. The control's subject matter does not exist here.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features",
+          "rel": "reference",
+          "title": "Event Hubs features"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "b02b4cdb-1bce-4acf-998e-c47b70b07533",
+      "status": "partial",
+      "statement": "Event Hubs does not publish a customer-selectable cipher suite list. Cipher suite selection is negotiated by the underlying Azure front-end and the connecting client, and Microsoft documents the TLS cipher suites supported across Azure services, which include AES-GCM variants such as TLS_AES_256_GCM_SHA384 and TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384. Because the customer cannot pin or restrict the suite set on the namespace, AES-GCM cannot be guaranteed for every connection; a client that offers only non-GCM suites may still be accepted. Customers needing certainty should restrict cipher suites on the client side and confirm the negotiated suite in testing. Treat this as partial rather than implemented.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview#tls-cipher-suites-supported-by-azure",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "f3f19f47-2f9e-4c81-905c-a49f712c82ee",
+      "status": "partial",
+      "statement": "Event Hubs has no administrative plane of its own that can be placed in a segregated management network; control-plane operations go to the Azure Resource Manager endpoint, which is a Microsoft-managed public endpoint. What can be segregated is the data plane: private endpoints keep producer and consumer traffic off the internet, and disabling public network access removes the public data path entirely. Administrative access to the namespace is governed by Entra ID role assignments and, optionally, by a managed identity with a scoped role, rather than by network placement. Restricting who can reach the ARM control plane, and providing a segregated jump path for administrators, requires Azure Bastion, Azure Firewall and conditional access policies outside Event Hubs. Event Hubs cannot itself enforce that administrators connect only from a management zone.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate applications with Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "3cbd850f-2a1f-4610-82d1-21fcd4c217ea",
+      "status": "not-applicable",
+      "statement": "Event Hubs is a managed platform service; there is no workstation or server operating system under the customer's control on which a host-based software firewall would be installed. The equivalent restriction of inbound connections is achieved at the namespace boundary through private endpoints, disabled public network access and IP or virtual network rules, and outbound filtering for clients is applied by NSGs and Azure Firewall on the subnets that host the producers and consumers. Those controls belong to the client infrastructure, not to Event Hubs, so this control is not something the service can satisfy or be assessed against.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "d5975c4c-e81c-473c-8f1a-8457b8abb618",
+      "status": "partial",
+      "statement": "Event Hubs documents its own resilience and throttling levers, but the control is a discussion obligation and no Azure document supplies the answers for your tenant. What the platform documents: throughput units and processing units (standard and premium/dedicated tiers) set a hard ingress ceiling, so a flood is absorbed or rejected at the namespace rather than passed downstream; AMQP and Kafka clients receive throttling errors and server-busy responses; auto-inflate can be capped at a maximum unit count; Event Hubs captures and consumer groups let you decouple downstream processing, and downstream services (Functions, Stream Analytics, custom consumers) can be scaled or rate-limited independently. Azure DDoS Protection, when enabled on the virtual network, gives attack telemetry, alerts and mitigation reports, and Azure Monitor metrics and alerts on incoming requests, throttled requests and server errors give the notification thresholds. Costs of an attack are not documented by Microsoft for your subscription; you must model egress, unit scaling and downstream consumption yourself. Pre-approved actions, service shutdown thresholds and upstream-provider blocking arrangements are contractual and must be agreed with Microsoft and your ISP. Treat this as a discussion item, not a satisfied control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-auto-inflate",
+          "rel": "reference",
+          "title": "Automatically scale throughput units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas",
+          "rel": "reference",
+          "title": "Event Hubs quotas and limits"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs-reference",
+          "rel": "reference",
+          "title": "Monitor Event Hubs data reference"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "e9ba88fd-8620-41fc-82c4-b1af5ec1192e",
+      "status": "partial",
+      "statement": "Event Hubs supports segregation through namespace boundaries: each namespace is a separate endpoint with its own throughput and processing unit allocation, its own network rules and its own private endpoint, so a namespace carrying internet-facing or high-risk ingestion can be isolated from namespaces carrying critical internal traffic. Network security perimeter and private endpoint support let you restrict a namespace to specific virtual networks, and IP firewall rules can limit which sources reach a public endpoint. What the service does not do is decide which of your services are critical or enforce separation for you; segregation is achieved only if you deliberately place critical event streams in dedicated namespaces, ideally in a dedicated subscription or virtual network, with their own capacity so that saturation of a shared namespace cannot occur. Shared namespaces, shared throughput units and shared consumer infrastructure undermine the control. This is a design decision you must implement and evidence.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features",
+          "rel": "reference",
+          "title": "Event Hubs features"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security-perimeter",
+          "rel": "reference",
+          "title": "Network security perimeter for Event Hubs"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "589c697e-3539-46f7-961c-2b8e5353e46f",
+      "status": "partial",
+      "statement": "Privileged access to Event Hubs namespaces and their data can be constrained with Azure RBAC: assign the Event Hubs Data Owner role only where entity management is genuinely needed, and prefer Data Sender or Data Receiver for producers and consumers. Custom role definitions can be built from the Microsoft.EventHubs data actions and control-plane actions so that a principal gets only the specific operations its duty requires, and assignments can be scoped to a single namespace, event hub or consumer group rather than a subscription. The service does not itself limit what a privileged role can do once assigned, and it does not provide a built-in approval or time-bound mechanism; those come from PIM and access review processes. Note also that shared access policies and SAS keys bypass RBAC entirely, so local authentication should be disabled where possible to keep privileged access under role control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-shared-access-signature",
+          "rel": "reference",
+          "title": "Authenticate with shared access signatures"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "9e43145b-6a56-45da-838b-60a3684b81c7",
+      "status": "implemented",
+      "statement": "Privileged access events for Event Hubs are logged in two places. Control-plane changes (namespace creation, deletion, shared access policy and key changes, network and firewall rule changes, role assignments) are recorded in the Azure Activity Log, which can be exported to a Log Analytics workspace, storage account or event hub via diagnostic settings. Data-plane authentication and authorisation events, including SAS and Entra ID access to send and receive, are captured in Azure Event Hubs diagnostic logs (operational and runtime audit logs) when diagnostic settings are enabled. Entra ID sign-in and audit logs for the identities used to administer Event Hubs are separately available and can be routed to the same workspace. All of this requires the customer to enable diagnostic settings and export; the platform does not retain these centrally by default beyond the Activity Log's short default retention.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs",
+          "rel": "reference",
+          "title": "Monitor Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs-reference",
+          "rel": "reference",
+          "title": "Event Hubs monitoring data reference"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "849eab3c-6561-4e68-a449-9fec6ea67479",
+      "status": "partial",
+      "statement": "Event Hubs lets you set retention per entity from one to seven days on Basic and Standard, up to 90 days on Premium and Dedicated, and capture can write event streams to storage or Data Lake on a time or size window. Those settings support business-continuity-driven retention of the stream, but they are operational retention, not a backup regime, and they are not tied to any business criticality classification. Meeting the control requires the customer to define retention and recovery objectives per namespace, configure the retention window and capture accordingly, and export to an immutable store for anything beyond the buffer. Event Hubs offers no policy or template that maps business criticality to a backup schedule.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-capture-overview",
+          "rel": "reference",
+          "title": "Event Hubs Capture"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas",
+          "rel": "reference",
+          "title": "Event Hubs quotas and retention limits"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "6cf14e50-c9be-470d-a09e-e2ef66256a33",
+      "status": "partial",
+      "statement": "Event Hubs itself provides no portable export format and no contractual guarantee of data portability; that obligation sits in your agreement with Microsoft, and the service's technical contribution is limited. What you can do is keep data in a form you control: enable Capture to write Avro files to a storage account you own, which gives you a durable, readable copy independent of the namespace and survives decommissioning; use the Kafka endpoint or the AMQP SDKs to replay or drain retained events to another system before deletion; and export namespace configuration as ARM/Bicep templates. Retention is short (up to seven days on Standard, 90 on Premium/Dedicated), so portability depends on Capture or a downstream consumer being in place before you need it. Note that Capture is not available on the Basic tier and cannot be added retroactively to events already expired. The contractual wording about backups, migration and decommissioning must be negotiated separately; the service cannot supply it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-capture-overview",
+          "rel": "reference",
+          "title": "Capture events through Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-for-kafka-ecosystem-overview",
+          "rel": "reference",
+          "title": "Apache Kafka endpoint in Event Hubs"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "38032ad5-63b8-4b05-89d9-936e4eeefeec",
+      "status": "partial",
+      "statement": "Event Hubs supports dynamic scaling in two distinct senses. Throughput capacity can be scaled automatically: Standard tier namespaces support auto-inflate, which raises throughput units up to a configured maximum when ingress or egress exceeds limits, and Premium tier supports auto-scaling of processing units. Dedicated clusters are scaled manually or by automation. This scaling is reactive to load and bounded by a maximum the customer sets, and it does not scale down automatically in all tiers, so it is not a full elastic response to genuine demand spikes. The provider's documented scaling behaviour and limits can be reviewed and verified in planning, and the customer can test it by driving load and observing throughput unit or processing unit changes and throttling events. Verification of the provider's own capacity headroom is not something the customer can directly test; it relies on published quotas and support channels.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-auto-inflate",
+          "rel": "reference",
+          "title": "Automatically scale up throughput units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas",
+          "rel": "reference",
+          "title": "Event Hubs quotas and limits"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-scalability",
+          "rel": "reference",
+          "title": "Event Hubs scalability"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "4fd2060d-346d-4d3c-a7d4-8e0cb8985a6d",
+      "status": "partial",
+      "statement": "Event Hubs offers availability-zone support through zone-redundant namespaces, where the service keeps three copies of event data across zones in the chosen region and metadata is replicated so the namespace keeps working if a zone fails. This is a namespace-level setting chosen at creation (Standard, Premium and Dedicated tiers; not Basic), and it is not available in every region. Automatic transition between zones is handled by the platform for the data plane, but the customer's own producers and consumers must be configured to retry and reconnect, and any client-side state such as checkpointing in a storage account must itself be zone-redundant. Cross-region continuity is a separate mechanism: geo-disaster recovery pairing (metadata failover, not automatic) or geo-replication for data. So zone-level resilience can be architected in, but the control is only partly satisfied by the service alone because failover of clients and of paired-region recovery is not automatic.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-availability-and-consistency",
+          "rel": "reference",
+          "title": "Availability and consistency in Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-geo-dr",
+          "rel": "reference",
+          "title": "Event Hubs geo-disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-event-hubs",
+          "rel": "reference",
+          "title": "Reliability in Azure Event Hubs"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "b4783fe1-c9c8-4858-b812-8a322248f2dd",
+      "status": "implemented",
+      "statement": "Event Hubs emits platform metrics to Azure Monitor without extra configuration, including incoming and outgoing messages and bytes, throttled requests, server errors, successful and failed requests, active connections, and consumer group and partition level metrics. These can be charted, queried with Log Analytics through diagnostic settings, and alerted on with Azure Monitor alert rules, including metric alerts on throttling or capacity-related metrics and activity log alerts on scaling or failover operations. Azure Service Health and Resource Health provide availability signals for the namespace. Together these give continuous near real-time monitoring of capacity and availability, with the caveat that alert rules, action groups and retention must be configured by the customer and that metric latency is on the order of a minute rather than instantaneous.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-overview",
+          "rel": "reference",
+          "title": "Azure Monitor alerts overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-metrics-azure-monitor",
+          "rel": "reference",
+          "title": "Azure Event Hubs metrics in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs",
+          "rel": "reference",
+          "title": "Monitor Azure Event Hubs"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "34abba1d-096f-45f5-86f4-5a7747e4162f",
+      "status": "partial",
+      "statement": "Event Hubs produces diagnostic logs that record data-plane activity, including successful and failed send and receive operations, with caller identity, namespace, event hub name, consumer group and result, plus authentication and network access events. These can be sent to a Log Analytics workspace, a storage account or an event hub, and retained there for the organisation's required period. Azure Monitor activity logs separately record control-plane changes such as namespace creation and firewall rule edits. What the platform does not provide is a record of the content or volume of each import and export: message bodies are not logged, and per-message transfer accounting is not a native log category. Organisations needing transfer volumes must derive them from client-side instrumentation or from metrics such as incoming and outgoing messages, which are aggregated rather than per-transfer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/diagnostic-logs-overview",
+          "rel": "reference",
+          "title": "Azure Event Hubs diagnostic logs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs-reference",
+          "rel": "reference",
+          "title": "Azure Event Hubs monitoring data reference"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "e3fb7b67-0231-4656-a9e4-6e0421606c68",
+      "status": "partial",
+      "statement": "For suspected malicious activity the fastest levers are credential revocation and network denial. Regenerating a SAS key or deleting the shared access policy invalidates outstanding SAS tokens at once; removing an Entra ID role assignment at the namespace or event hub scope stops that principal's data-plane access on the next token acquisition. Disabling public network access, or setting the firewall default action to deny, blocks internet-origin traffic quickly and is reversible. The gaps: there is no per-client session to kill, so a client already holding a valid Entra ID token keeps working until the token expires (typically up to an hour) unless the role assignment is removed; private endpoint connections must be deleted or their approvals revoked separately; and Azure Policy deny effects apply to control-plane changes, not to existing data-plane traffic, so policy is a guardrail against re-opening access rather than an outage switch.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access with Microsoft Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-private-endpoint",
+          "rel": "reference",
+          "title": "Private endpoints for Event Hubs"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "687ee1cf-0eac-4e93-afae-fd4e0fae0cd1",
+      "status": "partial",
+      "statement": "Event Hubs has no break-glass account concept of its own; emergency access is inherited from Microsoft Entra ID and Azure RBAC. Documented options are: standing emergency identities excluded from Conditional Access, or PIM-eligible assignments with emergency activation (including PIM's documented emergency-access accounts, which bypass approval and are alerted on activation). For data-plane access, Entra ID emergency identities can be granted Azure Event Hubs Data Owner/Receiver/Sender roles, or SAS policies can be used as a break-glass path. Microsoft documents the mechanism and its configuration, but the documentation and periodic testing of the procedure is a customer obligation; nothing in Event Hubs records that a test occurred. Note also that SAS keys and shared access policies are a weaker emergency path than Entra ID identities because they are not tied to a person and are hard to attribute. Treat as partial: the platform supports the method, the organisation must write and exercise it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-security-wizard",
+          "rel": "reference",
+          "title": "PIM emergency access accounts"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "2de8dc71-a02b-4af5-8b5e-93785e2df4c6",
+      "status": "partial",
+      "statement": "Event Hubs has no just-in-time mechanism of its own. JIT administration is delivered by Microsoft Entra Privileged Identity Management, which can make eligible, rather than permanent, the Azure RBAC role assignments that govern Event Hubs namespaces and data, including Event Hubs Data Owner and custom roles. PIM settings support approval by a nominated approver, multi-factor authentication on activation, justification, a maximum activation duration, and notification alerts; activation then creates a time-bound assignment that expires automatically. Two limits apply: PIM governs Azure RBAC roles only, so shared access policy keys and SAS tokens are outside its control and must be handled by disabling local authentication or rotating keys; and PIM eligibility must be configured per assignment, so any permanent assignment left in place defeats the control. The service provides no native time-bound or approval-gated access path.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Microsoft Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Microsoft Entra Privileged Identity Management?"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "3b5d2d6d-6340-4694-99bf-cc1e38d8f1c7",
+      "status": "not-applicable",
+      "statement": "The control concerns logging on to unprivileged operating environments with a privileged account. Event Hubs exposes no operating environment to log on to: customers interact through the Azure portal, ARM APIs, SDKs and AMQP/Kafka endpoints, all authenticated by Entra ID tokens or SAS, and Microsoft manages the underlying hosts. There is no interactive session on a server that a privileged account could be used to open, and no local administrator account in the customer's scope. Separation of privileged from unprivileged use is therefore expressed as role assignment scope and conditional access policy in Entra ID, not as a logon restriction on an operating environment. Nothing in Event Hubs can be configured to satisfy or breach this control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features",
+          "rel": "reference",
+          "title": "Event Hubs features"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "77adbdec-34c3-49f4-b15d-925df1aa5c9c",
+      "status": "partial",
+      "statement": "Event Hubs does not hold backups, so separation of backup administrators from other privileged users is not something the service can enforce. The separation has to be built in the target store: Azure Backup supports a Backup Contributor and Backup Operator role set distinct from subscription Owner, and a locked immutable vault policy blocks even an Owner from deleting recovery points. For blob-based exports, immutable policies and legal holds are enforced by the storage platform regardless of the caller's role, and Azure RBAC plus deny assignments can restrict deletion. The residual gap is that whoever holds Owner or User Access Administrator on the subscription can still change role assignments unless the customer uses Privileged Identity Management, deny assignments or a separate subscription for the backup estate.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-rbac-rs-vault",
+          "rel": "reference",
+          "title": "Azure Backup RBAC"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments",
+          "rel": "reference",
+          "title": "Azure deny assignments"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "9b15106a-749c-423e-a051-af20a70bf375",
+      "status": "not-applicable",
+      "statement": "This control concerns physical media that cannot be wiped and must therefore be destroyed. Event Hubs is a fully managed streaming service: you never hold, handle or dispose of disks, tapes or appliances, and Microsoft is responsible for the end-of-life destruction of its own hardware under its datacentre processes. The only media-like artefacts in your scope are the storage accounts you attach for Capture and checkpointing, and those are Azure Storage resources whose disposal is governed by Storage's own controls, not Event Hubs'. There is nothing in Event Hubs for you to sanitise or destroy, so the control has no subject matter here. If you need assurance about Microsoft's hardware destruction, that is an inherited-control question answered through the IRAP assessment of Azure, not through anything you configure in the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-capture-overview",
+          "rel": "reference",
+          "title": "Event Hubs Capture overview"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "82c47883-c52b-423d-9185-273b023d0f49",
+      "status": "partial",
+      "statement": "Event Hubs traffic to the service endpoints is encrypted with TLS, and the namespace can be restricted so that only private endpoint connections or selected virtual networks are accepted, which keeps traffic on the Microsoft backbone or the customer's private address space rather than the public internet. Network security groups can be applied to the client subnets and to private endpoint subnets to constrain flows. The gap is that the service does not itself enforce encryption for every path: the customer must disable public network access, use private endpoints, and configure the minimum TLS version, and any client that connects over the public endpoint with SAS or AMQP still relies on TLS being negotiated. There is no service-side mechanism that inspects or guarantees payload encryption, so end-to-end protection of message content remains a customer responsibility.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/private-link-service",
+          "rel": "reference",
+          "title": "Allow access to Event Hubs via private endpoints"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "630ac9a7-92a4-4844-a5dc-4fcc734f1e32",
+      "status": "partial",
+      "statement": "Unprivileged, day-to-day access to Event Hubs data is expressed through the Data Sender and Data Receiver roles, which can be assigned at the narrowest practical scope: a single event hub for a producer, or a consumer group for a reader. Custom roles can further restrict a principal to send-only or listen-only actions on named entities. The service does not enforce a default-deny posture beyond RBAC itself, and it does not distinguish privileged from unprivileged access on its own; the classification is a customer decision reflected in which roles are assigned. Where shared access policies remain enabled, a SAS key holder can send or receive regardless of role assignment, which undermines the restriction, so disabling local authentication and relying on Microsoft Entra ID authorisation is the documented way to make role-based limits effective.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Microsoft Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-disable-local-auth",
+          "rel": "reference",
+          "title": "Disable local authentication in Event Hubs"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "9b86ebb4-eddc-4606-8918-b71c88c773f0",
+      "status": "not-supported",
+      "statement": "Event Hubs is a managed data-plane service, not a remote administration channel, and it offers no mechanism to constrain a provider's access to approved management tools, source addresses or time windows. Microsoft support and engineering access to the underlying infrastructure is governed by Microsoft's own personnel and just-in-time access controls, which an organisation cannot configure, approve per session, or audit at the control level. On the customer side, network restrictions such as private endpoints, IP firewall rules and service endpoint rules limit where clients can connect from, but they apply to your own workloads and do not express an approval of provider access. If provider access must be bounded by approved addresses and windows, that has to be arranged contractually or through a separate access broker, not through this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "e4ebe8d2-d678-41bb-973f-7e1c9fc7d22b",
+      "status": "partial",
+      "statement": "Event Hubs itself does not log Microsoft support or engineer access to a customer namespace in a customer-visible stream. Microsoft's documented mechanism for this is Customer Lock-in for Microsoft Entra tenant (formerly Customer Lockbox), which requires explicit customer approval for support access to customer data and records the request and approval in the tenant's audit log; it is available with the appropriate licensing and must be enabled by the customer. Separately, the customer can independently log all access to the namespace by routing Activity Log and Event Hubs diagnostic logs to a workspace in a subscription the provider does not administer, giving tamper resistance relative to the namespace itself. The gap: Customer Lock-in covers support-initiated access, not all provider-side platform operations, and it is not enabled by default. Timely analysis depends on customer-built alerting (for example Sentinel or Log Analytics rules); Event Hubs provides no anomaly detection of its own.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs",
+          "rel": "reference",
+          "title": "Monitor Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/purview/customer-lockbox-requests",
+          "rel": "reference",
+          "title": "Customer Lockbox requests"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "eb8cdaab-5350-470e-8ce6-0d7f75673a71",
+      "status": "partial",
+      "statement": "Event Hubs does not create application registrations, service principals or OAuth consents in your tenant when you provision a namespace. Data-plane access is granted through Entra ID role assignments (Azure Event Hubs Data Owner, Sender, Receiver) to identities you nominate, and those assignments are visible in the portal, PowerShell and the activity log, so they can be inventoried and reviewed. What the service does not provide is any consent-review workflow, expiry, or usage-based detection of stale assignments; the periodic review, the judgement about excessive permissions and the revocation are customer processes. Note also that shared access signature policies are a separate, non-OAuth credential type that a consent review will not surface, so an inventory built only from Entra ID consents will miss them.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-shared-access-signature",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "dafc3292-14c6-4ed1-94bf-0afb5d49c6b0",
+      "status": "partial",
+      "statement": "Event Hubs supports two credential models. Microsoft Entra ID with a managed identity or service principal gives each application its own identity, and RBAC data-plane roles (such as sender and receiver roles) can be scoped per namespace, per hub or per consumer group, so credentials need not be shared between workloads or environments. Shared access signatures are the weaker path: a SAS key or policy is a bearer secret that any holder can use, keys are per namespace or per entity rather than per application, and the portal and tooling make copying a key between environments easy. SAS also supports a shared access policy per hub, which helps but still means multiple applications share one secret. The service cannot detect or prevent reuse of the same credential across environments; that requires separate namespaces or subscriptions, separate identities per environment, and key rotation discipline. Disabling local SAS authentication on namespaces forces Entra ID and removes the shared-key path.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate an application with Microsoft Entra ID to access Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-managed-identity",
+          "rel": "reference",
+          "title": "Authenticate with managed identities"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-shared-access-signature",
+          "rel": "reference",
+          "title": "Authorize access with shared access signatures"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "24adf2f2-6640-41c7-8787-32c1219954d2",
+      "status": "partial",
+      "statement": "Event Hubs supports two credential models. Entra ID with managed identities removes static secrets entirely for publishers and consumers, and is the documented preferred option. Where shared access signatures are used instead, the namespace and each event hub hold named SAS policies with independently scoped Send, Listen and Manage rights, and these can be revoked or rotated individually without redeploying clients, which supports removing credentials once they are no longer needed. The service does not expire SAS keys on a schedule, does not alert on unused policies, and does not track which client holds which key, so identifying credentials that are no longer required remains a customer responsibility. Keys are also retrievable by anyone holding the list-keys permission, which widens the set of credentials that must be tracked.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-shared-access-signature",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features#security",
+          "rel": "reference",
+          "title": "Event Hubs security features"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "86a17e22-dea6-4eb7-b647-d93d4f2472e7",
+      "status": "not-applicable",
+      "statement": "Event Hubs is a messaging service, not an identity provider or session host. It issues no sign-in sessions, refresh tokens or device-bound authentication artefacts of its own; those belong to Microsoft Entra ID, which is where revocation on credential reset, compromise, device non-compliance or risky sign-in is performed. Within Event Hubs the equivalent artefacts are SAS tokens and Entra ID access tokens. SAS tokens cannot be individually revoked, only invalidated wholesale by rotating or deleting the key or policy that signed them, and Entra ID access tokens are not revocable before expiry. So the control's subject matter, session and refresh-token revocation, does not exist in this service; the revocation capability lives in Entra ID and should be assessed there.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-shared-access-signature",
+          "rel": "reference",
+          "title": "Authenticate with shared access signatures"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "a8718fb5-3feb-4e98-b470-d3b6388dda80",
+      "status": "partial",
+      "statement": "Event Hubs has no native backup artefact of its own, so immutability has to be applied to whatever store the customer exports to. Azure Backup recovery vaults support immutability with a locked policy, and immutable blob storage with version-level legal hold or a time-based retention policy can hold exported event data and namespace configuration. Both mechanisms are enforced by the platform once configured, and a locked vault immutability policy cannot be shortened or removed by anyone, including subscription owners. The gap is that Event Hubs itself does not write to either store: the customer must build and operate the export pipeline, and must choose the retention period and lock it before the control is actually satisfied. Nothing in Event Hubs prevents an operator from deleting the namespace's own data before any export runs.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "2991c678-4ee8-42e6-8054-8160090b5a60",
+      "status": "partial",
+      "statement": "Event Hubs emits control-plane activity through the Azure Activity Log and data-plane access through diagnostic settings categories such as OperationalLogs, RuntimeAuditLogs, ApplicationMetricsLogs and AutoScaleLogs, which can be routed to a Log Analytics workspace, a storage account, or another Event Hub. Customer payloads are not logged by the service, so application-level events must be emitted by the producer. Protection against alteration or deletion is not native to Event Hubs: it depends on the chosen sink. A storage account destination can be made append-only with an immutable blob policy, and a workspace can be locked down with resource locks and restricted RBAC, but Event Hubs itself offers no immutability or legal hold. Retention is likewise a property of the sink, not the namespace; Event Hubs' own retention applies to the stream, not to audit records. Central collection and retention therefore require a customer-configured pipeline.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs",
+          "rel": "reference",
+          "title": "Monitor Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs-reference",
+          "rel": "reference",
+          "title": "Azure Event Hubs monitoring data reference"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "68b1e2ac-289a-427e-9dde-e9ac2b70032e",
+      "status": "partial",
+      "statement": "Event Hubs emits a rich control-plane and data-plane telemetry stream: Azure Activity Log for namespace, entity and authorization changes; resource logs for runtime and error conditions; and metrics for throttling, incoming/outgoing messages, consumer lag and connection counts. These can be routed to a Log Analytics workspace, a storage account or an event hub, and Microsoft Defender for Cloud's Defender for Resource Manager and Defender for Cloud Apps-style anomaly detections, plus Microsoft Sentinel analytics rules and Azure Monitor alert rules, can act on them. What the service does not do is analyse its own telemetry: detection logic, tuning and triage are entirely customer responsibilities, and the default diagnostic settings are off, so nothing is captured until configured. Sentinel and Defender for Cloud are separate services with separate cost and configuration. Data-plane payload inspection is not available, so anomalies must be inferred from metadata and volume patterns rather than message content.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs",
+          "rel": "reference",
+          "title": "Monitor Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/security-controls-policy",
+          "rel": "reference",
+          "title": "Azure security baseline for Event Hubs"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "ae29517c-10e8-4590-9219-d68180aff41a",
+      "status": "partial",
+      "statement": "Event Hubs supports the raw material for identity and access baselining but not the baselining itself. Entra ID sign-in and audit logs record which principals obtain tokens for the Event Hubs audience, and the Activity Log records management operations such as namespace creation, shared access policy changes, network rule changes and role assignments. Sentinel can ingest these and UEBA or custom analytics can learn normal patterns. However, Event Hubs has no native baseline, no anomaly scoring and no notion of privileged access sessions; shared access signature usage is recorded only as key name in some logs, and per-client identity for AMQP publishers and receivers is limited unless Entra ID authentication with managed identities is used. Remote access activity is not a meaningful category for a PaaS messaging service. Establishing and maintaining baselines therefore depends on customer-built analytics in Sentinel or a SIEM, and on enforcing Entra ID authentication so that activity is attributable to a principal.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate an application with Entra ID to access Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/monitor-event-hubs-reference",
+          "rel": "reference",
+          "title": "Event Hubs monitoring data reference"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "550ddda6-cc77-441e-9b6d-6bf1044f350d",
+      "status": "partial",
+      "statement": "Microsoft supplies continuously updated detection content through Defender for Cloud and Sentinel's built-in analytics and threat intelligence connectors, and Sentinel supports ingestion of strategic and sector-specific intelligence feeds for custom rules. Event Hubs itself provides no detection content to evaluate or refine, and Microsoft does not publish effectiveness metrics for the detections that touch Event Hubs. Evaluation of whether a rule actually catches, say, a spike in throttled requests or an unusual shared access key being used is a customer exercise: replaying historical logs, red-team or purple-team testing against a non-production namespace, and reviewing alert fidelity. The service's contribution is limited to making the telemetry available and queryable; the refinement loop, intelligence integration and effectiveness testing must be designed and run by the organisation, typically in Sentinel.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management",
+          "rel": "reference",
+          "title": "Defender for Cloud posture management concepts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/understand-threat-intelligence",
+          "rel": "reference",
+          "title": "Threat intelligence in Microsoft Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "d7002a96-7ce8-4e1d-8517-8155622f3912",
+      "status": "partial",
+      "statement": "Event Hubs encrypts data at rest by default with Microsoft-managed AES-256 keys, and customers can opt into customer-managed keys held in Azure Key Vault or Managed HSM for the namespace, giving control over key lifecycle and revocation. In transit, the service supports TLS for the AMQP, Kafka and HTTPS endpoints, and the namespace can be configured to reject non-TLS or older TLS versions. The gap is that ASD-approved cryptography is an evaluation judgement: Microsoft publishes FIPS 140-validated cryptographic modules and Azure Key Vault/Managed HSM hold FIPS 140-2 Level 2 and Level 3 validations respectively, but Event Hubs itself does not carry its own ASD cryptographic evaluation, and the customer must confirm the chosen algorithms and key custody meet the approval requirement. Encryption is also not end-to-end at the application layer unless the customer encrypts payloads themselves.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-atrest",
+          "rel": "reference"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "e5dbc7c2-4537-4994-933b-a7a603ada0a5",
+      "status": "partial",
+      "statement": "Event Hubs can be confined to a single network boundary so that data does not cross domains except through controlled paths. A namespace can disable public network access and accept traffic only over private endpoints in a chosen virtual network and subnet, with the private DNS zone privatelink.servicebus.windows.net resolving the namespace to a private address. Network security groups on the subnet and Azure Firewall in a hub network can then filter and inspect traffic to the namespace, and IP firewall rules or service tags can restrict any remaining public path. What the service itself does not do is inspect or verify the content of the AMQP or Kafka payloads crossing that boundary; it authenticates and authorises the sender and receiver but does not validate message content. Content inspection depends on the customer routing traffic through a firewall or gateway, and TLS inspection of AMQP traffic is not a documented Azure Firewall capability.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-ip-filtering",
+          "rel": "reference",
+          "title": "IP firewall rules for Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Network security for Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/private-link-service",
+          "rel": "reference",
+          "title": "Allow access to Azure Event Hubs namespaces via private endpoints"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "a8b0c175-d871-465a-98a8-53b8a0a03f4a",
+      "status": "partial",
+      "statement": "Event Hubs retains events only for the configured retention window (up to 90 days on standard tiers, longer with dedicated tiers), and that retention is a replay buffer, not a backup: it is deleted with the namespace and cannot be restored to an earlier point. Geo-disaster recovery pairing replicates namespace metadata and configuration to a secondary region, and a failover promotes the secondary, but it is asynchronous and does not preserve event data. Restoring a deleted namespace is possible only through soft delete, within the retention window, and only for the namespace and its entities, not their contents. Genuine backup and restoration validation therefore depend on a customer-built export to storage or a recovery vault, plus a rehearsed restore test. Event Hubs provides no restore-validation capability of its own.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features#retention",
+          "rel": "reference",
+          "title": "Event Hubs retention"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-geo-dr",
+          "rel": "reference",
+          "title": "Geo-disaster recovery"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "77a39f9d-eebc-4703-95f0-001d017157e1",
+      "status": "partial",
+      "statement": "Event Hubs supports least privilege through Azure RBAC, but the service itself does not enforce a minimum-access model. Access is granted by assigning built-in roles such as Event Hubs Data Owner, Data Sender and Data Receiver, or narrower custom roles, at a scope of management group, subscription, resource group, namespace, event hub or consumer group. Because assignments inherit downward, a broad scope grants more than the duty requires, so the customer must choose the narrowest scope and role. The built-in Data Owner role is broad (it includes the ability to manage the entity), and the service offers no per-operation data filtering beyond the role definitions. Achieving minimum access across infrastructure, application and data therefore depends on customer role design, scope discipline and periodic review, not on a service setting.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authorize-access-azure-active-directory",
+          "rel": "reference",
+          "title": "Authorize access to Event Hubs with Microsoft Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "f603b195-1161-4590-b28b-6619b35e94f2",
+      "status": "partial",
+      "statement": "Event Hubs supports network zoning at the data-plane boundary. A namespace can be bound to private endpoints in designated virtual networks, with public network access disabled so the AMQP/Kafka endpoints are reachable only through those private addresses; IP firewall rules and virtual network service endpoint rules can further restrict which subnets and addresses may connect when public access is retained. Namespace-level network rulesets apply to the namespace as a whole, not per consumer, and Event Hubs itself provides no zone-to-zone traffic inspection or logging of denied flows. Segmentation of the wider estate, and monitored control of paths between zones, depends on subnet design, NSGs, Azure Firewall and diagnostic logging of the namespace's network rule events, which are separate services the customer must configure and operate. Event Hubs also cannot restrict outbound traffic from the service; egress control is a function of the consuming subnets.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/private-link-service",
+          "rel": "reference",
+          "title": "Integrate Event Hubs with Azure Private Link"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure Event Hubs is a managed streaming/event ingestion service. From an Australian cloud security perspective the applicable controls come from the ACSC ISM (event logging, monitoring, cryptographic protection, access control, gateway/egress, data location), the Privacy Act 1988/APPs (APP 8 offshore disclosure, APP 11 security), APRA CPS 234 (for financial entities), and ASD's cloud security guidance (ISM cloud chapter, PROTECTED assessment). Event Hubs itself supports private endpoints, CMK encryption, Entra ID auth, diagnostic logs to Log Analytics, and immutable capture to storage — but each control must be verified in your deployment, not assumed.",
+      "links": [
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/",
+          "rel": "reference",
+          "title": "Azure Event Hubs documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/configure-customer-managed-keys",
+          "rel": "reference",
+          "title": "Event Hubs customer-managed keys"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure Event Hubs is a managed, scalable event-streaming ingestion service: producers send events over AMQP, Kafka or HTTPS into partitions, and consumer groups read them with retention-based replay. Key features include throughput units or processing units with auto-inflate, capture to storage, schema registry, geo-disaster recovery and dedicated clusters. It is commonly paired with Stream Analytics, Functions, Fabric/Spark, Synapse, Logic Apps, API Management and Private Link. Security relies on Microsoft Entra ID with managed identities and scoped RBAC, SAS policies with least privilege and rotation, network rules, private endpoints and service endpoints, IP filtering, trusted Microsoft services, TLS with minimum version, customer-managed keys, and Defender for Cloud. Note that Event Hubs offers no per-message authorisation or field-level encryption, and network controls are only effective when public access is disabled.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about",
+          "rel": "reference",
+          "title": "Azure Event Hubs overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate applications with Entra ID"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure Event Hubs is covered by the Microsoft Azure Service Level Agreement, which commits to a monthly availability percentage for the service (higher for Availability Zone–enabled namespaces) and provides service credits if that commitment is missed. That SLA addresses availability of the messaging endpoint only. It does not commit to any recovery time objective or recovery point objective, and it does not cover data loss, geo-failover duration, or client-side recovery. Disaster recovery is a customer design responsibility: geo-disaster recovery pairing with alias-based failover, Availability Zones, and capture/checkpointing to durable storage are the documented mechanisms that let you build toward RTO and RPO targets. Actual RTO/RPO depend on your configuration, failover type (planned vs unplanned), and consumer checkpointing, and must be measured in your own deployment rather than assumed from the SLA.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-geo-dr",
+          "rel": "reference",
+          "title": "Azure Event Hubs geo-disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/reliability/reliability-event-hubs",
+          "rel": "reference",
+          "title": "Reliability in Azure Event Hubs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-availability-and-consistency",
+          "rel": "reference",
+          "title": "Event Hubs availability and consistency"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Event Hubs cost levers: tier choice (Basic/Standard/Premium/Dedicated), throughput units or processing units scaled in/out, auto-inflate with a maximum, namespace/event hub deletion, and geo-disaster recovery or Geo-Replication for standby. There is no deallocate/stop state — a namespace bills while it exists, so the only true shutdown is deletion (or letting a namespace go idle in a lower tier). Security implications: scaling down can drop retention and reduce capacity for audit/telemetry ingestion, so log pipelines may lose events; auto-inflate raises spend silently; deleting a namespace destroys retained events and any keys/SAS policies; disabling public access or using private endpoints and managed identities should be preserved through any cost change. Cost changes are configuration, not evidence of ISM compliance.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas",
+          "rel": "reference",
+          "title": "Event Hubs quotas and limits"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-auto-inflate",
+          "rel": "reference",
+          "title": "Auto-inflate throughput units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-geo-dr",
+          "rel": "reference",
+          "title": "Geo-disaster recovery"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-federation-overview",
+          "rel": "reference",
+          "title": "Replication and federation"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Event Hubs throughput is tuned mainly through tier and capacity choices: Standard tier with throughput units (auto-inflate), Premium and Dedicated tiers with processing units or capacity units, and the newer Standard/Premium scaling model. Partition count is fixed at creation and sets the ceiling on parallel consumers, so size it up front. Batch sending, AMQP over persistent connections, publisher partitioning by partition key, and the Event Processor client with multiple consumer instances improve effective throughput. Geo-replication and availability-zone options affect resilience rather than raw throughput. Security implications: auto-inflate and higher tiers raise cost and widen the blast radius of a runaway producer; partition keys can leak business identifiers into telemetry; shared access signature keys and connection strings used by high-volume producers should be replaced with Microsoft Entra ID managed identities and least-privilege roles, and network restrictions (private endpoints, IP firewall, trusted services) should be applied so scaling does not open public ingress. None of this proves a live deployment meets ISM controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-scalability",
+          "rel": "reference",
+          "title": "Event Hubs scalability"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-auto-inflate",
+          "rel": "reference",
+          "title": "Auto-inflate throughput units"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-dedicated-overview",
+          "rel": "reference",
+          "title": "Event Hubs Dedicated"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-features",
+          "rel": "reference",
+          "title": "Event Hubs features overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/authenticate-application",
+          "rel": "reference",
+          "title": "Authenticate with Microsoft Entra ID"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/event-hubs/network-security",
+          "rel": "reference",
+          "title": "Event Hubs network security"
+        }
+      ]
+    }
+  }
+}

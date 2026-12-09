@@ -1,0 +1,1206 @@
+{
+  "service": {
+    "slug": "netapp",
+    "title": "Azure NetApp Files",
+    "uuid": "782f1227-cd23-4d57-ab5b-380a3aea3394"
+  },
+  "assessment": {
+    "source": "LLM-generated assessment against the ACSC ISM (Australian context)",
+    "model": "deepseek-chat",
+    "temperature": 0.05,
+    "generated": "2026-12-08T22:34:26Z",
+    "ism": {
+      "catalogue": "../data/ism/ISM_catalog.json",
+      "version": "2026.09.4",
+      "url": "https://www.cyber.gov.au/ism/oscal",
+      "licence": "CC BY 4.0"
+    },
+    "prompts-file": "data/azure/assessment-prompts.json",
+    "statement": "LLM opinion about what the service's documented capabilities can support. Not a vendor attestation, not an assessment of any live deployment, and not evidence of compliance. Review before relying on it."
+  },
+  "requirements": [
+    {
+      "control-id": "ism-0263",
+      "uuid": "b338fe3b-7374-4cb1-bfaf-a83dd246046e",
+      "status": "not-supported",
+      "statement": "Azure NetApp Files serves NFS and SMB file protocols; it does not present a TLS gateway, and there is no TLS session terminating at the service that could be decrypted and inspected. NFSv3 and NFSv4.1 traffic is not TLS-wrapped, and SMB 3.x encryption, where enabled on the volume, encrypts in transit between client and server but is not a gateway that a firewall can intercept. Azure Firewall TLS inspection applies to outbound HTTPS flows routed through the firewall; it cannot decrypt NFS or SMB traffic to an ANF volume, and inserting a firewall between clients and the ANF delegated subnet is not a supported topology for volume data. Kerberos-based SMB signing and encryption plus export policy and share ACLs are the available controls, but they are not decryption and inspection of TLS. If the organisation needs inspected TLS egress, that must be applied to other traffic classes, not to ANF file access.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "SMB volume encryption in transit"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-0348",
+      "uuid": "807f6af4-d91b-4a9d-9d80-005cb6a69a56",
+      "status": "partial",
+      "statement": "Azure NetApp Files gives you the technical primitives for sanitisation but not a sanitisation process. Volumes can be deleted, and soft delete retains deleted volumes for a configurable period (7 to 255 days) so an accidental or premature deletion can be reversed; purge protection on a NetApp account or volume blocks deletion of soft-deleted volumes until the retention period expires, which prevents a rushed purge. Customer-managed keys in Azure Key Vault can be revoked or deleted to render volume data cryptographically unreadable, and snapshots and backups can be deleted alongside the volume. What the service does not provide is the documented procedure, the approval workflow, the sanitisation register or the evidence trail that the control asks for. Those must be built by the organisation, using Azure Monitor diagnostic settings to send volume and snapshot deletion events to a Log Analytics workspace, and Azure Policy or resource locks to enforce retention settings. Note also that soft delete and purge protection are retention controls, not sanitisation: they delay destruction rather than perform it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/customer-managed-keys-configure-existing-volumes",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/volume-soft-delete",
+          "rel": "reference",
+          "title": "Azure NetApp Files volume soft delete"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-0400",
+      "uuid": "0f996722-5dea-45b3-a6b8-204973fe1433",
+      "status": "partial",
+      "statement": "Azure NetApp Files has no environment concept of its own: every capacity pool and volume lives in a subscription, resource group and delegated subnet, so segregation is achieved entirely through the Azure resource hierarchy and networking that you design. Separate subscriptions give the strongest boundary, since quotas, RBAC assignments, policy and the ANF resource provider registration are per-subscription, and volumes cannot be shared across subscriptions. Resource groups alone are weak: they scope RBAC and policy but not networking, and a volume in one resource group can still be mounted from any host that can route to its delegated subnet. Virtual network isolation is the practical control on data comingling, because access to an ANF volume is granted by network reachability plus export policy, not by Azure identity. Limits: peering, VPN or ExpressRoute can rejoin networks unless you deliberately avoid it; export policies are IP-based and coarse; and nothing in ANF prevents a production host from mounting a test volume if routing allows it. Cross-subscription replication and backup features can also copy data between environments if misconfigured.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes",
+          "rel": "reference",
+          "title": "Create volumes and configure export policy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-0430",
+      "uuid": "61827693-c74f-4d37-b72d-30f618cc2506",
+      "status": "partial",
+      "statement": "Azure NetApp Files has no service-level kill switch for user access. The control plane is reached through Azure Resource Manager, so access can be withdrawn by removing the user's Azure RBAC role assignments on the NetApp account, capacity pools and volumes, or by removing them from an Entra ID group that carries those roles. Role assignment removal takes effect on the next token acquisition, so existing ARM tokens can persist for their remaining lifetime (up to roughly an hour for the access token, longer for refresh tokens) unless sessions are also revoked. Data-plane access over NFS or SMB is governed by export policy rules and SMB share ACLs, not by Azure RBAC, so a user whose Azure role is removed may still mount and read volumes if the export policy or share permissions still admit them. Both layers must be changed. There is no per-user session inventory in the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Azure NetApp Files storage hierarchy and RBAC"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-0445",
+      "uuid": "46252f9d-d80a-4577-b710-629e77f5b15d",
+      "status": "partial",
+      "statement": "Azure NetApp Files has no service-specific roles of its own; access is governed by Azure RBAC built-in roles (Owner, Contributor, Reader, plus NetApp-specific ones such as the NetApp Files Volume Backup Contributor/Operator and NetApp Files Snapshot Contributor roles) and by the NetApp account's Active Directory connection used for SMB/NFS identity. Azure RBAC does allow a dedicated privileged identity: you can create separate accounts, assign them only the narrow ANF roles needed, and enforce separation with Privileged Identity Management, conditional access and just-in-time activation. However, nothing in the service forces a privileged user to hold a separate account from their day-to-day one, and the built-in Owner/Contributor roles are broad and inherited down to the NetApp account and capacity pool. The control is therefore only partly supported by the platform's identity tooling and depends on customer process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-set-up-capacity-pool",
+          "rel": "reference",
+          "title": "Set up a capacity pool"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Understand the storage hierarchy of Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1030",
+      "uuid": "56dea761-560c-41f5-a6df-6300ec211c4c",
+      "status": "not-supported",
+      "statement": "Azure NetApp Files is a managed file storage service, not a network gateway or firewall. It does not provide a network intrusion detection or prevention system, and Microsoft does not document any capability in the service to inspect traffic for rule violations or to generate NIDS/NIPS alerts. Network security groups and delegated subnets control which sources may reach the service's mount endpoints, but they perform allow/deny filtering only and produce flow logs rather than intrusion detection signatures. Placing a NIDS or NIPS immediately inside an outer firewall is an architectural requirement that must be met by separate network virtual appliances or Azure Firewall Premium IDPS in the traffic path, not by this service. There is no compensating control within Azure NetApp Files for this requirement.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Guidelines for Azure NetApp Files network planning"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-1139",
+      "uuid": "c2b5b9c3-a894-4f43-ab54-fe70ba76de0f",
+      "status": "partial",
+      "statement": "Azure NetApp Files does not expose a configurable minimum TLS version for its data-plane file protocols, because NFS and SMB are not TLS-based. TLS appears only on the management and control paths: the Azure Resource Manager control plane and the NetApp account/volume management APIs, which Microsoft operates and which negotiate modern TLS versions. For SMB, the relevant floor is SMB 3.0 or later with encryption enabled, and for NFSv4.1 Kerberos with privacy; these are protocol-version controls rather than TLS-version controls. The service therefore cannot be said to enforce the latest TLS version for the file data path, and the customer cannot set a TLS minimum on the volume endpoints. Any TLS-dependent access (for example, mounting via a gateway or using HTTPS-based tooling) must be constrained by the customer's own clients and network devices.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-security",
+          "rel": "reference",
+          "title": "Azure NetApp Files security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-overview",
+          "rel": "reference",
+          "title": "Azure encryption overview"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1175",
+      "uuid": "41e80950-cdf1-46de-80b2-2c015b389b2e",
+      "status": "partial",
+      "statement": "ANF does not authenticate privileged users itself; all privileged access is through Microsoft Entra ID roles on the NetApp account, capacity pools and volumes, so the restriction on internet, email and web access for those accounts is enforced by Entra ID conditional access rather than by the storage service. Conditional access policies can block or limit access for privileged accounts to approved networks and compliant devices, and can be scoped to the privileged directory roles used to administer ANF. Azure Bastion removes the need for administrators to reach management hosts over the internet. ANF contributes indirectly by allowing the storage data path to stay private, so an administrator does not need internet-routed access to manage volumes. The gap is that ANF has no setting that prevents a privileged identity from using a browser or mail client elsewhere; that requires Entra ID conditional access, Defender for Cloud Apps and egress filtering on the administrator's own network, all outside ANF.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Azure NetApp Files built-in roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/conditional-access/overview",
+          "rel": "reference",
+          "title": "Microsoft Entra conditional access overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1263",
+      "uuid": "73192837-0072-4572-b058-d48c53a79313",
+      "status": "partial",
+      "statement": "Azure NetApp Files is a managed file-storage service, not a server application with its own local administrator accounts, so the closest equivalent is the set of Azure RBAC principals that can administer NetApp accounts, capacity pools, volumes, snapshots and backups. The provider defines service-specific roles (for example NetApp Files Volume Backup Contributor, NetApp Files Volume Backup Operator and NetApp Files Snapshot Contributor) that let you give distinct identities narrow administrative rights over individual functions rather than a single shared administrator. Combined with separate Entra ID accounts per administrator and PIM, this can satisfy the intent. The service itself does not create or enforce unique per-administrator accounts, and the AD computer/service account used for SMB or dual-protocol volumes is a shared service identity, so the outcome rests on customer configuration.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-manage-snapshots",
+          "rel": "reference",
+          "title": "Manage snapshots"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Understand the storage hierarchy of Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles",
+          "rel": "reference",
+          "title": "Azure built-in roles"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1369",
+      "uuid": "8a703c36-f33c-4274-b27e-7f08632bf3bb",
+      "status": "partial",
+      "statement": "AES-GCM is not a cipher suite the customer can select for Azure NetApp Files volumes, because the file protocols it serves (NFSv3, NFSv4.1, SMB 3.x) do not run over TLS. SMB 3.x encryption uses AES-128-CCM or AES-128-GCM and AES-256-GCM depending on the dialect and the client's negotiated capabilities, so AES-GCM is available on the SMB path but is negotiated rather than mandated by the service. NFSv4.1 with Kerberos krb5p uses the Kerberos encryption types configured in the Kerberos realm, which the customer controls. NFSv3 has no cipher suite at all. The control is therefore only partly supportable: the service offers AES-GCM on SMB but does not let the customer pin it, and offers no TLS cipher control on the data path.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create an SMB volume (SMB encryption)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/configure-kerberos-encrypt",
+          "rel": "reference",
+          "title": "Configure Kerberos encryption"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1385",
+      "uuid": "d9f301b3-a1a4-4221-84a5-36168cb9bc48",
+      "status": "partial",
+      "statement": "ANF has no administrative plane of its own that a customer logs into; administration happens through the Azure control plane (portal, CLI, PowerShell, ARM/Bicep) and through ONTAP-level operations surfaced in the Azure portal. Segregation of that administrative access is therefore delivered by Azure rather than by ANF: Azure Bastion for jump-host access to management virtual machines, private endpoints and Private Link for Azure Resource Manager so control-plane calls do not traverse the internet, Microsoft Entra Privileged Identity Management for just-in-time role activation, and conditional access with named locations. ANF-specific settings that reduce exposure include restricting who holds the NetApp Account Contributor and capacity pool roles, and using Azure Policy to prevent creation of ANF resources outside approved subscriptions and regions. ANF itself cannot enforce that administrators only connect from a segregated management network; that depends on Entra ID conditional access and Azure Firewall or NSG rules on the management subnet, which are separate services the organisation must configure and monitor.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Azure NetApp Files storage hierarchy and permissions"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/bastion/bastion-overview",
+          "rel": "reference",
+          "title": "Azure Bastion overview"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1416",
+      "uuid": "a6e0d540-eeb5-4427-a3d4-0e2c44c549a2",
+      "status": "not-applicable",
+      "statement": "Azure NetApp Files is a managed file storage service. Customers do not run or administer an operating system on the storage nodes, cannot install agents or host-based firewalls on them, and have no visibility into or control over the guest firewall of the underlying ONTAP system. The control's subject matter, a software firewall on workstations and servers, does not exist within ANF. What ANF does expose is a network-level control: network security groups can be associated with the delegated subnet to filter traffic to the storage endpoints, and export policies restrict which client addresses may mount NFS exports. Those are subnet and protocol-level filters, not a host firewall, and they should not be recorded as satisfying this control. The control is met, if at all, on the client workstations and servers that mount ANF volumes, using Defender for Servers or the operating system firewall.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies and NSG support"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    },
+    {
+      "control-id": "ism-1431",
+      "uuid": "584fea75-7656-4080-b84c-a6f268aba865",
+      "status": "partial",
+      "statement": "Azure NetApp Files is a managed NFS/SMB file service reached over a delegated subnet in the customer's VNet, so the DoS conversation is mostly about the platform's own capacity and the customer's network path. Microsoft publishes Azure DDoS Protection as the mechanism for volumetric and protocol attacks against public endpoints, and ANF volumes are not internet-facing by design, which limits exposure. Capacity, cost apportionment, notification thresholds, service-shutdown thresholds, pre-approved actions and upstream-provider arrangements are contractual and operational matters that must be agreed with Microsoft (and any ExpressRoute or peering providers) rather than configured in the service. ANF itself offers no per-client rate limiting, QoS or connection throttling on NFS/SMB, and no customer-visible capacity ceiling beyond volume and throughput quotas, so the customer must build monitoring and response procedures around Azure Monitor metrics and alerts.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-metrics",
+          "rel": "reference",
+          "title": "Azure NetApp Files metrics"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview",
+          "rel": "reference",
+          "title": "Azure DDoS Protection overview"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1436",
+      "uuid": "48808e3e-9114-4173-b40e-53b84dbc995c",
+      "status": "partial",
+      "statement": "ANF volumes live in a delegated subnet inside a customer VNet, so segregation is achieved by placing ANF in its own VNet or subnet, separate from internet-facing workloads, and by using network security groups, VNet peering and private endpoints to control which services can reach the volumes. Microsoft's reference topologies support hub-and-spoke and separate capacity/consumption VNets, which lets a customer keep ANF away from services that are more likely to be targeted. The service does not itself enforce segregation: there is no built-in tenant or workload isolation boundary beyond the subscription, resource group and subnet design the customer chooses, and no ANF-native control that prevents a noisy or attacked workload in the same subnet from consuming volume throughput. Segregation therefore depends on the customer's network architecture and on throughput and QoS planning.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-security",
+          "rel": "reference",
+          "title": "Azure NetApp Files network security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        }
+      ],
+      "from": [
+        "throttling"
+      ]
+    },
+    {
+      "control-id": "ism-1508",
+      "uuid": "7b14c25f-7b76-4fa2-b24d-c00c1475b2e8",
+      "status": "partial",
+      "statement": "Privileged access to Azure NetApp Files can be narrowed in several documented ways. The Owner and User Access Administrator roles are the only ones that can create role assignments, so they can be withheld from storage administrators who only need to manage capacity and volumes. Custom role definitions can be built from the Azure NetApp Files resource provider operations to allow, for example, volume creation and snapshot management without account deletion or role assignment writes. Assignments can be placed at volume or pool scope to confine a privileged operator to a single workload. Privileged Identity Management can make these assignments eligible rather than permanent, with approval, MFA, justification and a bounded activation window. What the service does not do is enforce separation between control-plane administration and data access: an operator with volume management rights can change export policies or mount the volume, so data-plane privilege must be constrained separately through export rules and AD group membership.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Azure NetApp Files built-in roles and hierarchy"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles",
+          "rel": "reference",
+          "title": "Azure custom roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "Configure Privileged Identity Management"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1509",
+      "uuid": "e793996a-46bc-48da-8d74-3022f27c4d1e",
+      "status": "partial",
+      "statement": "Privileged operations on NetApp Files — creating or deleting volumes, changing export policy, taking or restoring snapshots, modifying capacity pools, and role assignments scoped to the account — are recorded in the Azure Activity Log as ARM control-plane events, and can be routed to a Log Analytics workspace, storage account or event hub via diagnostic settings. Entra ID sign-in and audit logs capture the identity side, including PIM activations. However, the NetApp Files data plane is not covered: NFS exports and SMB shares are accessed directly over the network, and file-level operations such as permission changes on SMB shares or root access over NFS do not appear in Azure platform logs. Those require ONTAP auditing or SMB share access auditing configured separately, and NFSv3 has no equivalent user-level audit trail. Central logging is also opt-in — diagnostic settings must be configured per resource.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure Activity Log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Configure diagnostic settings for Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1511",
+      "uuid": "2d0ae637-cecc-4a52-9c01-089f72bb8058",
+      "status": "partial",
+      "statement": "ANF lets the customer define snapshot policies with separate hourly, daily, weekly and monthly schedules and retention counts per volume, and Azure Backup for ANF lets backup policy retention be set to match business criticality. Retention is per-volume and per-policy, so different data classes can be treated differently. However, ANF does not itself map retention to business continuity requirements, does not enforce a minimum retention, and does not report on whether retention meets a stated requirement; that alignment is a customer governance activity. Snapshots also reside in the same account as the volume, so retention that must survive account or subscription deletion needs vaulted backups or copies in a separate subscription or storage account.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-manage-snapshots",
+          "rel": "reference",
+          "title": "Manage snapshots"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1574",
+      "uuid": "3250a76e-2ee1-476f-849b-12c5660d6c59",
+      "status": "partial",
+      "statement": "Azure NetApp Files supports the technical side of portability: volumes can be backed up to Azure storage via NetApp backup, restored to new volumes, replicated cross-region with cross-region replication, and exported over NFS or SMB so data can be copied out to another platform. Snapshots can be restored to a new volume, and volume data can be moved between capacity pools. However, the control is about what is written into the contract with the provider, and no Azure service configuration can satisfy that. Microsoft's Product Terms, the Data Protection Addendum and the Microsoft Trust Center documentation describe data export and deletion commitments, and the ISM compliance offering page records Microsoft's assessed scope, but the organisation must confirm in its own agreement that backup, migration and decommissioning without data loss are covered, including the retention behaviour of soft delete and the exit process for customer-managed keys held in the customer's own Key Vault. Treat the service capabilities as evidence to support the contractual clause, not as a substitute for it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/cross-region-replication-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files cross-region replication"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
+          "rel": "reference",
+          "title": "Microsoft compliance offering: Australian ISM"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1579",
+      "uuid": "e9a958ec-dc1b-4b6c-9b48-ffb5b233113a",
+      "status": "partial",
+      "statement": "ANF capacity is provisioned, not elastic: a volume sits inside a capacity pool with a fixed provisioned size and a service level (Standard, Premium, Ultra, Flexible), and throughput is tied to pool size and QoS type. The pool can be resized and volumes can be grown or shrunk within documented limits, and automatic QoS pools let throughput be redistributed between volumes, but there is no autoscale rule engine in ANF itself that reacts to demand spikes. Dynamic scaling is therefore delivered by the customer's orchestration (Azure Automation, Logic Apps, Functions or CLI/PowerShell calling the resource provider) reacting to Azure Monitor metrics such as consumed capacity and throughput, and by the platform's own headroom. Capacity and availability planning should record the maximum pool and volume sizes, the resize latency, and the fact that scaling is customer-driven. Verify by load-testing a workload to a genuine spike, exercising the automation that grows the pool, and confirming the resize completes and throughput recovers within the planned window.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-metrics",
+          "rel": "reference",
+          "title": "Metrics for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-resize-capacity-pools-or-volumes",
+          "rel": "reference",
+          "title": "Resize a capacity pool or a volume"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-service-levels",
+          "rel": "reference",
+          "title": "Service levels for Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1580",
+      "uuid": "96509ae2-d499-4e26-93a2-4550c71413e6",
+      "status": "partial",
+      "statement": "Azure NetApp Files supports availability-zone placement: a capacity pool can be created as zonal, pinning its volumes to a single zone, or as a zone-redundant pool, which spreads each volume's storage across three zones in the region so the service keeps serving I/O if one zone fails. Cross-zone failover of the storage layer is handled by the platform rather than by customer-run orchestration. What the service does not do is move the compute that mounts the volumes: clients in a failed zone must be failed over by the customer's own architecture (for example zone-redundant VM scale sets or an Azure Site Recovery plan), and cross-region continuity needs cross-region replication or volume replication to a paired region, which is asynchronous and involves a customer-initiated break/failover. So the storage tier can be architected to transition automatically between zones, but the end-to-end online service cannot be made zone-transparent by ANF alone. Test by creating a zone-redundant pool, confirming volume zone placement, and running fault-injection (zone-down simulation) against a workload while measuring I/O continuity and client failover.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes",
+          "rel": "reference"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/cross-region-replication-introduction",
+          "rel": "reference",
+          "title": "Cross-region replication"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/use-availability-zones",
+          "rel": "reference",
+          "title": "Use availability zones for high availability"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1581",
+      "uuid": "a8b03c6c-4108-40db-886d-4ac20c5f5fdd",
+      "status": "implemented",
+      "statement": "ANF emits platform metrics to Azure Monitor at no extra cost, including volume and pool consumed capacity, percentage of pool used, allocated size, throughput, latency, IOPS and snapshot usage, plus activity log entries for control-plane changes. Azure Monitor metric alerts, action groups and alert processing rules can fire on capacity thresholds (for example pool percent used or volume consumed size) and on availability-relevant signals, and diagnostic settings can route metrics and logs to Log Analytics, storage or Event Hubs for dashboards, workbooks and longer retention. This gives continuous, near-real-time monitoring of capacity and availability of the storage service itself. It does not monitor the availability of the application consuming the volumes; that requires the customer to add health probes, Application Insights or Service Health alerts. Test by deliberately filling a volume to breach a threshold, confirming the alert fires and notifies the action group, and reviewing metric latency and retention against the monitoring requirement.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/alerts/alerts-metric-overview",
+          "rel": "reference",
+          "title": "Azure Monitor metric alerts"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Configure diagnostic settings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-metrics",
+          "rel": "reference",
+          "title": "Metrics for Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "high_availability"
+      ]
+    },
+    {
+      "control-id": "ism-1586",
+      "uuid": "fe3b11fe-3912-4c5d-adab-cbd864d20c86",
+      "status": "partial",
+      "statement": "Azure NetApp Files can emit diagnostic settings to a Log Analytics workspace, storage account or event hub, covering volume and capacity events, mount and client activity for NFS, SMB access and authentication events, and audit records for control-plane changes. These logs record who accessed which volume and when, and can be used to evidence imports and exports at the file-access level. What the service does not provide is a native data-transfer log of bytes moved in and out of a volume, nor a record of file copies to external destinations; there is no DLP engine in ANF and no built-in egress accounting. Conditional Access governs identity-based access to the Azure control plane, not file transfers. Building a complete import/export record requires correlating ANF diagnostic logs with network flow logs, firewall logs and client-side auditing in a SIEM, which is a customer-built process.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Configure diagnostic settings for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/monitor-azure-netapp-files",
+          "rel": "reference",
+          "title": "Monitor Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-1591",
+      "uuid": "9ff15bb1-a034-42f1-96a5-c3f37a7b49a8",
+      "status": "partial",
+      "statement": "For suspected malicious activity, the fastest containment options are: remove the principal's Azure RBAC assignments on the NetApp account and its children; revoke Entra ID sign-in sessions so existing tokens stop being honoured; and, for data-plane exposure, tighten or remove the export policy rule for the offending client IP or subnet, or disable SMB share access. Export policy changes apply to new mounts; established NFS sessions are not forcibly torn down by the service, so a client already mounted may retain access until the session ends or the volume is unmounted. Deleting the volume or the NetApp account is immediate and total but destructive and slow to reverse. Azure Policy deny assignments can block new deployments but do not remove existing access. None of these is a single documented 'disable the service' control.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS and dual-protocol volumes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-1610",
+      "uuid": "795a7e69-3613-4a43-ba54-a41482054b35",
+      "status": "partial",
+      "statement": "Azure NetApp Files itself has no emergency-access construct: it is a storage service whose control plane is Azure Resource Manager and whose data plane is NFS/SMB. Break-glass access is therefore assembled from platform features — Entra ID emergency accounts excluded from conditional access, PIM eligible assignments with emergency activation, and Azure Lighthouse or delegated administration for provider access. Microsoft documents these patterns and the need to test them, but the ISM requirement to document and re-test on infrastructure change is a customer governance obligation. NetApp Files contributes only the pieces that must be covered by that test: volume-level export policies and SMB share ACLs, snapshot and backup restore paths, and the ANF-specific resource provider registration and subnet delegation that a recovery procedure depends on. Nothing in the service records or evidences that a test occurred.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access",
+          "rel": "reference",
+          "title": "Manage emergency access accounts in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-1649",
+      "uuid": "a5631a2d-28c5-4e45-990c-3ad01dfac54e",
+      "status": "partial",
+      "statement": "Azure NetApp Files has no service-specific just-in-time mechanism of its own; it relies on Microsoft Entra Privileged Identity Management for Azure resource roles. PIM can make a role assignment eligible at management group, subscription, resource group, account, pool or volume scope, requiring activation with MFA, a business justification, optional approval by a nominated approver, a maximum activation duration and notification. Access reviews and audit history of activations are available in PIM. This covers control-plane administration only. There is no equivalent time-bound activation for data-plane access: NFS export rules and SMB share permissions are static once configured, and a user with an AD account and network reach can mount a volume at any time. Time-bound data access would need to be built by the customer, for example through AD group membership managed by access packages or scheduled scripts, so the control is only partly met by the platform.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure",
+          "rel": "reference",
+          "title": "What is Privileged Identity Management"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-how-to-activate-role",
+          "rel": "reference",
+          "title": "Activate eligible role assignments in PIM"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-1689",
+      "uuid": "b69c793a-dbf5-4da3-b3bf-a0a9623095cd",
+      "status": "not-applicable",
+      "statement": "This control concerns preventing privileged accounts from logging on to unprivileged operating environments. Azure NetApp Files exposes no operating system to log on to: capacity pools and volumes are managed by the provider, and customers do not receive host, console or shell access to the underlying storage nodes. Administrative interaction happens through the Azure control plane (portal, CLI, ARM/Bicep, REST) and through NFS/SMB data-plane mounts from client machines. Because there is no unprivileged operating environment belonging to the service that a privileged account could be used to log on to, the control's subject matter does not exist here. Any equivalent restriction would apply to the customer's own client hosts and Entra ID sign-in policies, which are outside this service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Understand the storage hierarchy of Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "managed_roles"
+      ]
+    },
+    {
+      "control-id": "ism-1707",
+      "uuid": "ca3f1a24-8940-4947-aa0f-612147f6a5ad",
+      "status": "partial",
+      "statement": "ANF's own role model does not separate backup administration from other privileged roles. The built-in roles that can manage snapshots and backups (such as NetApp Backup and Recovery Operator, or Contributor on the account) are not prevented from deleting snapshots or volume backups, and a subscription Owner can remove any ANF resource. Separation is only achievable by combining controls: Azure Backup vault immutability with the vault's multi-user authorisation requirement, which needs a second approver to disable immutability or reduce retention, and Azure RBAC scoping so backup operators hold no delete rights on the vault or storage account. Resource locks add a further barrier against accidental deletion but can be removed by anyone with rights on the lock. These are documented options, but the guarantee depends on customer role design rather than on ANF itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Azure NetApp Files storage hierarchy and roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-1735",
+      "uuid": "e0e9692e-9305-4988-b347-33c7bbe48181",
+      "status": "partial",
+      "statement": "Azure NetApp Files volumes are logical storage on Microsoft-managed hardware; the customer never holds the physical media, so physical destruction of disks is a Microsoft responsibility exercised under its own media handling processes and attested through compliance offerings rather than something the customer can perform or verify per volume. What the customer can do is ensure that data is not recoverable before a volume is released: delete snapshots and backups, then delete the volume, and where cryptographic erasure is required, revoke or delete the customer-managed key in Key Vault so the remaining ciphertext is unusable. Soft delete and purge protection must be configured deliberately, because they will hold deleted volume data for the retention period and therefore delay the point at which the data is gone. There is no customer-facing mechanism to confirm physical destruction of the underlying media, and no per-volume certificate of destruction; that gap has to be closed contractually and through Microsoft's audit reports.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/customer-managed-keys-configure-existing-volumes",
+          "rel": "reference",
+          "title": "Configure customer-managed keys for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/volume-soft-delete",
+          "rel": "reference",
+          "title": "Azure NetApp Files volume soft delete"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-restricted-australia",
+          "rel": "reference",
+          "title": "Microsoft compliance offering: Australian ISM"
+        }
+      ],
+      "from": [
+        "data_disposal"
+      ]
+    },
+    {
+      "control-id": "ism-1781",
+      "uuid": "b8f80c0d-048c-41a8-9135-5da99e297509",
+      "status": "partial",
+      "statement": "Azure NetApp Files volumes are reachable only from a delegated subnet inside a customer virtual network, with no public data endpoint, so the network path is private by design. Encryption of that traffic is protocol-dependent: SMB 3.x encryption can be turned on per share or per server, NFSv4.1 can use Kerberos krb5p for privacy, and NFSv3 carries no encryption of its own. For NFSv3 the customer must add IPsec (for example, site-to-site VPN or ExpressRoute with IPsec) or accept that traffic is unencrypted within the virtual network. Private endpoints and network security groups restrict who can reach the delegated subnet but do not encrypt the payload. The control is partly met because the service supports encrypted transport options but does not enforce encryption for every protocol, and the choice rests with the customer.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-security",
+          "rel": "reference",
+          "title": "Azure NetApp Files security"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-1852",
+      "uuid": "9fae08f3-c904-4e5c-95a4-79d85f2f7767",
+      "status": "partial",
+      "statement": "For users who need to see or use storage without administering it, Azure NetApp Files supports the reader role at any scope, which permits viewing accounts, pools, volumes, snapshots and metrics but no changes. Backup operators can be given the backup contributor role instead of contributor. On the data side, unprivileged access is controlled by NFS export policies with read-only or read-write rules restricted to specific client addresses, export root access set to root squashed or none, and SMB share ACLs backed by Active Directory groups, plus optional Kerberos or LDAP signing settings. These are per-volume settings the customer must configure; the service does not default to a restrictive posture, and a volume created with a permissive export policy or an open share grants broad data access until the customer tightens it. There is no built-in per-file entitlement engine beyond what the underlying NFS/SMB protocol and AD provide.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create an SMB volume"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Azure NetApp Files built-in roles"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS volumes"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-2124",
+      "uuid": "12aca133-3b65-4339-823b-f8c3f59c6096",
+      "status": "partial",
+      "statement": "Microsoft's own access to the ANF control plane and to the underlying storage hardware is governed by Microsoft's personnel access controls, Lockbox and customer lockbox, not by ANF configuration. What the customer can constrain is the network path to the service: ANF volumes are reachable only from delegated subnets in the customer's virtual network, and access can be narrowed with network security groups, subnet delegation, private endpoints for the control plane, and ANF's own export policies that restrict NFS clients by source address and read-only or read-write permission. There is no time-window restriction in ANF export policies, and no ANF feature that limits Microsoft support access to approved source addresses or hours. Approved remote management tooling is likewise outside the service. Source-address restriction is supported; time windows and provider-side tooling restriction are not.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS or dual-protocol volumes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2125",
+      "uuid": "ba893ea9-273b-43d0-af54-f9e47fe62c6b",
+      "status": "partial",
+      "statement": "Where a provider holds delegated access to NetApp Files resources, the resulting operations land in the customer's own subscription Activity Log, which the provider cannot edit or delete, and can be exported to a customer-controlled workspace or immutable storage. Entra ID sign-in logs record the provider's authentication events. This gives the organisation an independent record of provider actions on the control plane. The gap is the data plane: provider access to file data over NFS or SMB is not captured in Azure platform logs, and if the provider is granted data-plane credentials or a delegated administrator role with broad scope, the customer's visibility depends on ONTAP or SMB auditing that the provider may be able to alter. Timely analysis is also not automatic — it requires alert rules, Sentinel analytics or equivalent, which the customer must build. Customer Lockout for provider access is not a NetApp Files feature; it applies to Microsoft support access via the Customer Lockbox mechanism, which is a separate approval workflow.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Azure NetApp Files diagnostic settings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/security/fundamentals/customer-lockbox-overview",
+          "rel": "reference",
+          "title": "Customer Lockbox for Microsoft Azure"
+        }
+      ],
+      "from": [
+        "emergency_access"
+      ]
+    },
+    {
+      "control-id": "ism-2138",
+      "uuid": "1d1c20f1-9370-48e2-9736-b2389aa4c597",
+      "status": "partial",
+      "statement": "Azure NetApp Files does not create application registrations, service principals or OAuth permission grants in the customer tenant as part of provisioning a volume or capacity pool. The control plane is a first-party Microsoft resource provider, and the delegated access that matters is the customer's own: the NetApp Resource Provider service principal (Microsoft.NetApp) must be registered in the subscription, and the ANF backup, snapshot and cross-region replication features rely on the resource provider acting on the customer's behalf. Microsoft does not expose a per-customer consent record for these first-party grants, so the six-monthly review of granted permissions falls to the customer's Entra ID enterprise application and permission-grant reporting. ANF itself provides no inventory, expiry or revocation view of consents, and cannot revoke an unused grant. Review is therefore achievable only through tenant-wide Entra tooling, not through the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-register",
+          "rel": "reference",
+          "title": "Register for Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2143",
+      "uuid": "29fb7c68-b50d-4f04-a2c6-114b359d6ea2",
+      "status": "partial",
+      "statement": "ANF volumes are accessed over NFS or SMB using credentials held by the client, not by the volume, so unique per-environment credentials are largely a function of the identity systems you attach. For SMB, volumes join an Active Directory domain and access is governed by AD users and groups, so separate AD domains or organisational units per environment, combined with distinct service accounts for each environment's clients, give real separation. For NFS, access is by client IP and optionally Kerberos with an AD or Linux realm, so identity separation depends on the realm and keytab you configure. Limits: ANF itself does not issue or rotate credentials, does not enforce that a credential is used by only one workload, and NFSv3 export policies are address-based rather than identity-based. The ANF resource's own management identity is the Azure control plane identity (managed identity or Entra principal) used for ARM operations, which can be scoped per subscription but is not a data-plane credential. Preventing shared credentials across environments therefore relies on your AD design, secret management and client configuration, not on ANF.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS volumes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create an SMB volume"
+        }
+      ],
+      "from": [
+        "data_isolation"
+      ]
+    },
+    {
+      "control-id": "ism-2146",
+      "uuid": "63db2e75-5a89-4535-bd29-7aa0497cd36c",
+      "status": "partial",
+      "statement": "Azure NetApp Files volumes are accessed over NFS or SMB using credentials the customer supplies: AD computer and service accounts for SMB and Kerberos, and optionally a customer-managed key in Key Vault for volume encryption. The service does not mint long-lived static secrets of its own for data access, and it supports disabling local NFS user and SMB guest access so that only directory-backed identities are accepted. However, ANF has no mechanism to detect, expire or revoke a static credential that is no longer needed; that depends on the customer removing AD accounts, rotating the Key Vault key and revoking the delegated identity. The service also cannot enforce credential age. Revocation is a customer process executed in AD, Entra ID or Key Vault, so the control is only partly supported by the service itself.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create an SMB volume for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/customer-managed-keys-configure-cross-region-replication",
+          "rel": "reference",
+          "title": "Customer-managed keys for Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "service_linked_roles"
+      ]
+    },
+    {
+      "control-id": "ism-2148",
+      "uuid": "0cc6bd57-c5e6-45f1-8b7c-d5b64ac22c86",
+      "status": "partial",
+      "statement": "Azure NetApp Files does not issue or manage its own user credentials, refresh tokens or sessions; authentication to the control plane is Entra ID, and to SMB shares it is typically AD DS or Entra Domain Services. Revocation is therefore performed in those identity systems: revoking Entra ID sessions invalidates refresh tokens and forces re-authentication for ARM access, and resetting or disabling the AD account ends SMB access. The gap is that revocation in the identity layer does not terminate an already-established NFS mount or an open SMB session held by a client; the service has no documented mechanism to enumerate and kill active data-plane sessions per user. For NFS, access is controlled by client IP in the export policy rather than by user identity, so per-user revocation is not expressible at all. Conditional Access risk-based revocation applies to the control plane only.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-faqs",
+          "rel": "reference",
+          "title": "Azure NetApp Files FAQs"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access",
+          "rel": "reference",
+          "title": "Revoke user access in Microsoft Entra ID"
+        }
+      ],
+      "from": [
+        "disable_service"
+      ]
+    },
+    {
+      "control-id": "ism-2151",
+      "uuid": "9bb2621c-e040-4d40-8591-ec97b5ce898d",
+      "status": "partial",
+      "statement": "Azure NetApp Files has no native immutability mechanism on its own volumes: snapshots and volume backups can be deleted by anyone holding the relevant data-plane or control-plane role, and the service does not offer a WORM or retention-lock mode on a volume. Technically enforced immutability has to come from a separate service. Azure Backup vaults for ANF support vaulted backups with immutability configured on the vault, and Azure Storage immutable containers with a locked time-based or legal-hold policy can hold exported copies. Both are documented options, but neither is a property of the ANF volume itself, and the immutability only binds once the policy is locked and the backup is actually vaulted rather than left as an ANF snapshot. The control is therefore only partly satisfiable through ANF's own capabilities.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept",
+          "rel": "reference",
+          "title": "Immutable vault for Azure Backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-netapp-files",
+          "rel": "reference",
+          "title": "Back up Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview",
+          "rel": "reference",
+          "title": "Immutable storage for Azure Blob Storage"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-01",
+      "uuid": "b6ab407c-03c2-4f19-9e1d-02ff7eac1dd9",
+      "status": "partial",
+      "statement": "Azure NetApp Files emits control-plane activity through the Azure Resource Manager activity log and, when diagnostic settings are configured, forwards volume-level and account-level logs to a Log Analytics workspace, a storage account, or an event hub. Microsoft documents categories covering file access operations, audit events, and volume/account health, so file-level access and configuration changes can be centralised. Protection against alteration or deletion is not inherent to the service: it depends on the chosen destination. A storage account destination can be made append-only with an immutable blob policy, and a Log Analytics workspace can be locked down with resource locks and role-based access, but Microsoft does not enforce immutability on the NetApp side. Retention is set by the destination, not by Azure NetApp Files, and the service itself keeps only a short activity log window. Central collection, tamper resistance, and retention therefore require deliberate configuration across several services.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings",
+          "rel": "reference",
+          "title": "Diagnostic settings in Azure Monitor"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Configure diagnostic settings for Azure NetApp Files"
+        }
+      ],
+      "from": [
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-02",
+      "uuid": "1cbb08bf-3bbc-4b48-8ba8-1be0709657fb",
+      "status": "partial",
+      "statement": "Azure NetApp Files emits control-plane activity through the Azure Resource Manager activity log (volume, snapshot, export policy, replication and capacity changes) and data-plane telemetry through diagnostic settings to a Log Analytics workspace, storage account or event hub. Microsoft Defender for Cloud's Defender for Storage/Resource Manager plans and Microsoft Sentinel analytics rules can consume these to raise alerts on unexpected administrative actions, mass snapshot deletion, export policy widening or replication peering changes. However, ANF does not natively inspect file-level or NFS/SMB protocol operations: there is no per-file audit trail equivalent to Windows file server auditing, so anomalous data access inside a volume is largely invisible unless the volume is fronted by an SMB client with its own auditing or by a third-party tool. Analysis timeliness depends entirely on the customer configuring diagnostic settings, alert rules and a triage process; the service itself performs no detection.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/activity-log",
+          "rel": "reference",
+          "title": "Azure activity log"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Configure diagnostic settings for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction",
+          "rel": "reference",
+          "title": "Microsoft Defender for Cloud"
+        }
+      ],
+      "from": [
+        "anomalous_behavior",
+        "breach_detection"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-04",
+      "uuid": "b93e1273-5633-4b95-9195-0ab3e41eb7f9",
+      "status": "partial",
+      "statement": "Baselines for identity and credential access can be built from Entra ID sign-in and audit logs and Privileged Identity Management activation records, and remote access baselines from Azure Firewall, VPN and Bastion logs; these are Microsoft platform capabilities that sit alongside ANF rather than inside it. For ANF itself, the useful baseline is the normal pattern of control-plane operations and their callers (which principals create or delete volumes, change export policies, modify snapshot policies, or alter replication), which can be learned from activity log data in Sentinel or Log Analytics. ANF provides no native baseline of NFS/SMB client identity, mount behaviour or file access, so identity and credential access activity against the file data itself cannot be baselined from the service. Establishing and maintaining the baseline is a customer analytics exercise; the service only supplies the raw control-plane events.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-diagnostic-settings",
+          "rel": "reference",
+          "title": "Azure NetApp Files diagnostic settings"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/overview",
+          "rel": "reference",
+          "title": "Microsoft Sentinel overview"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/entra/id-protection/overview-identity-protection",
+          "rel": "reference",
+          "title": "Microsoft Entra ID Protection"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-det-05",
+      "uuid": "f1a11fa6-30ca-4f56-bed6-e435f66ee629",
+      "status": "partial",
+      "statement": "Microsoft Defender for Cloud and Microsoft Sentinel are continuously updated by Microsoft with new detections and threat intelligence, and Sentinel supports scheduled and near-real-time analytics rules plus threat intelligence connectors that can be tuned against sector-relevant feeds. For ANF specifically, there is no ANF-specific detection content library and no vendor-supplied effectiveness reporting; the customer must author and periodically review rules over ANF activity log and diagnostic data, run purple-team or tabletop exercises against them, and retire noisy or stale rules. Microsoft does not publish detection coverage or efficacy metrics for ANF, so evaluation of effectiveness is entirely a customer governance activity. The service supports the control only insofar as it produces the telemetry that such a review depends on.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/detect-threats-built-in",
+          "rel": "reference",
+          "title": "Built-in analytics rules in Microsoft Sentinel"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/sentinel/threat-intelligence-integration",
+          "rel": "reference",
+          "title": "Threat intelligence integration in Microsoft Sentinel"
+        }
+      ],
+      "from": [
+        "anomalous_behavior"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-08",
+      "uuid": "de465adf-1e1c-4e3e-8525-e5635a4549ef",
+      "status": "partial",
+      "statement": "Azure NetApp Files encrypts volumes at rest by default with AES-256, using platform-managed keys or, where the customer opts in, customer-managed keys held in Azure Key Vault or Managed HSM (including double encryption for cross-region replication). In transit, NFSv3 and SMB traffic can be protected: SMB 3.0 and later supports encryption, and NFSv4.1 can use Kerberos with krb5p privacy, while NFSv3 has no native transport encryption and relies on IPsec or a private network path. The control is only partly met because the service does not enforce a single approved-cryptography posture across all protocols: NFSv3 remains unencrypted unless the customer adds IPsec, and the choice of key custody, protocol and Kerberos mode is a customer decision. Nothing here is verified in a live deployment.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create an SMB volume (SMB encryption)"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-security",
+          "rel": "reference",
+          "title": "Azure NetApp Files security"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/configure-kerberos-encrypt",
+          "rel": "reference",
+          "title": "Configure Kerberos encryption (krb5p)"
+        }
+      ],
+      "from": [
+        "data_encryption"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-09",
+      "uuid": "2482cb7c-70d2-4398-ac7d-2d38fb853ea8",
+      "status": "partial",
+      "statement": "Azure NetApp Files is a managed NFS/SMB file service reached over a delegated subnet inside the customer VNet, so the boundary between security domains is the VNet edge and the client-to-volume path. Native options that bear on this: volumes can be restricted to a delegated subnet with network security groups applied to that subnet, and access can be limited to specific client IP addresses or subnets on the volume export policy (NFS) or SMB share ACLs. Private endpoints are not available for ANF volumes themselves; the service is inherently private, with no public data path, and traffic to Azure NetApp Files control-plane endpoints can be forced through a firewall. However, ANF does not inspect or verify the content of file traffic between domains, and cross-domain flows to on-premises or other VNets depend on peering, VPN or ExpressRoute design plus Azure Firewall or an NVA in a hub. Inspection and verification therefore rest on customer-built network architecture, not on the service.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS volumes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create an SMB volume"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        }
+      ],
+      "from": [
+        "data_exfiltration"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-10",
+      "uuid": "4f171f08-0cdc-41c1-99a6-e4adcb717bc2",
+      "status": "partial",
+      "statement": "ANF provides scheduled snapshot policies at hourly, daily, weekly and monthly intervals, and Azure Backup for ANF provides policy-driven snapshot and vaulted backup with retention settings. Restore is supported by reverting a volume to a snapshot, cloning a volume from a snapshot, and restoring from the backup vault to a new or existing volume. What ANF does not provide is any validation of restoration: there is no built-in restore-testing, integrity verification or reporting that proves a restore will work. Proving restoration capability requires the customer to run periodic test restores into a separate volume and record the results. Snapshot policies also do not protect against deletion of the parent volume or account, so a secure backup posture needs vaulted backups plus customer-run restore testing.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-manage-snapshots",
+          "rel": "reference",
+          "title": "Manage snapshots"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files backup"
+        }
+      ],
+      "from": [
+        "accidental_deletion"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-12",
+      "uuid": "eb810dad-f550-4950-9de7-515d16818d94",
+      "status": "partial",
+      "statement": "Azure NetApp Files is governed by Azure RBAC at the control-plane level, and the built-in roles are already scoped to the service: a reader role that only lists accounts, pools and volumes, a contributor role that can manage the service but not grant access to others, and a backup contributor role limited to backup operations. Assignments can be made at management group, subscription, resource group, account, capacity pool or individual volume scope, so a team can be given rights over one pool or one volume rather than the whole subscription. Data-plane access is separate: SMB share permissions, NFS export policies and export root access rules, and Active Directory or LDAP identity determine who can read or write file data, and those are configured per volume by the customer. Least privilege across both planes therefore depends on the customer designing role assignments and export/share rules together; the service supplies the mechanisms but does not enforce a minimum-access model on its own.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Storage hierarchy and RBAC scopes for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS volumes"
+        }
+      ],
+      "from": [
+        "access_control"
+      ]
+    },
+    {
+      "control-id": "ism-principle-pro-18",
+      "uuid": "161bdacc-f932-43ab-b2b6-e7e1d474b087",
+      "status": "partial",
+      "statement": "Azure NetApp Files volumes are reached over a delegated subnet in the customer's virtual network, so the storage data path is already inside the customer's network boundary rather than exposed to the internet. Segmentation is expressed through virtual network peering, hub-and-spoke topologies, user-defined routes and network security groups on the delegated subnet, and through NetApp account and capacity pool placement in a chosen subscription and region. Azure Private Link and private endpoints are not applicable to the ANF data path itself: ANF does not publish a Private Link service for volume access, and the SMB/NFS endpoints are private IP addresses in the delegated subnet by design. The control-plane endpoint (management.azure.com) is reached through Azure Private Link for Azure Resource Manager if the organisation deploys it. Monitoring of permitted flows relies on NSG flow logs and Azure Monitor, not on ANF itself. The gap is that ANF offers no per-volume or per-client network ACL of its own; export policies for NFS and SMB share permissions govern who may mount, but they are not a zone boundary and must be paired with subnet-level controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS or dual-protocol volumes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Azure NetApp Files network topologies"
+        }
+      ],
+      "from": [
+        "deny_internet_access"
+      ]
+    }
+  ],
+  "notes": {
+    "regulatory_controls": {
+      "summary": "Azure NetApp Files is a first-party Microsoft high-performance file service (NFS/SMB) built on NetApp ONTAP, so it inherits Azure's platform controls but adds its own data-plane surface. From an Australian cloud-security perspective the relevant obligations come from the ACSC ISM (ISM controls on data-at-rest encryption, key management, access control, event logging, gateway/network boundary protection, and media sanitisation), the Privacy Act 1988 / APPs (APP 11 security of personal information, APP 8 cross-border disclosure), the Security of Critical Infrastructure Act 2018 (SOCI) where the workload is a critical infrastructure asset, and APRA CPS 234 / CPS 230 for financial entities. Each applies to how the service is configured, not to the service by default.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/",
+          "rel": "reference",
+          "title": "Azure NetApp Files documentation"
+        },
+        {
+          "href": "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+          "rel": "reference",
+          "title": "ACSC Information Security Manual"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/compliance/regulatory/offering-ism-ism-acsc-australia",
+          "rel": "reference",
+          "title": "Microsoft ISM compliance offering"
+        }
+      ]
+    },
+    "service_overview": {
+      "summary": "Azure NetApp Files is a first-party, fully managed enterprise file storage service in Azure, built on NetApp ONTAP and delivered from Azure datacentres. It offers NFSv3/v4.1, SMB 2.1/3.x and dual-protocol volumes at three performance tiers (Standard, Premium, Ultra), with capacity pools, snapshots, snapshot policies, cross-region replication, backup, and volume-level export/ACL controls. It is commonly paired with Azure Virtual Machines, AKS, Azure VMware Solution, SAP HANA, Azure Backup, ExpressRoute/VPN, and Microsoft Entra ID (for SMB/Kerberos). Security relies on delegated-subnet network controls, NSGs, private endpoints, export policies, SMB ACLs and Kerberos, encryption at rest and in transit, and Azure RBAC plus diagnostic logging — though it is not a substitute for application-layer controls.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/",
+          "rel": "reference",
+          "title": "Azure NetApp Files documentation"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Network topologies and delegated subnets"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-create-volumes-smb",
+          "rel": "reference",
+          "title": "Create SMB volumes and configure AD"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-configure-export-policy",
+          "rel": "reference",
+          "title": "Configure export policy for NFS volumes"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-understand-storage-hierarchy",
+          "rel": "reference",
+          "title": "Storage hierarchy and performance tiers"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files backup"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/cross-region-replication-introduction",
+          "rel": "reference",
+          "title": "Cross-region replication"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-metrics",
+          "rel": "reference",
+          "title": "Metrics and diagnostic logging"
+        }
+      ]
+    },
+    "service_levels": {
+      "summary": "Azure NetApp Files is covered by the Azure SLA for the service, which commits to a monthly availability percentage for provisioned capacity volumes; it is a financial-backed service credit commitment, not a guarantee of continuous operation. It says nothing about disaster recovery, RTO or RPO. Those are design outcomes you own: cross-region replication and cross-zone replication, plus NetApp SnapMirror and volume snapshots, give documented replication and restore options, but the achievable RTO and RPO depend on your chosen topology, replication schedule and restore testing. The SLA does not substitute for a DR plan, and no SLA can be read as evidence that a deployed environment meets an ISM availability or backup control.",
+      "links": [
+        {
+          "href": "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+          "rel": "reference",
+          "title": "Microsoft Service Level Agreements for Online Services"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-service-levels",
+          "rel": "reference",
+          "title": "Azure NetApp Files service levels"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/cross-region-replication-introduction",
+          "rel": "reference",
+          "title": "Cross-region replication in Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Azure NetApp Files backup"
+        }
+      ]
+    },
+    "cost_control": {
+      "summary": "Azure NetApp Files bills on provisioned capacity, not consumption: you pay for the capacity pool tier you create, plus snapshots, cross-region replication and backup. Cost levers are therefore mostly about provisioning less. Options: (1) Delete volumes and shrink or delete capacity pools — ANF has no stop/deallocate state, so this is the only true \"shut down\"; (2) move data to a lower service level (Standard/Premium/Ultra) or to cool access tiering for infrequently read data; (3) reduce snapshot retention and use manual snapshots instead of a policy; (4) avoid or trim cross-region replication and backup vault copies; (5) right-size volumes and use thin provisioning awareness. Security implications: deletion destroys data and its snapshots irreversibly, so retention and legal-hold obligations must be met first; tiering and replication change where data resides, affecting data residency and sovereignty; snapshot deletion removes recovery points needed for ransomware rollback; removing backup/replication weakens resilience controls. ANF cannot support a \"pause\" control — there is no deallocate equivalent, so any ISM expectation of temporarily disabling an unused service must be met by deletion or by not provisioning it.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-cost-model",
+          "rel": "reference",
+          "title": "Cost model for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-service-levels",
+          "rel": "reference",
+          "title": "Service levels for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/cool-access-introduction",
+          "rel": "reference",
+          "title": "Cool access for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/manage-snapshots",
+          "rel": "reference",
+          "title": "Manage snapshots"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/backup-introduction",
+          "rel": "reference",
+          "title": "Backup for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/cross-region-replication-introduction",
+          "rel": "reference",
+          "title": "Cross-region replication"
+        }
+      ]
+    },
+    "performance": {
+      "summary": "Azure NetApp Files performance is tuned mainly through capacity pool service level (Standard, Premium, Ultra, and Flexible tiers), volume quota size (throughput scales with quota), and manual or auto QoS. Other levers: cool access for cold data, large volumes, multiple volumes/export policies to spread load, cross-region replication for locality, and network design (VNet peering, proximity placement, accelerated networking, ANF-specific network features). Security implications: higher tiers widen the blast radius of a compromised workload, auto QoS can let one volume starve others, cool access moves data to lower-tier storage with different encryption/retention handling, and network feature changes alter NSG and delegated-subnet exposure. None of this proves ISM compliance; it must be validated in deployment.",
+      "links": [
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-service-levels",
+          "rel": "reference",
+          "title": "Service levels for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-performance-considerations",
+          "rel": "reference",
+          "title": "Performance considerations for Azure NetApp Files"
+        },
+        {
+          "href": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-network-topologies",
+          "rel": "reference",
+          "title": "Network topologies for Azure NetApp Files"
+        }
+      ]
+    }
+  }
+}
