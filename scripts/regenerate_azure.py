@@ -38,6 +38,7 @@ AZPOLICY_PATH = REPO_ROOT / "data" / "azure" / "azure-policy.json"
 AZPOLICY_REF = "../data/azure/azure-policy.json"
 ASSESSMENTS_DIR = REPO_ROOT / "data" / "azure" / "assessment-results"
 ISM_REF = "../data/ism/ISM_catalog.json"
+LINK_HEALTH_PATH = REPO_ROOT / "data" / "link-health.json"
 OUT_PATH = REPO_ROOT / "azure" / "azure-services.component-definition.oscal.json"
 
 # Labels for the descriptive assessment prompts, rendered into component remarks.
@@ -60,6 +61,7 @@ DEFAULT_VERSION = "0.1.0"
 META_PATH = REPO_ROOT / "data" / "azure" / "document-metadata.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import document_metadata  # noqa: E402 - local helper, path set above
+import oscal_links  # noqa: E402 - citation helpers (D9)
 
 
 def service_slugs() -> tuple[list[str], dict[str, str]]:
@@ -458,6 +460,17 @@ def _components(names, descs, psrule, prowler, azpolicy, assessments) -> list[di
     return out
 
 
+def link_retrieval() -> dict[str, str]:
+    """URL -> live | dead | unreachable, from the committed audit (D9).
+
+    A URL the audit never saw reads `unknown` rather than `live`: the absence of a
+    measurement is not a clean bill of health.
+    """
+    if not LINK_HEALTH_PATH.exists():
+        return {}
+    return json.loads(LINK_HEALTH_PATH.read_text()).get("retrieval", {})
+
+
 def build(names: dict[str, str], descs=None, psrule=None, prowler=None, azpolicy=None, assessments=None) -> dict:
     if descs is None:
         descs = descriptions()
@@ -472,7 +485,18 @@ def build(names: dict[str, str], descs=None, psrule=None, prowler=None, azpolicy
     # published / last-modified / version come from the committed sidecar so the
     # build stays reproducible; the writer path moves them (document_metadata.py).
     meta = document_metadata.load(META_PATH, SNAPSHOT_DATE, DEFAULT_VERSION)
-    return {
+    components = _components(names, descs, psrule, prowler, azpolicy, assessments)
+    # D9: citations become back-matter resources; the requirement dicts are shared
+    # with `components`, so rewriting them here is what changes the document.
+    requirements = [
+        req
+        for comp in components
+        for ci in comp.get("control-implementations", [])
+        for req in ci.get("implemented-requirements", [])
+    ]
+    resources = oscal_links.build_resources("azure", requirements, link_retrieval())
+    oscal_links.rewrite_links("azure", requirements)
+    doc: dict = {
         "component-definition": {
             "uuid": v4("azure-cloud-services|0.1.0"),
             "metadata": {
@@ -494,9 +518,12 @@ def build(names: dict[str, str], descs=None, psrule=None, prowler=None, azpolicy
                     "support, certification, or live-system state."
                 ),
             },
-            "components": _components(names, descs, psrule, prowler, azpolicy, assessments),
+            "components": components,
         }
     }
+    if resources:
+        doc["component-definition"]["back-matter"] = {"resources": resources}
+    return doc
 
 
 def main() -> int:

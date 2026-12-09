@@ -42,6 +42,8 @@ import json
 import os
 import subprocess
 import sys
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+import check_links  # noqa: E402 - local module, path set above
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -223,6 +225,15 @@ def _models():
             description="One finding per ISM control id you can speak to."
         )
 
+    class LinkFix(BaseModel):
+        model_config = ConfigDict(extra="ignore")
+        control_id: str = Field(alias="controlId")
+        href: str
+
+    class FixResponse(BaseModel):
+        model_config = ConfigDict(extra="ignore")
+        fixes: list[LinkFix] = Field(default_factory=list)
+
     class NoteResponse(BaseModel):
         model_config = ConfigDict(extra="ignore")
 
@@ -231,7 +242,7 @@ def _models():
         )
         links: list[Link] = Field(default_factory=list)
 
-    _MODELS = (Link, Finding, ControlResponse, NoteResponse)
+    _MODELS = (Link, Finding, ControlResponse, NoteResponse, FixResponse)
     return _MODELS
 
 
@@ -402,7 +413,21 @@ def _invoke_structured(llm, schema, messages):
     raise RuntimeError("structured output unavailable — " + " | ".join(errors))
 
 
-def control_prompt_text(prompt: dict, service: str, candidates: dict[str, dict]) -> str:
+def docs_roots() -> dict[str, str]:
+    """slug -> the documentation root derived from that service's live citations.
+
+    Advisory: a service with no root gets the prompt it always had, so this can
+    land before the roots exist and a service whose citations were all dead is not
+    pushed towards a tree nobody verified (D9, G1).
+    """
+    path = REPO_ROOT / "data" / PROVIDER / "docs-roots.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text())
+
+
+def control_prompt_text(prompt: dict, service: str, permitted: dict[str, dict],
+                        docs_root: str | None = None) -> str:
     """The question, plus the control statements the answer must address.
 
     ISM statement prose is supplied as context for the model only. It is never
@@ -418,8 +443,15 @@ def control_prompt_text(prompt: dict, service: str, candidates: dict[str, dict])
         "",
     ]
     for cid in prompt["control-ids"]:
-        c = candidates[cid]
+        c = permitted[cid]
         lines.append(f"- {cid}: {c['statement']}")
+    if docs_root:
+        lines += [
+            "",
+            f"Documentation for this service lives under {docs_root} — cite only pages "
+            "under that root. If a fact is not documented there, say so in `gap` rather "
+            "than inventing a page: a citation that 404s is worse than a stated gap.",
+        ]
     return "\n".join(lines)
 
 
@@ -430,7 +462,8 @@ def note_prompt_text(prompt: dict, service: str) -> str:
 
 
 def assess_control(
-    llm, prompt: dict, service: str, candidates: dict[str, dict], dry_run: bool
+    llm, prompt: dict, service: str, candidates: dict[str, dict], dry_run: bool,
+    docs_root: str | None = None,
 ) -> dict[str, dict]:
     """Returns control-id -> finding, restricted to the prompt's mapped ids."""
     permitted = {cid: candidates[cid] for cid in prompt["control-ids"]}
@@ -449,13 +482,13 @@ def assess_control(
             for cid in permitted
         }
 
-    _, _, ControlResponse, _ = _models()
+    _, _, ControlResponse, _, _ = _models()
     response = _invoke_structured(
         llm,
         ControlResponse,
         [
             {"role": "system", "content": CONTEXT},
-            {"role": "user", "content": control_prompt_text(prompt, service, permitted)},
+            {"role": "user", "content": control_prompt_text(prompt, service, permitted, docs_root)},
         ],
     )
 
@@ -492,7 +525,7 @@ def assess_note(llm, prompt: dict, service: str, dry_run: bool) -> dict:
             ),
             "links": [],
         }
-    _, _, _, NoteResponse = _models()
+    _, _, _, NoteResponse, _ = _models()
     response = _invoke_structured(
         llm,
         NoteResponse,
@@ -507,6 +540,71 @@ def assess_note(llm, prompt: dict, service: str, dry_run: bool) -> dict:
     }
 
 
+def verify_links(llm, requirements: list[dict], service: str,
+                 docs_root: str | None, dry_run: bool) -> tuple[int, int]:
+    """Fetch each citation once, offer one repair round, record what happened.
+
+    The audit measured 17.3% of citations dead and none had ever been fetched. A
+    link that 404s at write time is cheap to fix while the statement is in context,
+    and expensive to discover a month later — so each distinct href is checked
+    here, dead ones get exactly one chance to be replaced from the service's own
+    documentation root, and the outcome is recorded on the link.
+
+    Returns (checked, still_dead).
+    """
+    hrefs = sorted({
+        link["href"] for req in requirements for link in req.get("links", [])
+        if link.get("href", "").startswith("http")
+    })
+    if not hrefs or dry_run:
+        return (0, 0)
+
+    status = {h: check_links.check(h)["status"] for h in hrefs}
+    dead = [h for h in hrefs if status[h] not in check_links.LIVE]
+
+    if dead and docs_root:
+        _, _, _, _, FixResponse = _models()
+        listing = "; ".join(dead)
+        response = _invoke_structured(
+            llm, FixResponse,
+            [
+                {"role": "system", "content": CONTEXT},
+                {"role": "user", "content":
+                    f"These documentation links for {service} do not resolve: {listing}.\n"
+                    f"For each one, give the URL of an existing page under {docs_root} that "
+                    "supports the same claim. If you do not know one, omit that control. "
+                    "Do not invent a path."},
+            ],
+        )
+        for fix in getattr(response, "fixes", []):
+            href = (fix.href or "").strip()
+            if href.startswith("http") and check_links.check(href)["status"] in check_links.LIVE:
+                for req in requirements:
+                    for link in req.get("links", []):
+                        if link.get("href") in dead and req.get("control-id") == fix.control_id:
+                            link["repaired-from"] = link["href"]
+                            link["href"] = href
+                            status[href] = 200
+
+    still_dead = 0
+    for req in requirements:
+        for link in req.get("links", []):
+            href = link.get("href", "")
+            if not href.startswith("http"):
+                continue
+            code = status.get(href)
+            if code is None:
+                code = check_links.check(href)["status"] if link.get("repaired-from") else code
+            if code in check_links.LIVE or code == 200:
+                link["retrieval-status"] = "live"
+            elif code == 404:
+                link["retrieval-status"] = "dead"
+                still_dead += 1
+            else:
+                link["retrieval-status"] = "unreachable"
+    return (len(hrefs), still_dead)
+
+
 def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict, dry_run: bool,
                    scoped_slugs: set[str] | None = None) -> tuple[list, dict, int]:
     """Run every prompt for one service. Returns (requirements, notes, calls).
@@ -518,6 +616,7 @@ def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict
     merged: dict[str, dict] = {}
     notes: dict[str, dict] = {}
     calls = 0
+    roots = docs_roots()
 
     for prompt in prompts["prompts"]:
         scope = prompt.get("applies-to")
@@ -526,7 +625,7 @@ def assess_service(llm, slug: str, service: str, prompts: dict, candidates: dict
             continue
         print(f"  · {prompt['name']}")
         if prompt["kind"] == "control":
-            findings = assess_control(llm, prompt, service, candidates, dry_run)
+            findings = assess_control(llm, prompt, service, candidates, dry_run, roots.get(slug))
             calls += 1
             for cid, finding in findings.items():
                 entry = merged.setdefault(
@@ -796,6 +895,12 @@ def main() -> int:
             print(f"  ERROR: {e}")
             continue
 
+        roots_for_verify = docs_roots().get(slug)
+        checked, dead_links = verify_links(
+            llm, requirements, title, roots_for_verify, args.dry_run
+        )
+        if checked:
+            print(f"  links: {checked} checked, {dead_links} still dead after one repair round")
         out = RESULTS_DIR / f"{slug}.json"
         if args.dry_run:
             # A dry run exists to price a run, not to produce a corpus. Writing

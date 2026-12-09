@@ -475,7 +475,7 @@ because it gives no pre-merge feedback.
    instead of implied completeness.
 ## D9 — citations become back-matter resources, and link health is reported not forced
 
-**Status:** decided, not yet implemented. **Date:** 2026-12-09.
+**Status:** decided, implemented 2026-12-09. **Date:** 2026-12-09.
 
 **Decision.** A requirement's citations move out of inline `links` and into
 `back-matter.resources`, one resource per distinct URL, referenced from the

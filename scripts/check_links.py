@@ -56,7 +56,42 @@ def urls() -> list[str]:
                 u = link.get("href") or link.get("url") or ""
                 if u.startswith("http"):
                     seen.add(u)
+    # Catalogues cite vendor URLs (Security Hub remediation guidance, Prowler
+    # references) that no result file carries — 389 of them on AWS alone. Auditing
+    # only the result files left those reading `unknown` in the document.
+    for f in glob.glob(str(REPO_ROOT / "*/*-services.component-definition.oscal.json")):
+        cd = json.load(open(f))["component-definition"]
+        for res in cd.get("back-matter", {}).get("resources", []):
+            for rlink in res.get("rlinks", []):
+                if rlink.get("href", "").startswith("http"):
+                    seen.add(rlink["href"])
+        for comp in cd["components"]:
+            for ci in comp.get("control-implementations", []):
+                for req in ci.get("implemented-requirements", []):
+                    for link in req.get("links", []):
+                        if link.get("href", "").startswith("http"):
+                            seen.add(link["href"])
     return sorted(seen)
+
+
+def recorded_statuses() -> dict[str, str]:
+    """What the assessments already measured, so a sweep need not repeat it.
+
+    D9 records retrieval-status on every citation at write time. Re-fetching 6,907
+    URLs to learn what the corpus already says would treat the audit as the only
+    source of truth, when the pipeline now knows more than the audit does for
+    anything assessed since. `unreachable` is still re-fetched: it is the one state
+    that might have been a bad minute rather than a missing page.
+    """
+    out: dict[str, str] = {}
+    for f in glob.glob(str(REPO_ROOT / "data/*/assessment-results/*.json")):
+        for req in json.load(open(f))["requirements"]:
+            for link in req.get("links", []):
+                href = link.get("href", "")
+                status = link.get("retrieval-status")
+                if href.startswith("http") and status in {"live", "dead"}:
+                    out[href] = status
+    return out
 
 
 def check(url: str, attempts: int = 4) -> dict:
@@ -85,8 +120,10 @@ def sweep(workers: int) -> None:
         for line in CACHE.read_text().splitlines():
             if line.strip():
                 done.add(json.loads(line)["url"])
-    todo = [u for u in todo if u not in done]
-    print(f"{len(done)} cached, {len(todo)} to check", flush=True)
+    recorded = recorded_statuses()
+    todo = [u for u in todo if u not in done and u not in recorded]
+    print(f"{len(done)} cached, {len(recorded)} already recorded by the assessments, "
+          f"{len(todo)} to check", flush=True)
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with CACHE.open("a") as fh, ThreadPoolExecutor(max_workers=workers) as pool:
         for i, rec in enumerate(pool.map(check, todo), 1):
@@ -100,6 +137,11 @@ def sweep(workers: int) -> None:
 
 def report() -> dict:
     recs = {}
+    # Recorded first: the cache is a measurement, so it overrides a recorded status
+    # when both exist, and a URL only one of them knows still counts.
+    for url, status in recorded_statuses().items():
+        recs[url] = {"url": url, "host": urlparse(url).netloc,
+                     "status": 200 if status == "live" else 404}
     for line in CACHE.read_text().splitlines():
         if line.strip():
             r = json.loads(line)
@@ -142,10 +184,24 @@ def report() -> dict:
         instances += li
         dead_instances += di
 
+    # Bare status strings: the file is committed, so a nested object per URL
+    # tripled its size for information `unresolved` already carries.
+    retrieval = {
+        url: (
+            "live" if r["status"] in LIVE
+            else "dead" if r["status"] == 404
+            else "unreachable"
+        )
+        for url, r in recs.items()
+    }
+
     return {
         "distinct_urls": len(recs),
         "live": sum(1 for r in recs.values() if r["status"] in LIVE),
         "dead": sum(1 for r in recs.values() if r["status"] == 404),
+        # Per-URL status, so a regenerator can stamp a citation's retrieval state
+        # into the document instead of leaving it in prose (D9).
+        "retrieval": retrieval,
         "unresolved": sorted(
             ({"url": r["url"], "status": r["status"]} for r in recs.values()
              if r["status"] not in LIVE and r["status"] != 404),
@@ -163,7 +219,8 @@ def report() -> dict:
             "dead_instances": dead_instances,
         },
         "by_provider": by_provider,
-        "dead_urls": sorted(r["url"] for r in recs.values() if r["status"] == 404),
+        # The dead list is derivable, so it is not duplicated:
+        #   [u for u, s in retrieval.items() if s == "dead"]
     }
 
 

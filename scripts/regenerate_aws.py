@@ -55,6 +55,7 @@ NOTES_TITLES = {
     "regulatory_controls": "Regulatory context",
 }
 OUT_PATH = REPO_ROOT / "aws" / "aws-services.component-definition.oscal.json"
+LINK_HEALTH_PATH = REPO_ROOT / "data" / "link-health.json"
 
 SDK_API = "https://api.github.com/repos/aws/aws-sdk-go-v2/contents/service"
 SDK_RAW = "https://raw.githubusercontent.com/aws/aws-sdk-go-v2/main/service/{slug}/doc.go"
@@ -66,6 +67,7 @@ DEFAULT_VERSION = "0.1.0"
 META_PATH = REPO_ROOT / "data" / "aws" / "document-metadata.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import document_metadata  # noqa: E402 - local helper, path set above
+import oscal_links  # noqa: E402 - citation helpers (D9)
 
 # The shared SDK support package, not a cloud service; excluded from the list.
 _SKIP = {"internal"}
@@ -528,6 +530,17 @@ def _components(names, descs, ctrls, catalog, prowler, assessments) -> list[dict
     return out
 
 
+def link_retrieval() -> dict[str, str]:
+    """URL -> live | dead | unreachable, from the committed audit (D9).
+
+    A URL the audit never saw reads `unknown` rather than `live`: the absence of a
+    measurement is not a clean bill of health.
+    """
+    if not LINK_HEALTH_PATH.exists():
+        return {}
+    return json.loads(LINK_HEALTH_PATH.read_text()).get("retrieval", {})
+
+
 def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=None, assessments=None) -> dict:
     if descs is None:
         descs = descriptions()
@@ -542,7 +555,18 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=N
     # published / last-modified / version come from the committed sidecar so the
     # build stays reproducible; the writer path moves them (document_metadata.py).
     meta = document_metadata.load(META_PATH, SNAPSHOT_DATE, DEFAULT_VERSION)
-    return {
+    components = _components(names, descs, ctrls, catalog, prowler, assessments)
+    # D9: citations become back-matter resources. The requirement dicts are shared
+    # with `components`, so rewriting them here is what changes the document.
+    requirements = [
+        req
+        for comp in components
+        for ci in comp.get("control-implementations", [])
+        for req in ci.get("implemented-requirements", [])
+    ]
+    resources = oscal_links.build_resources("aws", requirements, link_retrieval())
+    oscal_links.rewrite_links("aws", requirements)
+    doc: dict = {
         "component-definition": {
             "uuid": v4("aws-cloud-services|0.1.0"),
             "metadata": {
@@ -567,16 +591,19 @@ def build(names: dict[str, str], descs=None, ctrls=None, catalog=None, prowler=N
                     "props and are opinion, not vendor attestation. Fields that "
                     "accept an empty value are empty; fields that OSCAL requires to be "
                     "non-empty when present (purpose, the array-valued props, links, "
-                    "responsible-roles, protocols, control-implementations, and the "
-                    "top-level import-component-definitions / capabilities / back-matter) "
-                    "are omitted because an empty value is schema-invalid. This records "
+                    "responsible-roles, protocols, control-implementations) are "
+                    "omitted because an empty value is schema-invalid, as are the "
+                    "top-level import-component-definitions and capabilities. This records "
                     "the service inventory and each service's function; it does not "
                     "assert that any service supports any control."
                 ),
             },
-            "components": _components(names, descs, ctrls, catalog, prowler, assessments),
+            "components": components,
         }
     }
+    if resources:
+        doc["component-definition"]["back-matter"] = {"resources": resources}
+    return doc
 
 
 def main() -> int:

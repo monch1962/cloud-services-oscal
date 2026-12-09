@@ -31,6 +31,7 @@ import json
 import sys
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_URL = "https://github.com/usnistgov/OSCAL/releases/download/v1.2.3/oscal_component_schema.json"
@@ -198,6 +199,98 @@ def no_placeholders(doc: dict) -> tuple[bool, list[str]]:
             for req in ci.get("implemented-requirements", []):
                 if "DRY-RUN" in (req.get("description") or ""):
                     errs.append(f"{comp['title']!r} {req.get('control-id')}: dry-run placeholder published")
+    return (not errs, errs)
+
+
+# Documentation hosts a citation may point at. A model that invents a domain is
+# worse than one that invents a path: the path 404s, a bogus domain might resolve
+# to somebody else's page.
+DOC_HOSTS = {
+    "docs.aws.amazon.com", "aws.amazon.com", "health.aws.amazon.com",
+    "learn.microsoft.com", "azure.microsoft.com", "www.microsoft.com",
+    "servicetrust.microsoft.com",
+    "cloud.google.com", "docs.cloud.google.com", "developers.google.com",
+    "support.google.com", "status.cloud.google.com",
+    "docs.openshift.com", "registry.terraform.io", "karpenter.sh",
+}
+
+# `rel` is a TokenDatatype, not an enum, so any token validates — the same hole
+# D6 found in `implementation-status`. `remediation` is vendor-supplied guidance
+# from Security Hub and is kept as a declared extension for the same reason
+# `not-supported` was: no OSCAL value means "how to fix this", and dropping the
+# link would lose the evidence. D9 records the decision.
+REL_VOCABULARY = {"reference", "related", "incorporated-into", "remediation"}
+
+
+def link_shape(doc: dict) -> tuple[bool, list[str]]:
+    """Href and rel must be shaped like a citation we stand behind.
+
+    The OSCAL schema requires only that `href` is a URI, so it accepts `http://`,
+    a made-up host, a URL with a space in it, and any `rel` token at all. This is
+    the deterministic half of D9: shape and vocabulary here, reachability in the
+    audit, because a gate that fetches would fail on a vendor's outage.
+    """
+    errs = []
+    for comp in doc["component-definition"]["components"]:
+        for ci in comp.get("control-implementations", []):
+            for req in ci.get("implemented-requirements", []):
+                for link in req.get("links", []):
+                    href = link.get("href", "")
+                    if href.startswith("#"):
+                        continue  # back-matter reference, checked by back_matter_intact
+                    where = f"{comp['title']!r} {req.get('control-id')}"
+                    if any(c.isspace() for c in href):
+                        errs.append(f"{where}: href contains whitespace")
+                    elif not href.startswith("https://"):
+                        errs.append(f"{where}: href is not https ({href[:60]})")
+                    elif urlparse(href).netloc not in DOC_HOSTS:
+                        errs.append(f"{where}: undeclared host {urlparse(href).netloc}")
+                    rel = link.get("rel")
+                    if rel and rel not in REL_VOCABULARY:
+                        errs.append(
+                            f"{where}: rel {rel!r} is not one of {sorted(REL_VOCABULARY)}"
+                        )
+    return (not errs, errs)
+
+
+def back_matter_intact(doc: dict) -> tuple[bool, list[str]]:
+    """Every internal citation resolves, and every resource says what the audit found.
+
+    D9 moved citations into back-matter, which introduces two failure modes the
+    schema cannot see: a `#uuid` that names no resource (the requirement then cites
+    nothing at all, silently), and a resource with no recorded status (so a dead
+    citation looks the same as a live one).
+    """
+    cd = doc["component-definition"]
+    resources = {r["uuid"]: r for r in cd.get("back-matter", {}).get("resources", [])}
+    errs, cited = [], set()
+    for comp in cd["components"]:
+        for ci in comp.get("control-implementations", []):
+            for req in ci.get("implemented-requirements", []):
+                for link in req.get("links", []):
+                    href = link.get("href", "")
+                    if not href.startswith("#"):
+                        continue
+                    cited.add(href[1:])
+                    if href[1:] not in resources:
+                        errs.append(
+                            f"{comp['title']!r} {req.get('control-id')}: dangling "
+                            f"back-matter reference {href[1:]}"
+                        )
+    allowed = {"live", "dead", "unreachable", "unknown"}
+    for uuid_, res in resources.items():
+        if not res.get("rlinks"):
+            errs.append(f"resource {uuid_}: no rlinks, so it points nowhere")
+            continue
+        for rlink in res["rlinks"]:
+            href = rlink.get("href", "")
+            if not href.startswith("https://"):
+                errs.append(f"resource {uuid_}: rlink is not https ({href[:50]})")
+        statuses = [p["value"] for p in res.get("props", []) if p.get("name") == "retrieval-status"]
+        if len(statuses) != 1:
+            errs.append(f"resource {uuid_}: {len(statuses)} retrieval-status props, expected 1")
+        elif statuses[0] not in allowed:
+            errs.append(f"resource {uuid_}: retrieval-status {statuses[0]!r} is not one of {sorted(allowed)}")
     return (not errs, errs)
 
 
@@ -402,6 +495,14 @@ def main() -> int:
         pv, perrs = no_placeholders(doc)
         print(f"  no-placeholders {'PASS' if pv else 'FAIL: ' + '; '.join(perrs[:3])}")
         ok = ok and pv
+
+        bmv, bmerrs = back_matter_intact(doc)
+        print(f"  back-matter    {'PASS' if bmv else 'FAIL: ' + '; '.join(bmerrs[:3])}")
+        ok = ok and bmv
+
+        lsv, lserrs = link_shape(doc)
+        print(f"  link-shape     {'PASS' if lsv else 'FAIL: ' + '; '.join(lserrs[:3])}")
+        ok = ok and lsv
 
         sv, serrs = status_vocabulary(doc)
         print(f"  status-vocab   {'PASS' if sv else 'FAIL: ' + '; '.join(serrs[:3])}")
