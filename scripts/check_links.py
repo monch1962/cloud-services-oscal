@@ -142,10 +142,24 @@ def report() -> dict:
         instances += li
         dead_instances += di
 
+    # Bare status strings: the file is committed, so a nested object per URL
+    # tripled its size for information `unresolved` already carries.
+    retrieval = {
+        url: (
+            "live" if r["status"] in LIVE
+            else "dead" if r["status"] == 404
+            else "unreachable"
+        )
+        for url, r in recs.items()
+    }
+
     return {
         "distinct_urls": len(recs),
         "live": sum(1 for r in recs.values() if r["status"] in LIVE),
         "dead": sum(1 for r in recs.values() if r["status"] == 404),
+        # Per-URL status, so a regenerator can stamp a citation's retrieval state
+        # into the document instead of leaving it in prose (D9).
+        "retrieval": retrieval,
         "unresolved": sorted(
             ({"url": r["url"], "status": r["status"]} for r in recs.values()
              if r["status"] not in LIVE and r["status"] != 404),
@@ -163,7 +177,8 @@ def report() -> dict:
             "dead_instances": dead_instances,
         },
         "by_provider": by_provider,
-        "dead_urls": sorted(r["url"] for r in recs.values() if r["status"] == 404),
+        # The dead list is derivable, so it is not duplicated:
+        #   [u for u, s in retrieval.items() if s == "dead"]
     }
 
 
